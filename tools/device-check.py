@@ -96,12 +96,24 @@ def candidate(text):
         (n for n in ns if n.text == text and n.type != "android.widget.EditText"), None))
 
 
+def select_ime():
+    # 導入の直後は、システムがキーボードの一覧を作り直し終えていないことがある
+    for _ in range(30):
+        shell(f"ime enable {IME}; ime set {IME}", check=False)
+        if shell("settings get secure default_input_method") == IME:
+            return
+        time.sleep(2)
+    print(shell("ime list -a -s", check=False))
+    print(shell("logcat -d | grep -iE 'InputMethod|kanae' | tail -60", check=False))
+    raise AssertionError("Kanae をキーボードとして選べない")
+
+
 def open_app(size, density, landscape=False):
     shell(f"am force-stop {PACKAGE}")
     shell(f"wm size {size}; wm density {density}")
     shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(landscape)}")
     time.sleep(3)
-    shell(f"ime enable {IME}; ime set {IME}")
+    select_ime()
     shell(f"am start -W -n {PACKAGE}/.android.SettingsActivity")
     tap(wait("試し打ちの欄", lambda ns: fields(ns))[0])
 
