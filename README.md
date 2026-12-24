@@ -38,3 +38,4 @@ tools/device-check.py app/build/outputs/apk/debug/app-debug.apk  # エミュレ�
 - 英語と判定した語の後ろの空白キーは、変換せずに語を確定して半角空白を入れる。
 - 文の途中での日英の切り分けはしない。判定は未確定の1かたまりごと(Phase 3 で扱う)。
 - 辞書は自作の約190語。Phase 2 で Mozc に置き換える。
+- 書体は IBM Plex Sans JP 3.0.0(Regular と Medium)。SIL OFL 1.1 で、名前「Plex」が予約されているため、字を間引かず公式の npm パッケージの WOFF2 を TTF に戻しただけで同梱する。ライセンス文は APK の `assets/licenses/` に入る。

@@ -11,6 +11,8 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
+unzip -l "$apk" 'assets/licenses/IBM-Plex-Sans-JP.txt' >/dev/null || fail "フォントのライセンス文がない"
+
 work=$(mktemp -d)
 unzip -q "$apk" 'lib/*' -d "$work"
 [ "$(ls "$work/lib")" = arm64-v8a ] || fail "arm64-v8a 以外の ABI がある"

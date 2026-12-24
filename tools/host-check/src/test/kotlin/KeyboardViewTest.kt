@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.kanae.bridge.RustInputEngine
@@ -26,6 +29,7 @@ import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
+import app.kanae.ui.kanaeTypography
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,11 +123,18 @@ class KeyboardViewTest {
     /** 本物の状態機械から作った画面を画像にする。目で見て確かめるためのもの */
     @Test fun `画面の画像を書き出す`() {
         val out = File(System.getProperty("screenshots")).apply { mkdirs() }
+        val fonts = File(System.getProperty("fonts"))
+        val typography = kanaeTypography(
+            FontFamily(
+                Font(File(fonts, "ibm_plex_sans_jp_regular.ttf"), FontWeight.Normal),
+                Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
+            ),
+        )
         fun shot(name: String, w: Int, h: Int, dark: Boolean, setup: KeyboardController.() -> Unit) {
             val controller = KeyboardController(RustInputEngine(), NullSink()) {}
             controller.setup()
             val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
-                MaterialTheme(if (dark) darkColorScheme() else lightColorScheme()) {
+                MaterialTheme(if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
                     KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp)
                 }
             }

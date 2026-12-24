@@ -52,6 +52,7 @@ kotlin.sourceSets {
 tasks.test {
     systemProperty("jna.library.path", root.resolve("rust/target/debug").path)
     systemProperty("screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
+    systemProperty("fonts", root.resolve("app/src/main/res/font").path)
     systemProperty("java.awt.headless", "true")
     testLogging { events("failed"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
@@ -69,7 +70,11 @@ private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onActio
         key(index) {
             when {
                 spec.action == null && spec.local == null -> Spacer(modifier)
-                spec.action == KeyAction.Space -> SpaceKey({ Text(spec.label, color = it, fontSize = 14.sp) }, onAction, modifier)
+                spec.action == KeyAction.Space -> SpaceKey(
+                    { Text(spec.label, color = it, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
+                    onAction,
+                    modifier,
+                )
                 else -> TapKey(
                     spec.description,
                     spec.style,
@@ -77,7 +82,14 @@ private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onActio
                     modifier,
                     repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor,
                 ) {
-                    Text(spec.label, color = it, fontSize = if (spec.label.length > 1) 13.sp else 19.sp, maxLines = 1)
+                    val small = spec.label.length > 1
+                    Text(
+                        spec.label,
+                        color = it,
+                        fontSize = if (small) 13.sp else 19.sp,
+                        fontWeight = if (small) FontWeight.Medium else null,
+                        maxLines = 1,
+                    )
                 }
             }
         }

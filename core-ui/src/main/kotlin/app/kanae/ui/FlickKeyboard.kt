@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +41,7 @@ internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit
         Column(Modifier.weight(0.85f)) {
             FunctionKey("⌫", "削除", Modifier.weight(1f), repeats = true) { onAction(KeyAction.Backspace) }
             SpaceKey(
-                { Text(if (state.isComposing) "変換" else "空白", color = it, fontSize = 14.sp) },
+                { Text(if (state.isComposing) "変換" else "空白", color = it, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 onAction,
                 Modifier.weight(1f),
                 KeyStyle.FUNCTION,
@@ -74,7 +75,9 @@ private fun KanaKey(key: FlickKey, onText: (String) -> Unit, modifier: Modifier)
 
 @Composable
 private fun Hint(text: String?, color: Color, modifier: Modifier) {
-    if (text != null) Text(text, modifier, color = color.copy(alpha = 0.6f), fontSize = 9.sp, lineHeight = 10.sp)
+    if (text == null) return
+    // 9sp の細い線は読みにくいので、中央の字より太くする
+    Text(text, modifier, color.copy(alpha = 0.6f), fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 10.sp)
 }
 
 @Composable
@@ -86,5 +89,7 @@ private fun FunctionKey(
     repeats: Boolean = false,
     onTap: () -> Unit,
 ) {
-    TapKey(description, style, onTap, modifier, repeats) { Text(label, color = it, fontSize = 15.sp, maxLines = 1) }
+    TapKey(description, style, onTap, modifier, repeats) {
+        Text(label, color = it, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
 }
