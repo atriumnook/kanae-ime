@@ -32,3 +32,28 @@ jobs:
           name: kanae-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+  device:
+    name: エミュレーターで入力を確かめる
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
+      IMAGE: system-images;android-34;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kanae-debug-apk
+      - name: エミュレーターを起動
+        run: |
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null | tail -3
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
+      - run: python3 -u tools/device-check.py app-debug.apk

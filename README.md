@@ -20,6 +20,7 @@ cd rust && cargo test && cargo clippy --all-targets   # 入力コア
 ./gradlew test                                        # Kotlin(本物の Rust を呼ぶ)
 LC_ALL=C.UTF-8 gradle -p tools/host-check test        # Android SDK なしで画面と接続を確かめる
 tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
+tools/device-check.py app/build/outputs/apk/debug/app-debug.apk  # エミュレーターで実際に打つ
 ```
 
 `tools/host-check` は、先に `cd rust && cargo build -p kanae-core` が要る。画面の画像を `build/screenshots/` に出す。
