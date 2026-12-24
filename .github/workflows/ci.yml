@@ -41,6 +41,8 @@ jobs:
     env:
       # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
       IMAGE: system-images;android-34;google_apis;x86_64
+      # 既定のままだと avdmanager と emulator が別の場所を見る
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -48,8 +50,9 @@ jobs:
           name: kanae-debug-apk
       - name: エミュレーターを起動
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           sudo chmod 666 /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null | tail -3
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
