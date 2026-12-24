@@ -103,18 +103,16 @@ def select_ime():
         if shell("settings get secure default_input_method") == IME:
             return
         time.sleep(2)
-    print(shell("ime list -a -s", check=False))
-    print(shell("logcat -d | grep -iE 'InputMethod|kanae' | tail -60", check=False))
     raise AssertionError("Kanae をキーボードとして選べない")
 
 
 def open_app(size, density, landscape=False):
-    shell(f"am force-stop {PACKAGE}")
     shell(f"wm size {size}; wm density {density}")
     shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(landscape)}")
     time.sleep(3)
     select_ime()
-    shell(f"am start -W -n {PACKAGE}/.android.SettingsActivity")
+    # 欄を空にするため画面を作り直す。強制停止すると、システムが別のキーボードへ戻してしまう
+    shell(f"am start -W -f 0x10008000 -n {PACKAGE}/.android.SettingsActivity")
     tap(wait("試し打ちの欄", lambda ns: fields(ns))[0])
 
 
@@ -175,6 +173,10 @@ def main():
         shell("cmd uimode night yes")
         phone()
         print("OK")
+    except AssertionError:
+        print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
+        print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | tail -60", check=False))
+        raise
     finally:
         crash = shell("logcat -d -b crash", check=False)
         anr = shell(f"logcat -d | grep -E 'ANR in {PACKAGE}' || true", check=False)
