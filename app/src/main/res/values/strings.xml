@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kanae</string>
+    <string name="subtype_japanese">日本語</string>
+    <string name="privacy_note">入力した内容は端末の外へ送りません。</string>
+    <string name="step_enable">1. Kanae を有効にする</string>
+    <string name="step_switch">2. Kanae に切り替える</string>
+    <string name="try_text">3. ここで試し打ち</string>
+    <string name="try_password">パスワード欄での動作を確かめる</string>
+</resources>

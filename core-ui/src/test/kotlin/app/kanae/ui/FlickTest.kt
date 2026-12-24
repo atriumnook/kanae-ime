@@ -1,0 +1,60 @@
+package app.kanae.ui
+
+import app.kanae.ui.Direction.DOWN
+import app.kanae.ui.Direction.LEFT
+import app.kanae.ui.Direction.RIGHT
+import app.kanae.ui.Direction.UP
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FlickTest {
+    @Test fun `移動がしきい値未満ならタップ`() {
+        assertNull(flickDirection(0f, 0f, 20f))
+        assertNull(flickDirection(19f, -19f, 20f))
+    }
+
+    @Test fun `大きく動いた軸の向きになる`() {
+        assertEquals(LEFT, flickDirection(-20f, 0f, 20f))
+        assertEquals(RIGHT, flickDirection(50f, 30f, 20f))
+        assertEquals(UP, flickDirection(10f, -40f, 20f))
+        assertEquals(DOWN, flickDirection(-30f, 31f, 20f))
+    }
+
+    @Test fun `標準のフリック方向に五十音が並ぶ`() {
+        val a = KANA_KEYS[0][0]
+        assertEquals(listOf("あ", "い", "う", "え", "お"), listOf(null, LEFT, UP, RIGHT, DOWN).map(a::resolve))
+        assertEquals("ん", WA_KEY.resolve(UP))
+        assertEquals("ー", WA_KEY.resolve(RIGHT))
+    }
+
+    @Test fun `五十音がすべて入力できる`() {
+        val keys = KANA_KEYS.flatten() + WA_KEY
+        val typed = keys.flatMap { k -> listOf(null, LEFT, UP, RIGHT, DOWN).map(k::resolve) }.toSet()
+        val all = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
+        assertEquals(emptyList<Char>(), all.filter { it.toString() !in typed }.toList())
+    }
+
+    @Test fun `割り当てのない方向は中央の文字`() {
+        assertEquals("x", FlickKey("x").resolve(LEFT))
+    }
+
+    @Test fun `スペースのスワイプは移動した分だけカーソルを動かす`() {
+        val swipe = SpaceSwipe(step = 10f)
+        assertEquals(0, swipe.update(9f))
+        assertFalse(swipe.hasMoved)
+        assertEquals(2, swipe.update(25f))
+        assertEquals(0, swipe.update(26f))
+        assertEquals(-3, swipe.update(-12f))
+        assertTrue(swipe.hasMoved)
+    }
+
+    @Test fun `押した位置に戻っても空白にはしない`() {
+        val swipe = SpaceSwipe(step = 10f)
+        swipe.update(15f)
+        assertEquals(-1, swipe.update(0f))
+        assertTrue(swipe.hasMoved)
+    }
+}

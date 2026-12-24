@@ -1,0 +1,8 @@
+# ローマ字としても読めるが、英字のまま出したい語。空白区切り
+# 「ので(node)」「たけ(take)」のように日本語でもよく打つ綴りは入れない
+the then them they these those there
+git github gitlab file files code cache release debug demo menu
+ubuntu gemini java kotlin swift todo readme makefile
+issue merge image page message menu profile module package
+home game time database interface size
+app api web wifi ui ux

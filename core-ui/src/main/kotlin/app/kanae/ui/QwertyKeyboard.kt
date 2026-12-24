@@ -1,0 +1,85 @@
+package app.kanae.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+
+private const val SPLIT_GAP = 0.34f
+
+@Composable
+internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
+    var shift by remember(state.layout, state.isJapanese) { mutableStateOf(false) }
+    var symbols by remember(state.layout, state.isJapanese) { mutableStateOf(false) }
+
+    val onKey: (KeySpec) -> Unit = { spec ->
+        when (spec.local) {
+            LocalAction.SHIFT -> shift = !shift
+            LocalAction.SYMBOLS -> { symbols = !symbols; shift = false }
+            null -> spec.action?.let { action ->
+                onAction(action)
+                if (action is KeyAction.Character) shift = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        qwertyRows(state, shift, symbols).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(keyHeight)) {
+                if (row.right.isEmpty()) {
+                    Keys(row.left, onKey, onAction)
+                } else {
+                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.left, onKey, onAction) }
+                    CenterKeys(row.center, onKey, onAction)
+                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.right, onKey, onAction) }
+                }
+            }
+        }
+    }
+}
+
+/** 分割した中央。矢印キーを通常のキー幅でまん中に寄せる。 */
+@Composable
+private fun RowScope.CenterKeys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
+    Row(Modifier.weight(SPLIT_GAP)) {
+        val side = (5f - keys.size) / 2
+        Spacer(Modifier.weight(side))
+        Keys(keys, onKey, onAction)
+        Spacer(Modifier.weight(side))
+    }
+}
+
+@Composable
+private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
+    keys.forEachIndexed { index, spec ->
+        val modifier = Modifier.weight(spec.weight)
+        // Shift で文字が変わっても同じキーとして扱い、押している途中の指を落とさない
+        key(index) {
+            when {
+                spec.action == null && spec.local == null -> Spacer(modifier)
+                spec.action == KeyAction.Space -> SpaceKey({ Text(spec.label, color = it, fontSize = 14.sp) }, onAction, modifier)
+                else -> TapKey(
+                    spec.description,
+                    spec.style,
+                    { onKey(spec) },
+                    modifier,
+                    repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor,
+                ) {
+                    Text(spec.label, color = it, fontSize = if (spec.label.length > 1) 13.sp else 19.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}

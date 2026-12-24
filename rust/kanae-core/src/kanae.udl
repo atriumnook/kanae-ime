@@ -1,0 +1,51 @@
+// Kotlin と Rust の境界。ここを先に固定し、UI 側と Rust 側は別々に変更する。
+namespace kanae {
+  string core_version();
+  RomajiResult convert_romaji(string input, boolean finalize);
+  LanguageGuess detect_language(string input);
+};
+
+enum LanguageGuess { "Japanese", "English", "Undecided" };
+
+dictionary RomajiResult {
+  string kana;
+  // まだかなにできない末尾のローマ字(例: "ky")
+  string pending;
+};
+
+enum CandidateKind { "Dictionary", "Prediction", "Hiragana", "Katakana", "Raw" };
+
+dictionary Candidate {
+  string surface;
+  CandidateKind kind;
+};
+
+dictionary SessionUpdate {
+  // この操作で確定した文字列。なければ空
+  string committed;
+  // 未確定文字列。なければ空
+  string composing;
+  sequence<Candidate> candidates;
+  // 選択中の候補の番号
+  u32? selected;
+  LanguageGuess language;
+};
+
+[Error]
+enum DictionaryError { "InvalidJson" };
+
+interface InputSession {
+  // 組み込みの仮辞書を使う
+  constructor();
+  [Name=from_json, Throws=DictionaryError]
+  constructor(string dictionary_json);
+
+  SessionUpdate input_kana(string kana);
+  SessionUpdate input_ascii(string text);
+  SessionUpdate toggle_modifier();
+  SessionUpdate backspace();
+  SessionUpdate next_candidate();
+  SessionUpdate commit_candidate(u32 index);
+  SessionUpdate commit();
+  SessionUpdate reset();
+};
