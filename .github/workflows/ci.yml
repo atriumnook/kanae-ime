@@ -55,8 +55,16 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # 既定の 6GB はランナーの空きに収まらない
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo 'disk.dataPartition.size=2G' >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
-            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
+            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 $emulator || { cat emulator.log; exit 1; }
+            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
+            sleep 5
+          done
+          tail -50 emulator.log; exit 1
       - run: python3 -u tools/device-check.py app-debug.apk
