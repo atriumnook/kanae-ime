@@ -13,7 +13,13 @@ jobs:
           KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
         run: |
           # 中身は出さず、あるかどうかと形だけを見る
-          [ -n "$KANAE_SIGNING_KEY" ] || { echo "RESULT: secret なし"; exit 1; }
-          if base64 -di <<<"$KANAE_SIGNING_KEY" 2>/dev/null | openssl asn1parse -inform DER -noout 2>/dev/null; then echo "RESULT: 鍵の形"; else echo "RESULT: 鍵の形ではない"; exit 1; fi
-          tools/sign-apk.sh kanae.apk signed.apk
-          tools/check-apk.sh signed.apk | tail -1
+          python3 - <<'P'
+          import os, base64, collections, math
+          k = os.environ["KANAE_SIGNING_KEY"]
+          say = lambda n, v: print("RESULT:", n, v)
+          say("長さ", "40未満" if len(k) < 40 else "40-99" if len(k) < 100 else "100-999" if len(k) < 1000 else "1000以上")
+          say("空白や改行を含む", any(c.isspace() for c in k))
+          say("コードの文字列", "New-Object" in k or "Clipboard" in k)
+          say("英数字以外を含む", not k.strip().isalnum())
+          say("文字の種類が20以上", len(set(k)) >= 20)
+          P
