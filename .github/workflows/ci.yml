@@ -12,11 +12,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mozc:
+    name: Mozc を arm64 向けにビルドする
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      # つなぎの部品と Mozc の版が変わらない限り、作ったものを使い回す
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: native/mozc-bridge/out
+          key: mozc-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: native/mozc-bridge/build.sh
+      - run: |
+          readelf -hlW --dyn-syms native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | grep -E 'Machine|LOAD|kanae_mozc'
+          ls -l native/mozc-bridge/out/arm64-v8a; gzip -9c native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | wc -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libkanae-mozc-arm64
+          path: native/mozc-bridge/out
+          retention-days: 14
+
   build:
+    needs: mozc
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libkanae-mozc-arm64
+          path: native/mozc-bridge/out
       - name: 入力コアの試験
         working-directory: rust
         run: |

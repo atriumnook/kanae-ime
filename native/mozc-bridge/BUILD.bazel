@@ -1,0 +1,44 @@
+# Mozc のソースの src/kanae/ に重ねて置き、Mozc 自身の Bazel でビルドする(build.sh)。
+load("//:build_defs.bzl", "mozc_cc_binary")
+load("//android/jni:cross_build_binary.bzl", "cross_build_binary")
+
+mozc_cc_binary(
+    name = "libkanae_mozc.so",
+    srcs = [
+        "kanae_mozc.cc",
+        "kanae_mozc.h",
+    ],
+    additional_linker_inputs = ["exports.lds"],
+    linkopts = [
+        "-Wl,--version-script=$(location exports.lds)",
+        "-Wl,--gc-sections",
+        "-Wl,-soname,libkanae_mozc.so",
+        # 16KB ページの端末で読めるようにする
+        "-Wl,-z,max-page-size=16384",
+    ],
+    linkshared = 1,
+    deps = [
+        "//base:system_util",
+        "//composer",
+        "//composer:table",
+        "//config:config_handler",
+        "//converter:attribute",
+        "//converter:converter_interface",
+        "//converter:segments",
+        "//data_manager/oss:oss_data_manager",
+        "//engine",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//transliteration",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
+cross_build_binary(
+    name = "android_arm64",
+    cpu = "arm64-v8a",
+    platform = "//android/jni:arm64-v8a",
+    target = ":libkanae_mozc.so",
+)

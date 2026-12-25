@@ -1,0 +1,228 @@
+#include "kanae/kanae_mozc.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "base/system_util.h"
+#include "composer/composer.h"
+#include "composer/table.h"
+#include "config/config_handler.h"
+#include "converter/attribute.h"
+#include "converter/candidate.h"
+#include "converter/converter_interface.h"
+#include "converter/segments.h"
+#include "data_manager/oss/oss_data_manager.h"
+#include "engine/engine.h"
+#include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
+#include "request/conversion_request.h"
+#include "transliteration/transliteration.h"
+
+using ::mozc::ConversionRequest;
+using ::mozc::ConversionRequestBuilder;
+using ::mozc::Segment;
+using ::mozc::Segments;
+using ::mozc::converter::Attribute;
+using ::mozc::converter::Candidate;
+
+namespace {
+
+mozc::commands::Request MobileRequest() {
+  mozc::commands::Request request;
+  request.set_mixed_conversion(true);
+  request.set_zero_query_suggestion(true);
+  request.set_kana_modifier_insensitive_conversion(false);
+  request.set_auto_partial_suggestion(false);
+  return request;
+}
+
+mozc::config::Config LocalConfig() {
+  mozc::config::Config config = mozc::config::ConfigHandler::DefaultConfig();
+  // 送信の仕組みは OSS 版にはないが、設定の上でも切っておく
+  config.set_upload_usage_stats(false);
+  config.set_preedit_method(mozc::config::Config::KANA);
+  return config;
+}
+
+char Kind(const Segment& segment, const Candidate& candidate) {
+  if (candidate.attributes & Attribute::READING_CORRECTION) return 'S';
+  if (candidate.key.size() > segment.key().size()) return 'P';
+  return 'C';
+}
+
+void Append(char kind, int id, absl::string_view value, std::string* out) {
+  absl::StrAppend(out, "\x1F", absl::string_view(&kind, 1), id, "\x1D", value);
+}
+
+void AppendSegment(const Segment& segment, std::string* out) {
+  absl::StrAppend(out, segment.key());
+  for (int i = 0; i < static_cast<int>(segment.candidates_size()); ++i) {
+    const Candidate& c = segment.candidate(i);
+    if (c.value.empty() || (c.attributes & Attribute::COMMAND_CANDIDATE)) continue;
+    Append(Kind(segment, c), i, c.value, out);
+  }
+  const int meta = static_cast<int>(segment.meta_candidates_size());
+  for (const auto& [type, kind] :
+       {std::pair{mozc::transliteration::HIRAGANA, 'H'},
+        std::pair{mozc::transliteration::FULL_KATAKANA, 'K'}}) {
+    const int index = static_cast<int>(type);
+    if (index < meta) Append(kind, -index - 1, segment.meta_candidate(index).value, out);
+  }
+}
+
+char* ToC(const std::string& s) {
+  char* out = static_cast<char*>(std::malloc(s.size() + 1));
+  if (out != nullptr) std::memcpy(out, s.c_str(), s.size() + 1);
+  return out;
+}
+
+}  // namespace
+
+struct KanaeMozc {
+  std::unique_ptr<mozc::Engine> engine;
+  std::shared_ptr<const mozc::ConverterInterface> converter;
+  std::string version;
+  mozc::commands::Request request = MobileRequest();
+  mozc::config::Config config = LocalConfig();
+  mozc::composer::Composer composer{mozc::composer::Table::GetSharedDefaultTable(), request, config};
+  // どちらも、先頭に確定済みの文節(前後関係)を同じだけ持つ
+  Segments conversion;
+  Segments prediction;
+
+  void SetReading(absl::string_view reading) {
+    composer.Reset();
+    composer.SetPreeditTextForTestOnly(reading);
+  }
+
+  ConversionRequest Request(mozc::RequestType type) const {
+    ConversionRequest::Options options;
+    options.request_type = type;
+    options.incognito_mode = config.incognito_mode();
+    return ConversionRequestBuilder()
+        .SetComposer(composer)
+        .SetRequestView(request)
+        .SetConfigView(config)
+        .SetOptions(options)
+        .Build();
+  }
+
+  void Finish(mozc::RequestType type, Segments* segments) {
+    converter->FinishConversion(Request(type), segments);
+    if (segments != &conversion) conversion = *segments;
+    if (segments != &prediction) prediction = *segments;
+  }
+};
+
+extern "C" {
+
+uint32_t kanae_mozc_abi(void) { return KANAE_MOZC_ABI; }
+
+KanaeMozc* kanae_mozc_open(const char* profile_dir) {
+  mozc::SystemUtil::SetUserProfileDirectory(profile_dir);
+  auto engine = mozc::Engine::CreateEngine(std::make_unique<mozc::oss::OssDataManager>());
+  if (!engine.ok()) return nullptr;
+  auto h = std::make_unique<KanaeMozc>();
+  h->engine = *std::move(engine);
+  h->converter = h->engine->GetConverter();
+  h->version = std::string(h->engine->GetDataVersion());
+  return h.release();
+}
+
+void kanae_mozc_close(KanaeMozc* h) {
+  h->engine->Sync();
+  h->engine->Wait();
+  delete h;
+}
+
+const char* kanae_mozc_data_version(KanaeMozc* h) { return h->version.c_str(); }
+
+void kanae_mozc_set_private(KanaeMozc* h, int is_private) {
+  h->config.set_incognito_mode(is_private != 0);
+}
+
+char* kanae_mozc_convert(KanaeMozc* h, const char* reading, const uint8_t* sizes, size_t count) {
+  h->SetReading(reading);
+  const ConversionRequest request = h->Request(mozc::RequestType::CONVERSION);
+  if (!h->converter->StartConversion(request, &h->conversion)) return nullptr;
+  if (count > 0 &&
+      !h->converter->ResizeSegments(&h->conversion, request, 0, absl::MakeConstSpan(sizes, count))) {
+    return nullptr;
+  }
+  std::string out;
+  for (const Segment& segment : h->conversion.conversion_segments()) {
+    if (!out.empty()) out.push_back('\x1E');
+    AppendSegment(segment, &out);
+  }
+  return ToC(out);
+}
+
+char* kanae_mozc_predict(KanaeMozc* h, const char* reading) {
+  h->SetReading(reading);
+  // 前の予測を引き継がせない。同じ読みでも、前後関係が変わっていることがある
+  h->prediction.clear_conversion_segments();
+  if (!h->converter->StartPrediction(h->Request(mozc::RequestType::SUGGESTION), &h->prediction)) {
+    return nullptr;
+  }
+  std::string out;
+  AppendSegment(h->prediction.conversion_segment(0), &out);
+  return ToC(out);
+}
+
+void kanae_mozc_free(char* result) { std::free(result); }
+
+int kanae_mozc_commit_conversion(KanaeMozc* h, const int32_t* ids, size_t count) {
+  if (count == 0 || h->conversion.conversion_segments_size() != count) return 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (!h->conversion.conversion_segment(i).is_valid_index(ids[i])) return 0;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    if (!h->converter->CommitSegmentValue(&h->conversion, i, ids[i])) return 0;
+  }
+  h->Finish(mozc::RequestType::CONVERSION, &h->conversion);
+  return 1;
+}
+
+int kanae_mozc_commit_prediction(KanaeMozc* h, int32_t id) {
+  if (h->prediction.conversion_segments_size() != 1 ||
+      !h->prediction.conversion_segment(0).is_valid_index(id) ||
+      !h->converter->CommitSegmentValue(&h->prediction, 0, id)) {
+    return 0;
+  }
+  h->Finish(mozc::RequestType::SUGGESTION, &h->prediction);
+  return 1;
+}
+
+void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text) {
+  h->SetReading(reading);
+  h->conversion.InitForCommit(reading, text);
+  h->Finish(mozc::RequestType::CONVERSION, &h->conversion);
+}
+
+int kanae_mozc_undo_learning(KanaeMozc* h) {
+  if (h->conversion.revert_id() == 0) return 0;
+  h->converter->RevertConversion(&h->conversion);
+  kanae_mozc_reset_context(h);
+  return 1;
+}
+
+void kanae_mozc_reset_context(KanaeMozc* h) {
+  h->converter->ResetConversion(&h->conversion);
+  h->converter->ResetConversion(&h->prediction);
+}
+
+void kanae_mozc_sync(KanaeMozc* h) { h->engine->Sync(); }
+
+void kanae_mozc_clear_history(KanaeMozc* h) {
+  kanae_mozc_reset_context(h);
+  h->engine->ClearUserHistory();
+  h->engine->ClearUserPrediction();
+}
+
+}  // extern "C"
