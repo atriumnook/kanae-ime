@@ -16,8 +16,9 @@ use crate::dictionary::to_katakana;
 const ABI: u32 = 1;
 /// モデルが学習したときの文脈の長さ
 const CONTEXT_CHARS: usize = 40;
-/// 差がこれより小さければ、変換エンジンの選んだ表記のままにする
-const MARGIN: f32 = 0.5;
+/// 差がこれより小さければ、変換エンジンの選んだ表記のままにする。
+/// 1.0 でも正解の数は変わらないが、合っていた変換を悪くすることが増える(examples/zenz_bench.rs)
+const MARGIN: f32 = 2.0;
 /// 前に自分で選んだ表記は、はっきり合わないときだけ替える
 const LEARNED_MARGIN: f32 = 4.0;
 
@@ -385,7 +386,7 @@ mod tests {
     fn fake(answer: &'static str) -> Fake {
         Fake {
             answer,
-            strength: 1.0,
+            strength: MARGIN + 1.0,
             patience: 99,
             scored: Vec::new(),
         }
@@ -466,10 +467,10 @@ mod tests {
             only.is_learned = is_learned;
             run(&mut model, vec![only])
         };
-        assert_eq!(close(0.4, false), "聞く");
-        assert_eq!(close(0.6, false), "効く");
-        assert_eq!(close(3.0, true), "聞く");
-        assert_eq!(close(5.0, true), "効く");
+        assert_eq!(close(MARGIN - 0.1, false), "聞く");
+        assert_eq!(close(MARGIN + 0.1, false), "効く");
+        assert_eq!(close(LEARNED_MARGIN - 0.1, true), "聞く");
+        assert_eq!(close(LEARNED_MARGIN + 0.1, true), "効く");
         // 替えてはいけない文節は、比べもしない
         assert_eq!(run(&mut fake("効く"), vec![segment(&["聞く"])]), "聞く");
     }

@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 worse.count(),
                 summary(times),
             );
-            if with_context && margin == 0.5 {
+            if with_context && margin == 2.0 {
                 for (item, (m, z)) in pairs().filter(|(_, (m, z))| m != z) {
                     let mark = |o: &str| if item.is_right(o) { "○" } else { "×" };
                     println!("    {}{m} → {}{z}", mark(m), mark(z));
