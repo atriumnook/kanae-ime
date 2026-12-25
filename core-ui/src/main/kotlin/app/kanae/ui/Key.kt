@@ -113,12 +113,14 @@ internal fun FlickKeyCap(
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
     val currentOnText by rememberUpdatedState(onText)
-    val gesture = Modifier.pointerInput(key) {
+    // シフトで文字が変わっても、押している途中の指を落とさない
+    val currentKey by rememberUpdatedState(key)
+    val gesture = Modifier.pointerInput(Unit) {
         val threshold = FLICK_THRESHOLD.toPx()
         awaitEachGesture {
             val down = awaitFirstDown().also { it.consume() }
-            fun textAt(offset: Offset) = key.resolve(flickDirection(offset.x, offset.y, threshold))
-            preview = key.center
+            fun textAt(offset: Offset) = currentKey.resolve(flickDirection(offset.x, offset.y, threshold))
+            preview = currentKey.center
             try {
                 trackUntilUp(down) { preview = textAt(it) }?.let { currentOnText(textAt(it)) }
             } finally {

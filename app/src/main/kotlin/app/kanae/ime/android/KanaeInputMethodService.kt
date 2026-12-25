@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -19,6 +18,7 @@ import app.kanae.bridge.InputEngine
 import app.kanae.bridge.RustInputEngine
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.KeyboardController
+import app.kanae.ime.QwertyChoice
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.isTablet
 
@@ -31,7 +31,7 @@ class KanaeInputMethodService : InputMethodService() {
         super.onCreate()
         owner.handle(Lifecycle.Event.ON_CREATE)
         engine = RustInputEngine()
-        controller = KeyboardController(engine, InputConnectionSink(this), ::switchToNext)
+        controller = KeyboardController(engine, InputConnectionSink(this), loadQwerty(), ::saveQwerty)
         updateScreen(resources.configuration)
     }
 
@@ -107,9 +107,21 @@ class KanaeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun switchToNext() {
-        if (!switchToNextInputMethod(false)) {
-            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
-        }
+    /** 配列の好みだけを保存する。打った内容はどこにも保存しない。 */
+    private val preferences by lazy { getSharedPreferences("keyboard", MODE_PRIVATE) }
+
+    private fun loadQwerty() = QwertyChoice(
+        japanese = preferences.getBoolean(QWERTY_JAPANESE, false),
+        latin = preferences.getBoolean(QWERTY_LATIN, false),
+    )
+
+    private fun saveQwerty(choice: QwertyChoice) = preferences.edit()
+        .putBoolean(QWERTY_JAPANESE, choice.japanese)
+        .putBoolean(QWERTY_LATIN, choice.latin)
+        .apply()
+
+    private companion object {
+        const val QWERTY_JAPANESE = "qwerty_japanese"
+        const val QWERTY_LATIN = "qwerty_latin"
     }
 }

@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import app.kanae.ime.R
 import app.kanae.ui.kanaeTypography
 
-/** フォントにない文字(🌐 など)は、端末のフォントで補われる。 */
+/** フォントにない文字は端末のフォントで補われる。キーの字はどれも、このフォントにあるものだけを使う。 */
 private val typography = kanaeTypography(
     FontFamily(
         Font(R.font.ibm_plex_sans_jp_regular, FontWeight.Normal),

@@ -10,6 +10,8 @@ data class KeySpec(
     val style: KeyStyle = KeyStyle.CHARACTER,
     val local: LocalAction? = null,
     val description: String = label,
+    /** あれば [label] の代わりに描く */
+    val icon: KeyIcon? = null,
 )
 
 enum class LocalAction { SHIFT, SYMBOLS }
@@ -21,13 +23,15 @@ data class QwertyRow(
     val right: List<KeySpec> = emptyList(),
 )
 
+internal const val ENTER_KEY = "改行・確定"
+internal const val LANGUAGE_KEY = "日本語と英字の切り替え"
 private const val DIGITS = "1234567890"
 private val LETTERS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 private val SYMBOLS = listOf("@#$%&-+()/", "*\"':;!?=_~", "\\|<>{}[]^`")
 
 fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<QwertyRow> {
     val split = state.layout == KeyboardLayout.SPLIT_QWERTY
-    val backspace = function("⌫", KeyAction.Backspace, "削除", 1.5f)
+    val backspace = function("", KeyAction.Backspace, "削除", 1.5f, KeyIcon.BACKSPACE)
 
     val digits = row(DIGITS.keys(), split)
     val body = if (symbols) {
@@ -37,7 +41,7 @@ fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<Q
             row(SYMBOLS[2].keys() + backspace, split, center = horizontalArrows()),
         )
     } else {
-        val shiftKey = KeySpec("⇧", null, 1.5f, if (shift) KeyStyle.ACCENT else KeyStyle.FUNCTION, LocalAction.SHIFT, "シフト")
+        val shiftKey = KeySpec("", null, 1.5f, if (shift) KeyStyle.ACCENT else KeyStyle.FUNCTION, LocalAction.SHIFT, "シフト", KeyIcon.SHIFT)
         val letters = LETTERS.map { r -> (if (shift) r.uppercase() else r).keys() }
         listOf(
             row(letters[0], split),
@@ -50,12 +54,23 @@ fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<Q
 
 private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean): QwertyRow {
     val start = buildList {
-        add(function("🌐", KeyAction.SwitchInputMethod, "キーボードの切り替え"))
-        if (!state.isDirectInput) add(function(if (state.isJapanese) "A" else "あ", KeyAction.ToggleLanguage, "日本語と英字の切り替え"))
+        if (!state.isDirectInput) {
+            add(function("", KeyAction.ToggleLanguage, LANGUAGE_KEY, icon = KeyIcon.GLOBE))
+            if (!state.isTablet) add(function("", KeyAction.ToggleQwerty, "12キーに切り替え", icon = KeyIcon.TWELVE_KEYS))
+        }
         add(KeySpec(if (symbols) "abc" else "記号", null, 1.2f, KeyStyle.FUNCTION, LocalAction.SYMBOLS))
     }
-    val space = KeySpec("空白", KeyAction.Space, 3f)
-    val enter = KeySpec("⏎", KeyAction.Enter, 1.6f, KeyStyle.ACCENT, description = "改行・確定")
+    // 日本語でも英字でも同じ見た目なので、いまの言語をここに出す
+    val space = KeySpec(
+        when {
+            state.isDirectInput -> "空白"
+            state.isJapanese -> "日本語"
+            else -> "English"
+        },
+        KeyAction.Space,
+        3f,
+    )
+    val enter = KeySpec("", KeyAction.Enter, 1.6f, KeyStyle.ACCENT, description = ENTER_KEY, icon = KeyIcon.ENTER)
     val punctuation = ",.".keys()
     if (split) {
         val toFull = function("全面", KeyAction.ToggleSplit, "フル配列に切り替え", 1.2f)
@@ -83,8 +98,8 @@ private fun row(keys: List<KeySpec>, split: Boolean, center: List<KeySpec> = emp
 
 private fun String.keys() = map { KeySpec(it.toString(), KeyAction.Character(it.toString())) }
 private fun gap() = KeySpec("", null, 0.5f)
-private fun function(label: String, action: KeyAction, description: String, weight: Float = 1f) =
-    KeySpec(label, action, weight, KeyStyle.FUNCTION, description = description)
+private fun function(label: String, action: KeyAction, description: String, weight: Float = 1f, icon: KeyIcon? = null) =
+    KeySpec(label, action, weight, KeyStyle.FUNCTION, description = description, icon = icon)
 private fun horizontalArrows() = listOf(arrow(Direction.LEFT), arrow(Direction.RIGHT))
 private fun arrow(d: Direction) = when (d) {
     Direction.LEFT -> function("←", KeyAction.MoveCursor(d), "カーソルを左へ")

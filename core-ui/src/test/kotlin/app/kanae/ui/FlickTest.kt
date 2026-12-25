@@ -37,6 +37,20 @@ class FlickTest {
         assertEquals(emptyList<Char>(), all.filter { it.toString() !in typed }.toList())
     }
 
+    @Test fun `英字の12キーで英字と数字がすべて打てる`() {
+        val keys = LATIN_KEYS.flatten() + LATIN_ZERO_KEY + LATIN_PUNCTUATION_KEY
+        val typed = (keys + keys.map { it.uppercase() })
+            .flatMap { k -> listOf(null, LEFT, UP, RIGHT, DOWN).map(k::resolve) }.toSet()
+        val all = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "@.-_/:".toList()
+        assertEquals(emptyList<Char>(), all.filter { it.toString() !in typed })
+    }
+
+    @Test fun `英字の12キーの数字は下フリックで電話と同じ並び`() {
+        assertEquals("123456789", LATIN_KEYS.flatten().joinToString("") { it.resolve(DOWN) })
+        assertEquals("0", LATIN_ZERO_KEY.resolve(DOWN))
+        assertEquals("abc", listOf(null, LEFT, UP).joinToString("", transform = LATIN_KEYS[0][1]::resolve))
+    }
+
     @Test fun `割り当てのない方向は中央の文字`() {
         assertEquals("x", FlickKey("x").resolve(LEFT))
     }

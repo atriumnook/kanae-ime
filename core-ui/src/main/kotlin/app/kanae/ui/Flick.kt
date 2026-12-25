@@ -20,6 +20,8 @@ data class FlickKey(
 
     /** 割り当てのない方向へ払ったときは中央の文字にする */
     fun resolve(direction: Direction?): String = this[direction] ?: center
+
+    fun uppercase() = FlickKey(center.uppercase(), left?.uppercase(), up?.uppercase(), right?.uppercase(), down?.uppercase())
 }
 
 /** 指の移動量からフリック方向を決める。しきい値未満ならタップ(null)。 */
@@ -67,3 +69,24 @@ val KANA_KEYS: List<List<FlickKey>> = listOf(
 )
 val WA_KEY = FlickKey("わ", "を", "ん", "ー", "〜")
 val PUNCTUATION_KEY = FlickKey("、", "。", "？", "！", "…")
+
+/** 英字の12キー。下へ払うと、電話と同じ並びの数字になる。 */
+val LATIN_KEYS: List<List<FlickKey>> = listOf(
+    listOf(
+        FlickKey("@", "#", "/", "_", "1"),
+        FlickKey("a", "b", "c", down = "2"),
+        FlickKey("d", "e", "f", down = "3"),
+    ),
+    listOf(
+        FlickKey("g", "h", "i", down = "4"),
+        FlickKey("j", "k", "l", down = "5"),
+        FlickKey("m", "n", "o", down = "6"),
+    ),
+    listOf(
+        FlickKey("p", "q", "r", "s", "7"),
+        FlickKey("t", "u", "v", down = "8"),
+        FlickKey("w", "x", "y", "z", "9"),
+    ),
+)
+val LATIN_ZERO_KEY = FlickKey("-", "(", "'", ")", "0")
+val LATIN_PUNCTUATION_KEY = FlickKey(".", ",", "?", "!", ":")

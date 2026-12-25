@@ -1,6 +1,7 @@
 package app.kanae.ui
 
 import app.kanae.ui.KeyboardLayout.FLICK_KANA
+import app.kanae.ui.KeyboardLayout.FLICK_LATIN
 import app.kanae.ui.KeyboardLayout.FULL_QWERTY
 import app.kanae.ui.KeyboardLayout.SPLIT_QWERTY
 import org.junit.Assert.assertEquals
@@ -19,9 +20,16 @@ class LayoutTest {
 
     @Test fun `端末と向きで配列が決まる`() {
         assertEquals(FLICK_KANA, chooseLayout(tablet = false, landscape = false, japanese = true, split = null))
-        assertEquals(FULL_QWERTY, chooseLayout(tablet = false, landscape = false, japanese = false, split = null))
+        assertEquals(FLICK_LATIN, chooseLayout(tablet = false, landscape = false, japanese = false, split = null))
         assertEquals(SPLIT_QWERTY, chooseLayout(tablet = true, landscape = true, japanese = true, split = null))
         assertEquals(FULL_QWERTY, chooseLayout(tablet = true, landscape = false, japanese = true, split = null))
+    }
+
+    @Test fun `スマートフォンでは12キーの代わりにQWERTYを選べる`() {
+        for (japanese in listOf(true, false)) {
+            assertEquals(FULL_QWERTY, chooseLayout(tablet = false, landscape = true, japanese = japanese, split = null, qwerty = true))
+        }
+        assertEquals(SPLIT_QWERTY, chooseLayout(tablet = true, landscape = true, japanese = true, split = null, qwerty = false))
     }
 
     @Test fun `手で選んだ配列は向きより優先する`() {
@@ -45,15 +53,29 @@ class LayoutTest {
     @Test fun `どの画面でも削除と改行と切り替えがある`() {
         for (layout in listOf(FULL_QWERTY, SPLIT_QWERTY)) for (symbols in listOf(false, true)) {
             val actions = keys(KeyboardUiState(layout = layout, isTablet = true), symbols = symbols).map { it.action }
-            for (a in listOf(KeyAction.Backspace, KeyAction.Enter, KeyAction.Space, KeyAction.SwitchInputMethod, KeyAction.ToggleSplit)) {
+            for (a in listOf(KeyAction.Backspace, KeyAction.Enter, KeyAction.Space, KeyAction.ToggleLanguage, KeyAction.ToggleSplit)) {
                 assertTrue("$layout $symbols $a", a in actions)
             }
         }
     }
 
-    @Test fun `直接入力の欄ではかなへ切り替えられない`() {
+    @Test fun `直接入力の欄ではかなや12キーへ切り替えられない`() {
         val state = KeyboardUiState(layout = FULL_QWERTY, isJapanese = false, isDirectInput = true)
-        assertFalse(KeyAction.ToggleLanguage in keys(state).map { it.action })
+        val actions = keys(state).map { it.action }
+        assertFalse(KeyAction.ToggleLanguage in actions || KeyAction.ToggleQwerty in actions)
+    }
+
+    @Test fun `言語の切り替えは地球儀の1つだけで、空白キーに今の言語が出る`() {
+        for (layout in listOf(FULL_QWERTY, SPLIT_QWERTY)) for ((japanese, name) in listOf(true to "日本語", false to "English")) {
+            val keys = keys(KeyboardUiState(layout = layout, isTablet = true, isJapanese = japanese))
+            assertEquals(listOf(KeyIcon.GLOBE), keys.filter { it.action == KeyAction.ToggleLanguage }.map { it.icon })
+            assertTrue(keys.filter { it.action == KeyAction.Space }.all { it.label == name })
+        }
+    }
+
+    @Test fun `12キーへ戻すキーはスマートフォンだけに出す`() {
+        assertTrue(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY)).map { it.action })
+        assertFalse(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY, isTablet = true)).map { it.action })
     }
 
     @Test fun `スマートフォンには分割の切り替えを出さない`() {

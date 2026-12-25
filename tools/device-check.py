@@ -106,6 +106,12 @@ def select_ime():
     raise AssertionError("Kanae をキーボードとして選べない")
 
 
+def expect_ime():
+    current = shell("settings get secure default_input_method")
+    assert current == IME, f"別のキーボードに移っている: {current}"
+    print("  Kanae のまま")
+
+
 def open_app(size, density, landscape=False):
     shell(f"wm size {size}; wm density {density}")
     shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(landscape)}")
@@ -135,6 +141,22 @@ def phone():
     tap(key("削除"))
     expect_text(0, "今は")
 
+    print("地球儀で英字の12キーへ")
+    tap(key("日本語と英字の切り替え"))
+    tap(key("シフト"))
+    tap(key("G"))
+    flick("g", 0, -1, density)  # i
+    tap(key("t"))
+    flick("@", 0, 1, density)  # 1
+    expect_text(0, "今Git1は")
+    tap(key("QWERTYに切り替え"))
+    tap(key("q"))
+    expect_text(0, "今Git1qは")
+    tap(key("12キーに切り替え"))
+    tap(key("日本語と英字の切り替え"))
+    key("あ")
+    expect_ime()
+
     print("パスワード欄")
     tap(fields(screen())[1])
     for c in "ab1":
@@ -159,6 +181,11 @@ def tablet():
         expect_text(0, "きょう")
         tap(candidate("今日"))
         expect_text(0, "今日")
+        tap(key("日本語と英字の切り替え"))
+        for c in "ok":
+            tap(key(c))
+        expect_text(0, "今日ok")
+        expect_ime()
 
 
 def main():

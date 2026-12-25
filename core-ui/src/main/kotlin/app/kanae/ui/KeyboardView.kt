@@ -26,7 +26,7 @@ fun KeyboardView(
     ) {
         CandidateBar(state, onAction)
         when (state.layout) {
-            KeyboardLayout.FLICK_KANA -> FlickKeyboard(state, onAction, keyHeight)
+            KeyboardLayout.FLICK_KANA, KeyboardLayout.FLICK_LATIN -> FlickKeyboard(state, onAction, keyHeight)
             KeyboardLayout.FULL_QWERTY, KeyboardLayout.SPLIT_QWERTY -> QwertyKeyboard(state, onAction, keyHeight)
         }
     }

@@ -14,6 +14,7 @@ import app.kanae.ui.KeyAction.Modifier
 import app.kanae.ui.KeyAction.MoveCursor
 import app.kanae.ui.KeyAction.Space
 import app.kanae.ui.KeyAction.ToggleLanguage
+import app.kanae.ui.KeyAction.ToggleQwerty
 import app.kanae.ui.KeyAction.ToggleSplit
 import app.kanae.ui.KeyboardLayout
 import org.junit.Assert.assertEquals
@@ -42,8 +43,9 @@ class KeyboardControllerTest {
     }
 
     private val field = FakeField()
+    private val saved = mutableListOf<QwertyChoice>()
     private val engine = SpyEngine(RustInputEngine())
-    private val controller = KeyboardController(engine, field) { field.log += "switch" }
+    private val controller = KeyboardController(engine, field) { saved += it }
 
     private fun press(vararg actions: KeyAction) = actions.forEach(controller::onAction)
     private fun flick(text: String) = text.forEach { press(Kana(it.toString())) }
@@ -134,9 +136,45 @@ class KeyboardControllerTest {
         controller.setScreen(tablet = false, landscape = false)
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
         press(ToggleLanguage)
-        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        assertEquals(KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
         type("abc")
         assertEquals("abc", field.text)
+    }
+
+    @Test fun `言語の切り替えは未確定を確定し、続けて押すと元の言語に戻る`() {
+        flick("あ"); press(ToggleLanguage); type("ka"); press(ToggleLanguage)
+        assertEquals("あka" to "", field.text to field.pending)
+        assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
+        flick("い")
+        assertEquals("い", field.pending)
+    }
+
+    @Test fun `12キーとQWERTYの選択は言語ごとに覚えて保存する`() {
+        press(ToggleLanguage, ToggleQwerty)
+        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        press(ToggleLanguage)
+        assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
+        press(ToggleLanguage)
+        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        assertEquals(listOf(QwertyChoice(latin = true)), saved)
+        val reopened = KeyboardController(engine, field, saved.last())
+        reopened.onAction(ToggleLanguage)
+        assertEquals(KeyboardLayout.FULL_QWERTY, reopened.uiState.layout)
+    }
+
+    @Test fun `日本語をQWERTYにするとローマ字で打てる`() {
+        press(ToggleQwerty); type("kyou"); press(Space, Enter)
+        assertEquals("今日", field.text)
+    }
+
+    @Test fun `パスワード欄では12キーを選んでいてもQWERTYになり、選択は変わらない`() {
+        press(ToggleLanguage)
+        controller.startField(FieldPolicy.of(0x81))
+        press(ToggleQwerty)
+        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        assertTrue(saved.isEmpty())
+        controller.startField(FieldPolicy.of(0x1 or 0x20))
+        assertEquals(KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
     }
 
     @Test fun `速く大量に打っても取りこぼさない`() {

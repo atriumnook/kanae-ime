@@ -83,7 +83,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onActio
                     repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor,
                 ) {
                     val small = spec.label.length > 1
-                    Text(
+                    if (spec.icon != null) KeyIconImage(spec.icon, it) else Text(
                         spec.label,
                         color = it,
                         fontSize = if (small) 13.sp else 19.sp,

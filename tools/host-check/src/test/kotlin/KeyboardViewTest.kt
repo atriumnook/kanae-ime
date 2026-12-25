@@ -105,6 +105,59 @@ class KeyboardViewTest {
         assertEquals("Gh@a", actions.joinToString("") { (it as KeyAction.Character).text })
     }
 
+    @Test fun `英字の12キーで打ち、シフトは1文字だけ効く`() {
+        show(KeyboardUiState(layout = KeyboardLayout.FLICK_LATIN, isJapanese = false))
+        touch("シフト") { down(center); up() }
+        touch("G") { down(center); up() }
+        flick("g", 0f, -40f); flick("t", 0f, 3f); flick("a", 0f, 40f)
+        assertEquals("Git2", actions.joinToString("") { (it as KeyAction.Character).text })
+    }
+
+    @Test fun `シフトの後に両手の親指で重ねて打っても両方入る`() {
+        show(KeyboardUiState(layout = KeyboardLayout.FLICK_LATIN, isJapanese = false))
+        touch("シフト") { down(center); up() }
+        rule.onNodeWithContentDescription("A").performTouchInput {
+            val far = Offset(center.x + width, center.y)
+            down(0, center); down(1, far); up(0)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("a").performTouchInput { up(1) }
+        rule.waitForIdle()
+        assertEquals("Ad", actions.joinToString("") { (it as KeyAction.Character).text })
+    }
+
+    @Test fun `地球儀はどの配列でも言語の切り替え、配列キーは12キーとQWERTYの切り替え`() {
+        show(KeyboardUiState())
+        for (layout in KeyboardLayout.entries) for (japanese in listOf(true, false)) {
+            actions.clear()
+            state = KeyboardUiState(layout = layout, isJapanese = japanese, isTablet = layout == KeyboardLayout.SPLIT_QWERTY)
+            rule.waitForIdle()
+            touch("日本語と英字の切り替え") { down(center); up() }
+            when (layout) {
+                KeyboardLayout.FLICK_KANA, KeyboardLayout.FLICK_LATIN -> touch("QWERTYに切り替え") { down(center); up() }
+                KeyboardLayout.FULL_QWERTY -> touch("12キーに切り替え") { down(center); up() }
+                KeyboardLayout.SPLIT_QWERTY -> actions += KeyAction.ToggleQwerty
+            }
+            assertEquals("$layout", listOf(KeyAction.ToggleLanguage, KeyAction.ToggleQwerty), actions)
+        }
+    }
+
+    /**
+     * 書体にない字は端末のフォントで補われ、色つきの絵文字になることがある。
+     * 画面の文字はすべて core-ui のソースに直接書いてあるので、そこから集めて調べる。
+     */
+    @Test fun `キーの字はすべてIBM Plex Sans JPにある`() {
+        val fonts = File(System.getProperty("fonts")).listFiles()!!.map { java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, it) }
+        assertEquals(2, fonts.size)
+        val literal = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
+        val shown = File(System.getProperty("core-ui")).walk().filter { it.extension == "kt" }
+            .flatMap { literal.findAll(it.readText()) }
+            .flatMap { it.groupValues[1].codePoints().toArray().asSequence() }.toSet()
+        assertTrue("集めた字が少なすぎる: ${shown.size}", shown.size > 150)
+        val missing = shown.filter { c -> fonts.any { !it.canDisplay(c) } }.map { String(Character.toChars(it)) }
+        assertEquals(emptyList<String>(), missing)
+    }
+
     @Test fun `候補をタップすると番号が返る`() {
         show(KeyboardUiState(isComposing = true, candidates = listOf("今日", "京")))
         rule.onNodeWithText("京").performClick()
@@ -131,7 +184,7 @@ class KeyboardViewTest {
             ),
         )
         fun shot(name: String, w: Int, h: Int, dark: Boolean, setup: KeyboardController.() -> Unit) {
-            val controller = KeyboardController(RustInputEngine(), NullSink()) {}
+            val controller = KeyboardController(RustInputEngine(), NullSink())
             controller.setup()
             val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
                 MaterialTheme(if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
@@ -146,6 +199,8 @@ class KeyboardViewTest {
         fun KeyboardController.type(s: String) = s.forEach { onAction(KeyAction.Character(it.toString())) }
         shot("phone-flick", 360, 256, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
         shot("phone-flick-dark", 360, 256, dark = true) { kana("ぎっとはぶ") }
+        shot("phone-flick-latin", 360, 256, dark = false) { onAction(KeyAction.ToggleLanguage) }
+        shot("phone-qwerty-latin", 360, 308, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
         shot("phone-password", 360, 308, dark = false) { startField(FieldPolicy.of(0x81)) }
         shot("tablet-split", 1280, 318, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-full", 800, 318, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }

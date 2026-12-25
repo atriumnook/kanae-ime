@@ -1,0 +1,90 @@
+package app.kanae.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * 記号のキーの絵。文字で書くと書体にない字が端末のフォントで補われ、
+ * 色つきの絵文字になったり端末ごとに形が変わったりするので、単色の線で描く。
+ */
+enum class KeyIcon(internal val image: ImageVector) {
+    GLOBE(
+        icon {
+            circle(12f, 12f, 8.5f)
+            moveTo(3.5f, 12f); horizontalLineTo(20.5f)
+            moveTo(12f, 3.5f); curveTo(7f, 8.5f, 7f, 15.5f, 12f, 20.5f)
+            moveTo(12f, 3.5f); curveTo(17f, 8.5f, 17f, 15.5f, 12f, 20.5f)
+        },
+    ),
+    BACKSPACE(
+        icon {
+            moveTo(8.5f, 5.5f); horizontalLineTo(21f); verticalLineTo(18.5f); horizontalLineTo(8.5f); lineTo(3f, 12f); close()
+            moveTo(11.5f, 9.2f); lineTo(17.1f, 14.8f)
+            moveTo(17.1f, 9.2f); lineTo(11.5f, 14.8f)
+        },
+    ),
+    ENTER(
+        icon {
+            moveTo(19.5f, 6f); verticalLineTo(13.5f); horizontalLineTo(5f)
+            moveTo(9f, 9.5f); lineTo(5f, 13.5f); lineTo(9f, 17.5f)
+        },
+    ),
+    SHIFT(
+        icon {
+            moveTo(12f, 4f); lineTo(4.5f, 12f); horizontalLineTo(8.5f); verticalLineTo(19f)
+            horizontalLineTo(15.5f); verticalLineTo(12f); horizontalLineTo(19.5f); close()
+        },
+    ),
+
+    /** QWERTY へ */
+    QWERTY(
+        icon {
+            moveTo(2.5f, 6f); horizontalLineTo(21.5f); verticalLineTo(18f); horizontalLineTo(2.5f); close()
+            for (x in listOf(6f, 10f, 14f, 18f)) dot(x, 9.5f)
+            for (x in listOf(6f, 18f)) dot(x, 14.5f)
+            moveTo(9.5f, 14.5f); horizontalLineTo(14.5f)
+        },
+    ),
+
+    /** 12キーへ */
+    TWELVE_KEYS(
+        icon {
+            for (y in listOf(4.5f, 9.5f, 14.5f, 19.5f)) for (x in listOf(6f, 12f, 18f)) circle(x, y, 0.9f)
+        },
+    ),
+}
+
+@Composable
+internal fun KeyIconImage(icon: KeyIcon, color: Color) = Icon(icon.image, contentDescription = null, Modifier.size(22.dp), tint = color)
+
+private fun icon(draw: PathBuilder.() -> Unit): ImageVector =
+    ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathBuilder = draw,
+        )
+        .build()
+
+private fun PathBuilder.circle(x: Float, y: Float, r: Float) {
+    moveTo(x - r, y)
+    arcToRelative(r, r, 0f, false, true, 2 * r, 0f)
+    arcToRelative(r, r, 0f, false, true, -2 * r, 0f)
+    close()
+}
+
+private fun PathBuilder.dot(x: Float, y: Float) {
+    moveTo(x, y); lineTo(x + 0.01f, y)
+}
