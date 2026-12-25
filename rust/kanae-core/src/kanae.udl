@@ -79,6 +79,8 @@ dictionary SessionUpdate {
   LanguageGuess language;
   // この時間だけ次の操作がなければ convert_live を呼ぶ。呼ばなくてよければ null
   u32? live_after_ms;
+  // Zenz が選び直した表記が入っている
+  boolean is_refined;
 };
 
 dictionary LiveSettings {

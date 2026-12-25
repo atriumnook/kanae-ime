@@ -39,6 +39,7 @@ fn a_live_conversion_is_replaced_in_place() {
     let s = session();
     let u = refined(&s);
     assert_eq!((u.composing.as_str(), u.phase), ("薬が効く", Phase::Live));
+    assert!(u.is_refined);
     // 同じものを、もう一度は選び直さない
     assert!(s.draft().is_none());
     assert_eq!(s.commit().committed, "薬が効く");
@@ -75,6 +76,9 @@ fn the_choice_stays_while_typing_on_and_converting() {
     let u = s.focus_segment(true);
     let surfaces: Vec<_> = u.candidates.iter().map(|c| c.surface.as_str()).collect();
     assert_eq!(surfaces[..3], ["効く", "聞く", "菊"]);
+    // もとの表記に戻せば、選び直したものではなくなる
+    assert!(u.is_refined);
+    assert!(!s.next_candidate().is_refined);
     // 次に打つ分には持ち越さない
     s.commit();
     kana(&s, "きく");

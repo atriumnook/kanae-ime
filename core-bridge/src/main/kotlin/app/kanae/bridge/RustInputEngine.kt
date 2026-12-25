@@ -2,11 +2,13 @@ package app.kanae.bridge
 
 import app.kanae.bridge.ffi.CandidateKind
 import app.kanae.bridge.ffi.Candidate as FfiCandidate
+import app.kanae.bridge.ffi.Draft as FfiDraft
 import app.kanae.bridge.ffi.ConverterKind
 import app.kanae.bridge.ffi.InputSession
 import app.kanae.bridge.ffi.LanguageGuess
 import app.kanae.bridge.ffi.MozcException
 import app.kanae.bridge.ffi.SessionUpdate
+import app.kanae.bridge.ffi.Zenz
 import app.kanae.bridge.ffi.Form as FfiForm
 import app.kanae.bridge.ffi.LiveSettings as FfiLiveSettings
 import app.kanae.bridge.ffi.Phase as FfiPhase
@@ -35,6 +37,9 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun chooseCandidate(index: Int) = session.chooseCandidate(index.toUInt()).toState()
     override fun commit() = session.commit().toState()
     override fun reset() = session.reset().toState()
+
+    override fun draft(): Draft? = session.draft()?.let(::RustDraft)
+    override fun apply(draft: Draft, surfaces: List<String>) = session.apply((draft as RustDraft).ffi, surfaces)?.toState()
 
     override fun reconvert(text: String) = session.reconvert(text)?.toState()
     override fun readingOf(text: String) = session.readingOf(text)
@@ -74,6 +79,20 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     }
 }
 
+private class RustDraft(val ffi: FfiDraft) : Draft {
+    override fun stop() = ffi.stop()
+}
+
+/**
+ * 端末の中で動く変換モデル Zenz。[fastLibrary] は新しい CPU 用で、この端末で動くならそちらを使う。
+ * 作るときにモデルを読み込む。読めなければ [app.kanae.bridge.ffi.ZenzException] を投げる。
+ */
+class ZenzRefiner(library: String, fastLibrary: String, model: String) : Refiner {
+    private val zenz = Zenz(library, fastLibrary, model)
+    override fun refine(draft: Draft, context: String, limitMs: Int) = zenz.refine((draft as RustDraft).ffi, context, limitMs.toUInt())
+    override fun close() = zenz.destroy()
+}
+
 private fun SessionUpdate.toState() = EngineState(
     committed = committed,
     composing = composing,
@@ -92,6 +111,7 @@ private fun SessionUpdate.toState() = EngineState(
         LanguageGuess.UNDECIDED -> Language.UNDECIDED
     },
     liveAfterMs = liveAfterMs?.toLong(),
+    isRefined = isRefined,
 )
 
 private fun FfiCandidate.toCandidate() = Candidate(surface, kind == CandidateKind.CORRECTION, isPinned, isLearned, kind == CandidateKind.PHRASE)

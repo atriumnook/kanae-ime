@@ -51,6 +51,7 @@ pub struct SessionUpdate {
     pub selected: Option<u32>,
     pub language: LanguageGuess,
     pub live_after_ms: Option<u32>,
+    pub is_refined: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +148,8 @@ struct Conversion {
 struct Choice {
     segment: Segment,
     selected: usize,
+    /// 文脈から選び直して、先頭の候補を入れ替えた
+    is_refined: bool,
 }
 
 impl InputSession {
@@ -999,6 +1002,7 @@ impl Core {
             selected: None,
             language: self.text.language(),
             live_after_ms: self.wants_live().then_some(self.live.delay_ms),
+            is_refined: false,
         };
         let (reading, entries) = self.shown();
         update.candidates = candidates(entries, &self.pinned(&reading));
@@ -1008,6 +1012,7 @@ impl Core {
                 update.phase = Phase::Live;
                 update.reading = std::mem::take(&mut update.composing);
                 update.composing = conversion.text() + &self.live_tail().unwrap_or_default();
+                update.is_refined = conversion.is_refined();
             }
             View::Converting { conversion, focus } => {
                 let choice = &conversion.segments[*focus];
@@ -1020,6 +1025,7 @@ impl Core {
                 update.reading = conversion.reading.clone();
                 update.composing = conversion.text();
                 update.selected = Some(choice.selected as u32);
+                update.is_refined = conversion.is_refined();
             }
         }
         update
@@ -1031,6 +1037,7 @@ impl Conversion {
         let choice = |segment| Choice {
             segment,
             selected: 0,
+            is_refined: false,
         };
         Self {
             reading,
@@ -1045,6 +1052,11 @@ impl Conversion {
             .map(|c| c.entry().surface.as_str())
             .collect()
     }
+
+    fn is_refined(&self) -> bool {
+        let is_shown = |c: &Choice| c.is_refined && c.selected == 0;
+        self.segments.iter().any(is_shown)
+    }
 }
 
 impl Choice {
@@ -1058,6 +1070,7 @@ impl Choice {
         if let Some(at) = entries.iter().position(|e| e.surface == surface) {
             entries[..=at].rotate_right(1);
             self.selected = 0;
+            self.is_refined |= at > 0;
         }
     }
 

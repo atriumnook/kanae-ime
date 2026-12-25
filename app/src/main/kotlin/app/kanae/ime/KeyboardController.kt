@@ -26,6 +26,7 @@ class KeyboardController(
     private val sink: TextSink,
     private val delay: Delay,
     private val memory: KeyboardMemory = KeyboardMemory.Volatile(),
+    private val corrector: Corrector = Corrector.None,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     /** 英字で、文頭などを自動で大文字にする */
@@ -38,6 +39,8 @@ class KeyboardController(
         private set
 
     private var current = EngineState()
+    /** 文脈に合う表記を選び直している */
+    private var refining = false
     /** 直前の操作で確定した文字。別の操作をしたら空に戻す */
     private var lastCommitted = ""
     private var policy = FieldPolicy.DEFAULT
@@ -378,7 +381,7 @@ class KeyboardController(
     }
 
     private fun forget() {
-        delay.cancel()
+        stopWaiting()
         lastCommitted = ""
         current = engine.reset()
     }
@@ -393,7 +396,7 @@ class KeyboardController(
     }
 
     private fun apply(next: EngineState) {
-        delay.cancel()
+        stopWaiting()
         val before = current
         current = next
         lastCommitted = if (isComposing) "" else next.committed
@@ -403,7 +406,32 @@ class KeyboardController(
             if (next.composing to next.focus != shown) sink.setComposing(next.composing, next.focus)
         }
         next.liveAfterMs?.takeUnless { policy.isReading }?.let { ms -> delay.start(ms) { apply(engine.convertLive()) } }
+        refine()
         render()
+    }
+
+    private fun stopWaiting() {
+        delay.cancel()
+        corrector.cancel()
+        refining = false
+    }
+
+    /** いま見せている変換を、前の文に合わせて直す。打つのは待たせない */
+    private fun refine() {
+        val draft = engine.draft() ?: return
+        // 候補を選んでいる間に遅れて並びが変わると、違うものを選ばせてしまう
+        val limit = if (isConverting) CONVERTING_LIMIT_MS else LIVE_LIMIT_MS
+        refining = corrector.start(draft, limit, ::context) { surfaces ->
+            refining = false
+            engine.apply(draft, surfaces)?.let(::apply) ?: render()
+        }
+    }
+
+    /** 未確定の文字の前にある文。わからなければ空 */
+    private fun context(): String {
+        val composing = current.composing
+        val before = sink.textBefore(CONTEXT_CHARS + composing.length).orEmpty()
+        return if (before.endsWith(composing)) before.dropLast(composing.length) else ""
     }
 
     private fun render() {
@@ -445,7 +473,9 @@ class KeyboardController(
         policy.isDirect -> null
         engine.converter == Converter.BUILTIN -> ConversionStatus.BUILTIN
         !isComposing -> null
+        refining -> ConversionStatus.REFINING
         current.phase == Phase.TYPING -> ConversionStatus.TYPING
+        current.isRefined -> ConversionStatus.REFINED
         else -> ConversionStatus.MOZC
     }
 
@@ -453,6 +483,10 @@ class KeyboardController(
         const val DOUBLE_TAP_MS = 350L
         /** 1つの単語を探すのに読む長さ */
         const val WORD_SCAN = 64
+        /** モデルが一度に読む文脈の長さ */
+        const val CONTEXT_CHARS = 40
+        const val LIVE_LIMIT_MS = 1500
+        const val CONVERTING_LIMIT_MS = 300
         /** 前に空白を置かない記号 */
         const val CLOSING = ".,?!:;)]}'\""
 

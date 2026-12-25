@@ -33,6 +33,11 @@ interface InputEngine : AutoCloseable {
     /** 未確定を捨て、前後の文脈も忘れる */
     fun reset(): EngineState
 
+    /** いまの変換の写し。自分で候補を選んだあとや、もう選び直したものなど、直さなくてよければ null */
+    fun draft(): Draft?
+    /** [Refiner] が選び直した表記に替える。写したあとで何かが変わっていたら、何もせず null */
+    fun apply(draft: Draft, surfaces: List<String>): EngineState?
+
     /** 漢字かな交じりの [text] を読みに戻し、変換し直す。読みがわからなければ null */
     fun reconvert(text: String): EngineState?
     fun readingOf(text: String): String?
@@ -62,6 +67,21 @@ interface InputEngine : AutoCloseable {
     /** 学習した内容をディスクへ書く */
     fun save()
     fun clearLearning()
+}
+
+/** ある時点の変換の写し。選び直している間も、入力は続けられる */
+interface Draft {
+    /** 計算の途中なら、やめさせる。どのスレッドから呼んでもよい */
+    fun stop()
+}
+
+/** 文脈に合う表記を選び直す言語モデル。計算に時間がかかるので、画面とは別のスレッドで使う */
+interface Refiner : AutoCloseable {
+    /**
+     * [draft] の文節ごとの表記。[context] は、入力先でカーソルの前にある文。
+     * [limitMs] が過ぎるか [draft] を止めると、そこまでに選んだ分だけを替えて返す。
+     */
+    fun refine(draft: Draft, context: String, limitMs: Int): List<String>
 }
 
 enum class Converter { BUILTIN, MOZC }
@@ -115,4 +135,6 @@ data class EngineState(
     val language: Language = Language.UNDECIDED,
     /** 次の操作がないままこの時間が過ぎたら [InputEngine.convertLive] を呼ぶ */
     val liveAfterMs: Long? = null,
+    /** [Refiner] が選び直した表記が入っている */
+    val isRefined: Boolean = false,
 )

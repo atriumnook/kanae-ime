@@ -1,5 +1,6 @@
 package app.kanae.ime
 
+import app.kanae.bridge.Draft
 import app.kanae.ui.Direction
 
 /** 入力先のアプリへの出口。本番では InputConnection、試験では偽物を使う。 */
@@ -8,7 +9,7 @@ interface TextSink {
     /** [focus] は選んでいる文節の範囲。目立たせて見せる */
     fun setComposing(text: String, focus: IntRange? = null)
     fun deleteBackward()
-    /** カーソルの直前の、多くて [max] 文字。範囲を選んでいるときや、わからないときは null */
+    /** カーソルの直前の、多くて [max] 文字。未確定の文字も含む。範囲を選んでいるときや、わからないときは null */
     fun textBefore(max: Int): String?
     /** カーソルの直後の1文字。なければ null */
     fun charAfter(): Char?
@@ -30,4 +31,16 @@ interface TextSink {
 interface Delay {
     fun start(ms: Long, block: () -> Unit)
     fun cancel()
+}
+
+/** 文脈に合う表記を裏で選び直し、終わったら画面のスレッドで知らせる。前に頼んだものがあれば取り消して置き換える。 */
+interface Corrector {
+    /** [context] は、呼ばれたときに使えるなら読む。いまは使えなければ false を返し、何もしない */
+    fun start(draft: Draft, limitMs: Int, context: () -> String, done: (List<String>) -> Unit): Boolean
+    fun cancel()
+
+    object None : Corrector {
+        override fun start(draft: Draft, limitMs: Int, context: () -> String, done: (List<String>) -> Unit) = false
+        override fun cancel() = Unit
+    }
 }

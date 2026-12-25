@@ -1,8 +1,9 @@
 //! Mozc だけのときと、Zenz で選び直したときの、変換の良さと速さを比べる。
 //!
-//! 使い方: cargo run --release --example zenz_bench -- <libkanae_mozc.so> <libkanae_zenz.so> <モデル> <evaluation_items.json>
+//! 使い方: cargo run --release --example zenz_bench -- <libkanae_mozc.so> <libkanae_zenz.so> <モデル> <evaluation_items.json> <文の一覧.tsv>
 //!
 //! 問題は AJIMEE-Bench(https://github.com/azooKey/AJIMEE-Bench)。文全体が正解のどれかと同じなら当たりと数える。
+//! 文の一覧は、1行に「前の文、読み」をタブで区切ったもの。どう変わるかを出すだけで、採点はしない。
 //! 速さは動かした機械のもので、端末のものではない。端末では、設定の「Zenzを試す」で測る。
 
 use std::time::{Duration, Instant};
@@ -28,7 +29,7 @@ impl Item {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [mozc, library, model, items] = args.try_into().map_err(|_| "引数は4つ")?;
+    let [mozc, library, model, items, examples] = args.try_into().map_err(|_| "引数は5つ")?;
     let items: Vec<Item> = serde_json::from_str(&std::fs::read_to_string(items)?)?;
     let profile = std::env::temp_dir().join(format!("kanae-bench-{}", std::process::id()));
     std::fs::create_dir_all(&profile)?;
@@ -38,14 +39,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let zenz = Zenz::new(library.clone(), library, model)?;
     println!("モデルの読み込み: {} ms", start.elapsed().as_millis());
 
-    let convert = |item: &Item| {
+    let convert = |input: &str| {
         session.reset();
-        for c in item.input.chars() {
+        for c in input.chars() {
             session.input_kana(to_hiragana(c).into());
         }
         (session.next_candidate().composing, session.draft())
     };
-    let baseline: Vec<_> = items.iter().map(convert).collect();
+    let baseline: Vec<_> = items.iter().map(|i| convert(&i.input)).collect();
     let right = |outputs: &[String]| {
         let right = items.iter().zip(outputs).filter(|(i, o)| i.is_right(o));
         right.count()
@@ -106,6 +107,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             items.len(),
             start.elapsed().as_millis() / items.len() as u128,
         );
+    }
+
+    println!("\n文の一覧");
+    for line in std::fs::read_to_string(examples)?.lines() {
+        let (context, reading) = line.split_once('\t').ok_or("タブがない")?;
+        let (before, draft) = convert(reading);
+        let start = Instant::now();
+        let after = match draft {
+            Some(d) => zenz.refine(d, context.into(), NO_LIMIT_MS).concat(),
+            None => before.clone(),
+        };
+        let ms = start.elapsed().as_millis();
+        let mark = if before == after { "  " } else { "→" };
+        println!("{mark} {context}|{before}|{after}  {ms} ms");
     }
     Ok(())
 }

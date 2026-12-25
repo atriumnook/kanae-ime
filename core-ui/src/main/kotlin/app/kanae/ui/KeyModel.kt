@@ -96,6 +96,9 @@ data class CandidateItem(
 enum class ConversionStatus(val label: String) {
     TYPING("入力中"),
     MOZC("Mozc 変換"),
+    /** 端末の中の言語モデルが、文脈に合うかを見ている */
+    REFINING("AI 補正中"),
+    REFINED("AI 適用済み"),
     /** Mozc を読めず、組み込みの小さな辞書で動いている */
     BUILTIN("仮辞書"),
 }

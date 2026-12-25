@@ -1,5 +1,7 @@
 package app.kanae.ime
 
+import app.kanae.bridge.Converter
+import app.kanae.bridge.Draft
 import app.kanae.bridge.EngineState
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.Language
@@ -52,7 +54,7 @@ class KeyboardControllerTest {
         var capitals = false
         override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
         override fun deleteBackward() { text = text.dropLast(1) }
-        override fun textBefore(max: Int) = if (hasSelection) null else text.takeLast(max)
+        override fun textBefore(max: Int) = if (hasSelection) null else (text + pending).takeLast(max)
         var after: Char? = null
         override fun charAfter() = after
         var selected = ""
@@ -75,7 +77,23 @@ class KeyboardControllerTest {
         fun fire() { checkNotNull(ms) { "何も待っていない" }; ms = null; block() }
     }
 
+    /** 言語モデルのまね。[finish] で答えが出たことにする */
+    private class FakeCorrector : Corrector {
+        var isReady = false
+        var context: String? = null
+        var limitMs = 0
+        private var done: (List<String>) -> Unit = {}
+        override fun start(draft: Draft, limitMs: Int, context: () -> String, done: (List<String>) -> Unit): Boolean {
+            if (!isReady) return false
+            this.context = context(); this.limitMs = limitMs; this.done = done
+            return true
+        }
+        override fun cancel() { context = null }
+        fun finish(vararg surfaces: String) { checkNotNull(context) { "何も頼まれていない" }; context = null; done(surfaces.toList()) }
+    }
+
     private class SpyEngine(private val inner: InputEngine) : InputEngine by inner {
+        override var converter = inner.converter
         var inputs = 0
         val learning = mutableListOf<String>()
         override fun undoLearning() = inner.undoLearning().also { if (it) learning += "undo" }
@@ -90,7 +108,8 @@ class KeyboardControllerTest {
     private var now = 0L
     private val engine = SpyEngine(RustInputEngine())
     private val delay = FakeDelay()
-    private val controller = KeyboardController(engine, field, delay, memory) { now }
+    private val corrector = FakeCorrector()
+    private val controller = KeyboardController(engine, field, delay, memory, corrector) { now }
 
     private fun press(vararg actions: KeyAction) = actions.forEach(controller::onAction)
     private fun flick(text: String) = text.forEach { press(Kana(it.toString())) }
@@ -640,5 +659,44 @@ class KeyboardControllerTest {
         controller.startField(FieldPolicy.of(0x81))
         controller.onHardKey(key)
         assertEquals("ll", field.text)
+    }
+
+    // ---- 文脈に合わせた選び直し ----
+
+    @Test fun `前の文に合わせて、見せている変換を選び直す`() {
+        corrector.isReady = true
+        engine.converter = Converter.MOZC
+        field.text = "一行目\n熱があるときは、"
+        controller.startField(FieldPolicy.DEFAULT)
+        flick("きく")
+        // 自動変換を待つ間は、まだ直すものがない
+        assertEquals(null, corrector.context)
+        press(Space)
+        assertEquals("聞く", field.pending)
+        assertEquals("一行目\n熱があるときは、", corrector.context)
+        assertEquals(ConversionStatus.REFINING, controller.uiState.status)
+        corrector.finish("効く")
+        assertEquals("効く", field.pending)
+        assertEquals(ConversionStatus.REFINED, controller.uiState.status)
+        assertEquals(listOf("効く", "聞く"), controller.uiState.candidates.take(2).map { it.text })
+        press(Enter)
+        assertEquals("一行目\n熱があるときは、効く", field.text)
+    }
+
+    @Test fun `答えが出る前に打ったら、選び直しをやめる`() {
+        corrector.isReady = true
+        flick("きく"); press(Space)
+        press(Space)
+        assertEquals("効く", field.pending)
+        // 自分で選んだので、もう頼まない
+        assertEquals(null, corrector.context)
+        press(Enter)
+        assertEquals("効く", field.text)
+    }
+
+    @Test fun `言語モデルを使えなければ、Mozcの変換のまま`() {
+        flick("きく"); press(Space)
+        assertEquals(null, corrector.context)
+        assertTrue(controller.uiState.status != ConversionStatus.REFINING)
     }
 }
