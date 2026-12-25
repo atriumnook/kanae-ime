@@ -37,7 +37,6 @@ namespace {
 mozc::commands::Request MobileRequest() {
   mozc::commands::Request request;
   request.set_mixed_conversion(true);
-  request.set_zero_query_suggestion(true);
   request.set_kana_modifier_insensitive_conversion(false);
   request.set_auto_partial_suggestion(false);
   return request;
@@ -45,8 +44,6 @@ mozc::commands::Request MobileRequest() {
 
 mozc::config::Config LocalConfig() {
   mozc::config::Config config = mozc::config::ConfigHandler::DefaultConfig();
-  // 送信の仕組みは OSS 版にはないが、設定の上でも切っておく
-  config.set_upload_usage_stats(false);
   config.set_preedit_method(mozc::config::Config::KANA);
   return config;
 }
@@ -95,6 +92,8 @@ struct KanaeMozc {
   // どちらも、先頭に確定済みの文節(前後関係)を同じだけ持つ
   Segments conversion;
   Segments prediction;
+  // 直前の1回の確定で学習したもの。取り消しに使う
+  std::vector<Segments> learned;
 
   void SetReading(absl::string_view reading) {
     composer.Reset();
@@ -113,8 +112,10 @@ struct KanaeMozc {
         .Build();
   }
 
-  void Finish(mozc::RequestType type, Segments* segments) {
+  void Finish(mozc::RequestType type, Segments* segments, bool continues = false) {
     converter->FinishConversion(Request(type), segments);
+    if (!continues) learned.clear();
+    if (segments->revert_id() != 0) learned.push_back(*segments);
     if (segments != &conversion) conversion = *segments;
     if (segments != &prediction) prediction = *segments;
   }
@@ -199,22 +200,26 @@ int kanae_mozc_commit_prediction(KanaeMozc* h, int32_t id) {
   return 1;
 }
 
-void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text) {
+void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text, int continues) {
   h->SetReading(reading);
   h->conversion.InitForCommit(reading, text);
-  h->Finish(mozc::RequestType::CONVERSION, &h->conversion);
+  h->Finish(mozc::RequestType::CONVERSION, &h->conversion, continues != 0);
 }
 
 int kanae_mozc_undo_learning(KanaeMozc* h) {
-  if (h->conversion.revert_id() == 0) return 0;
-  h->converter->RevertConversion(&h->conversion);
+  const int count = static_cast<int>(h->learned.size());
+  while (!h->learned.empty()) {
+    h->converter->RevertConversion(&h->learned.back());
+    h->learned.pop_back();
+  }
   kanae_mozc_reset_context(h);
-  return 1;
+  return count;
 }
 
 void kanae_mozc_reset_context(KanaeMozc* h) {
   h->converter->ResetConversion(&h->conversion);
   h->converter->ResetConversion(&h->prediction);
+  h->learned.clear();
 }
 
 void kanae_mozc_sync(KanaeMozc* h) { h->engine->Sync(); }

@@ -40,9 +40,10 @@ void kanae_mozc_free(char* result);
 // 直前の結果と合わなければ何もせず 0 を返す。
 int kanae_mozc_commit_conversion(KanaeMozc* h, const int32_t* ids, size_t count);
 int kanae_mozc_commit_prediction(KanaeMozc* h, int32_t id);
-// 変換せずに確定した文字列を、前後関係として伝える。
-void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text);
-// 直前の確定で学習した内容を取り消す。取り消すものがなければ 0。
+// 変換エンジンの候補によらずに確定した文字列を伝える。学習し、次の変換の前後関係に使う。
+// continues が 0 以外なら、直前の確定と合わせて1回の確定とみなす。
+void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text, int continues);
+// 直前の1回の確定で学習した内容を取り消し、前後関係を忘れる。取り消した件数を返す。
 int kanae_mozc_undo_learning(KanaeMozc* h);
 
 // 前後関係を忘れる(カーソルが動いた、欄が替わったなど)。学習した内容は残る。
