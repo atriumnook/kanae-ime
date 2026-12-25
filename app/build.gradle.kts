@@ -13,6 +13,15 @@ android {
         versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
+    // どこでビルドしても同じ鍵で署名する。鍵が変わると上書きで更新できず、学習も消える
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("signing/kanae.keystore")
+            storePassword = "removed"
+            keyAlias = "kanae"
+            keyPassword = "removed"
+        }
+    }
     buildFeatures { compose = true }
     lint { abortOnError = true }
 }

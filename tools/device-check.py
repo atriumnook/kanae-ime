@@ -142,7 +142,7 @@ def open_app(size, density, landscape=False):
 
 
 def mozc():
-    """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動後の学習"""
+    """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動や更新のあとの学習"""
     size, density = PHONE
     open_app(size, density)
     print("Mozc の変換")
@@ -210,6 +210,10 @@ def mozc():
     assert shell(f"pidof {PACKAGE}") != pid, "再起動していない"
     assert after == other, f"再起動したら学習が消えた: {after}"
     print(f"  再起動したあと: {after}")
+    adb("install", "-r", "-t", sys.argv[1])
+    after = first()
+    assert after == other, f"上書きで入れ直したら学習が消えた: {after}"
+    print(f"  上書きで入れ直したあと: {after}")
 
 
 def phone():

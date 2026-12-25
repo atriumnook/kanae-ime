@@ -7,5 +7,6 @@ local.properties
 target/
 captures/
 *.keystore
+!app/signing/kanae.keystore
 *.jks
 .kotlin/
