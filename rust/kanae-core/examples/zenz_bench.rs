@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use kanae_core::{InputSession, Zenz};
 use serde::Deserialize;
 
-const MARGINS: [f32; 6] = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0];
+const MARGINS: [f32; 4] = [0.0, 0.5, 1.0, 2.0];
 const NO_LIMIT_MS: u32 = 60_000;
 
 #[derive(Deserialize)]

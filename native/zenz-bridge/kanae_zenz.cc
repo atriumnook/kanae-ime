@@ -78,6 +78,7 @@ struct KanaeZenz {
   std::unique_ptr<llama_context, FreeContext> context;
   const llama_vocab* vocab;
   int32_t n_vocab;
+  llama_token eos;
   llama_batch batch;
   // 系列 0 に読み込んである字の並び
   Tokens read;
@@ -110,9 +111,8 @@ struct KanaeZenz {
   }
 
   Tokens Prompt(const char* text) const {
-    Tokens tokens = Tokenize(Normalize(text));
-    tokens.insert(tokens.begin(), llama_vocab_bos(vocab));
-    return tokens;
+    // 文の初めの印は付けない。付けると、前の文があるときに答えが壊れる
+    return Tokenize(Normalize(text));
   }
 
   std::string Piece(llama_token token) const {
@@ -195,6 +195,11 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
   auto* h = new KanaeZenz{};
   h->vocab = llama_model_get_vocab(model.get());
   h->n_vocab = llama_vocab_n_tokens(h->vocab);
+  // Zenz のファイルに書いてある終わりの印の番号は、1つずれて <s> を指している。文字で探す
+  h->eos = llama_vocab_eos(h->vocab);
+  for (int i = 0; i < h->n_vocab; ++i) {
+    if (std::strcmp(llama_vocab_get_text(h->vocab, i), "</s>") == 0) h->eos = i;
+  }
   h->batch = llama_batch_init(kContext, 0, 1);
   h->model = std::move(model);
   h->context = std::move(context);
@@ -226,7 +231,7 @@ int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* text, float* g
     if (at > body.size()) return 0;
   }
   if (at != body.size()) return 0;
-  gaps[body.size()] = h->Gap(h->Logits(first + rest.size()), llama_vocab_eos(h->vocab));
+  gaps[body.size()] = h->Gap(h->Logits(first + rest.size()), h->eos);
   return 1;
 }
 
@@ -269,7 +274,7 @@ int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const
   for (size_t i = 0; i < count; ++i) {
     const Tokens& c = all[i];
     for (size_t k = 1; k < c.size(); ++k) scores[i] += h->LogProbability(h->Logits(heads[i] + k - 1), c[k]);
-    if (ends) scores[i] += h->LogProbability(h->Logits(heads[i] + c.size() - 1), llama_vocab_eos(h->vocab));
+    if (ends) scores[i] += h->LogProbability(h->Logits(heads[i] + c.size() - 1), h->eos);
     llama_kv_cache_seq_rm(context, i + 1, -1, -1);
   }
   return 1;
@@ -282,7 +287,7 @@ int kanae_zenz_write(KanaeZenz* h, const char* prompt, char* out, size_t size, K
   while (h->Load(tokens, tokens.size() - 1)) {
     const float* logits = h->Logits(h->batch.n_tokens - 1);
     const llama_token next = std::max_element(logits, logits + h->n_vocab) - logits;
-    if (llama_vocab_is_eog(h->vocab, next)) {
+    if (next == h->eos) {
       if (text.size() >= size) return 0;
       std::copy_n(text.c_str(), text.size() + 1, out);
       return 1;

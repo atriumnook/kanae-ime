@@ -22,7 +22,7 @@ jobs:
         id: result
         with:
           path: bench.txt
-          key: zenz-diagnose-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/assets/zenz_examples.tsv') }}
+          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/assets/zenz_examples.tsv') }}
       - if: steps.result.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -48,6 +48,19 @@ jobs:
         run: |
           command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
           native/zenz-bridge/build.sh linux
-          cmake --build native/zenz-bridge/.build/libkanae_zenz.so --target diagnose
-          native/zenz-bridge/.build/libkanae_zenz.so/diagnose native/zenz-bridge/model/zenz.gguf 2> /dev/null | tee bench.txt
+      # 問題は CC BY-SA 3.0。リポジトリには置かない
+      - if: steps.result.outputs.cache-hit != 'true'
+        working-directory: rust
+        env:
+          KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/zenz.gguf
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/items.json" \
+            https://raw.githubusercontent.com/azooKey/AJIMEE-Bench/401666cd56d1a570c2021798b64b6da4396bfd45/JWTD_v2/v1/evaluation_items.json
+          echo "e9eb668fd6aa14b1e26436f429b5550108af0a1dfd443b8cea0bcb3ab3028fca  $RUNNER_TEMP/items.json" | sha256sum -c
+          cargo test --test zenz
+          cargo run --release --example zenz_bench -- \
+            "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
+            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/native/zenz-bridge/assets/zenz_examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
       - run: cat bench.txt

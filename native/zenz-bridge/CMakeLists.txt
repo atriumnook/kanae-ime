@@ -21,5 +21,3 @@ target_link_options(kanae_zenz PRIVATE
 if(ANDROID)
     target_link_libraries(kanae_zenz PRIVATE log)
 endif()
-add_executable(diagnose EXCLUDE_FROM_ALL diagnose.cc)
-target_link_libraries(diagnose PRIVATE llama)
