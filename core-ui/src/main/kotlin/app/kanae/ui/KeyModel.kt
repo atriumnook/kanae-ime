@@ -14,17 +14,47 @@ sealed interface KeyAction {
     data class ChooseCandidate(val index: Int) : KeyAction
     data object Modifier : KeyAction
     data object Backspace : KeyAction
+    /** 文節か単語をひとまとまり消す */
+    data object DeleteWord : KeyAction
     data object Enter : KeyAction
     data object Space : KeyAction
     data object ToggleLanguage : KeyAction
     data object ToggleSplit : KeyAction
     /** スマートフォンで、いまの言語の配列を12キーと QWERTY の間で切り替える */
     data object ToggleQwerty : KeyAction
+    data object Shift : KeyAction
+    data class ShowPane(val pane: Pane) : KeyAction
+    /** 変換を通さず、そのまま入れる。未確定の文字があれば先に確定する */
+    data class Literal(val text: String) : KeyAction
+    /** 絵文字・顔文字・記号の一覧から選んだもの。最近使ったものとして覚える */
+    data class Symbol(val text: String) : KeyAction
+    data class SetHand(val hand: Hand) : KeyAction
+    data object OpenSettings : KeyAction
 }
 
 enum class Direction { LEFT, UP, RIGHT, DOWN }
 
 enum class KeyboardLayout { FLICK_KANA, FLICK_LATIN, FULL_QWERTY, SPLIT_QWERTY }
+
+/** キーボードの本体に出すもの。[SYMBOLS] は絵文字・顔文字・記号の一覧 */
+enum class Pane { LETTERS, NUMBERS, SYMBOLS }
+
+/** 数字だけを受け取る欄の種類。欄に合う字だけをテンキーに置く */
+enum class Keypad { NUMBER, PHONE }
+
+/** [ONCE] は次の1文字だけ大文字にする */
+enum class Shift { OFF, ONCE, LOCKED }
+
+/** 改行キーを押したときに、入力先のアプリがすること */
+enum class EnterKind(val label: String) {
+    NEWLINE("改行"),
+    GO("移動"),
+    SEARCH("検索"),
+    SEND("送信"),
+    NEXT("次へ"),
+    DONE("完了"),
+    PREVIOUS("前へ"),
+}
 
 /** [isCorrection] なら「もしかして」を添える */
 data class CandidateItem(val text: String, val isCorrection: Boolean = false)
@@ -44,6 +74,11 @@ data class KeyboardUiState(
     val isJapanese: Boolean = true,
     /** パスワード欄などでは QWERTY だけを使い、かなへ切り替えられず候補も出さない */
     val isDirectInput: Boolean = false,
+    val pane: Pane = Pane.LETTERS,
+    /** 数字の欄なら、その種類 */
+    val keypad: Keypad? = null,
+    val shift: Shift = Shift.OFF,
+    val enter: EnterKind = EnterKind.NEWLINE,
     val isComposing: Boolean = false,
     /** 文節ごとに候補を選んでいる。矢印と空白キーの左右スワイプが文節の操作に変わる */
     val isConverting: Boolean = false,
@@ -52,7 +87,14 @@ data class KeyboardUiState(
     /** 変換して見せているときの、元の読み */
     val reading: String = "",
     val status: ConversionStatus? = null,
-)
+    /** 新しいものが先 */
+    val recentSymbols: List<String> = emptyList(),
+) {
+    val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
+}
+
+/** 読み上げと試験に使う名前。未確定の文字があるときは、アプリの動作ではなく確定になる */
+internal val KeyboardUiState.enterDescription get() = if (isComposing) "確定" else enter.label
 
 /** 左右の矢印キーの動き。変換中は、カーソルではなく文節の区切りを動かす */
 internal fun horizontalArrow(direction: Direction, isConverting: Boolean): KeyAction =

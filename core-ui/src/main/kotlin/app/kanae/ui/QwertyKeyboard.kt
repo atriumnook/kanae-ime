@@ -22,22 +22,17 @@ private const val SPLIT_GAP = 0.34f
 
 @Composable
 internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
-    var shift by remember(state.layout, state.isJapanese) { mutableStateOf(false) }
     var symbols by remember(state.layout, state.isJapanese) { mutableStateOf(false) }
 
     val onKey: (KeySpec) -> Unit = { spec ->
         when (spec.local) {
-            LocalAction.SHIFT -> shift = !shift
-            LocalAction.SYMBOLS -> { symbols = !symbols; shift = false }
-            null -> spec.action?.let { action ->
-                onAction(action)
-                if (action is KeyAction.Character) shift = false
-            }
+            LocalAction.SYMBOLS -> symbols = !symbols
+            null -> spec.action?.let(onAction)
         }
     }
 
     Column(Modifier.fillMaxWidth()) {
-        qwertyRows(state, shift, symbols).forEach { row ->
+        qwertyRows(state, symbols).forEach { row ->
             Row(Modifier.fillMaxWidth().height(keyHeight)) {
                 if (row.right.isEmpty()) {
                     Keys(row.left, state, onKey, onAction)
@@ -76,12 +71,15 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
                     state.isConverting,
                     modifier,
                 )
+                spec.action == KeyAction.Backspace -> BackspaceKey(onAction, modifier)
                 else -> TapKey(
                     spec.description,
                     spec.style,
                     { onKey(spec) },
                     modifier,
-                    repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor || spec.action is KeyAction.ResizeSegment,
+                    repeats = spec.action is KeyAction.MoveCursor || spec.action is KeyAction.ResizeSegment,
+                    waits = spec.local != null || spec.action.changesLayout,
+                    sound = if (spec.action == KeyAction.Enter) KeySound.ENTER else KeySound.STANDARD,
                 ) {
                     val small = spec.label.length > 1
                     if (spec.icon != null) KeyIconImage(spec.icon, it) else Text(
@@ -96,3 +94,6 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
         }
     }
 }
+
+private val KeyAction?.changesLayout
+    get() = this is KeyAction.ShowPane || this == KeyAction.ToggleLanguage || this == KeyAction.ToggleQwerty || this == KeyAction.ToggleSplit

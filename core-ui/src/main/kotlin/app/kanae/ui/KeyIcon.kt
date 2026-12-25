@@ -62,6 +62,56 @@ enum class KeyIcon(internal val image: ImageVector) {
             for (y in listOf(4.5f, 9.5f, 14.5f, 19.5f)) for (x in listOf(6f, 12f, 18f)) circle(x, y, 0.9f)
         },
     ),
+    SHIFT_LOCK(
+        icon {
+            moveTo(12f, 2.5f); lineTo(4.5f, 10.5f); horizontalLineTo(8.5f); verticalLineTo(16f)
+            horizontalLineTo(15.5f); verticalLineTo(10.5f); horizontalLineTo(19.5f); close()
+            moveTo(7f, 20.5f); horizontalLineTo(17f)
+        },
+    ),
+    EMOJI(
+        icon {
+            circle(12f, 12f, 8.5f)
+            dot(9f, 10f); dot(15f, 10f)
+            moveTo(8f, 14f); curveTo(9.5f, 17f, 14.5f, 17f, 16f, 14f)
+        },
+    ),
+    RECENT(
+        icon {
+            circle(12f, 12f, 8.5f)
+            moveTo(12f, 7f); verticalLineTo(12f); lineTo(15.5f, 14f)
+        },
+    ),
+    SETTINGS(
+        icon {
+            for ((y, x) in listOf(6f to 15f, 12f to 8.5f, 18f to 13f)) {
+                moveTo(3.5f, y); horizontalLineTo(x - 2f)
+                circle(x, y, 2f)
+                moveTo(x + 2f, y); horizontalLineTo(20.5f)
+            }
+        },
+    ),
+
+    /** 右に寄せたキーボード */
+    ONE_HAND(
+        icon {
+            moveTo(2.5f, 6f); horizontalLineTo(21.5f); verticalLineTo(18f); horizontalLineTo(2.5f); close()
+            moveTo(9f, 6f); verticalLineTo(18f)
+            for (y in listOf(10f, 14f)) for (x in listOf(13f, 17.5f)) dot(x, y)
+        },
+    ),
+    /** 両手の幅へ広げる */
+    EXPAND(
+        icon {
+            moveTo(3f, 12f); horizontalLineTo(21f)
+            moveTo(7f, 8f); lineTo(3f, 12f); lineTo(7f, 16f)
+            moveTo(17f, 8f); lineTo(21f, 12f); lineTo(17f, 16f)
+        },
+    ),
+    LEFT(icon { moveTo(14.5f, 6f); lineTo(8.5f, 12f); lineTo(14.5f, 18f) }),
+    RIGHT(icon { moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f) }),
+    UP(icon { moveTo(6f, 14.5f); lineTo(12f, 8.5f); lineTo(18f, 14.5f) }),
+    DOWN(icon { moveTo(6f, 9.5f); lineTo(12f, 15.5f); lineTo(18f, 9.5f) }),
 }
 
 @Composable

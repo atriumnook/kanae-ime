@@ -1,6 +1,7 @@
 package app.kanae.ime.android
 
 import android.inputmethodservice.InputMethodService
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -32,6 +33,21 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
     /** キーイベントなら、範囲選択や絵文字の削除を入力先のアプリに任せられる */
     override fun deleteBackward() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
 
+    override fun textBefore(max: Int): String? {
+        val c = connection ?: return null
+        if (!c.getSelectedText(0).isNullOrEmpty()) return null
+        return c.getTextBeforeCursor(max, 0)?.toString()
+    }
+
+    override fun deleteBefore(length: Int) {
+        connection?.deleteSurroundingText(length, 0)
+    }
+
+    override fun wantsCapital(): Boolean {
+        val type = service.currentInputEditorInfo?.inputType ?: return false
+        return type and CAPS != 0 && (connection?.getCursorCapsMode(type) ?: 0) != 0
+    }
+
     override fun moveCursor(direction: Direction) = service.sendDownUpKeyEvents(
         when (direction) {
             Direction.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
@@ -56,6 +72,7 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
     }
 
     private companion object {
+        const val CAPS = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         const val COMPOSING = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING
         /** 明るい画面でも暗い画面でも字が読める、半透明の紫 */
         const val FOCUS_COLOR = 0x597F67BE

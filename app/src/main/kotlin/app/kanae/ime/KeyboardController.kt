@@ -12,19 +12,21 @@ import app.kanae.ui.CandidateItem
 import app.kanae.ui.ConversionStatus
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
+import app.kanae.ui.Pane
+import app.kanae.ui.Shift
 import app.kanae.ui.chooseLayout
-
-/** スマートフォンで、12キーの代わりに QWERTY を使うか。言語ごとに覚える。 */
-data class QwertyChoice(val japanese: Boolean = false, val latin: Boolean = false)
+import app.kanae.ui.rememberSymbol
 
 /** キー操作を変換エンジンと入力先へつなぐ。Android には依存しない。 */
 class KeyboardController(
     private val engine: InputEngine,
     private val sink: TextSink,
     private val delay: Delay,
-    private var qwerty: QwertyChoice = QwertyChoice(),
-    private val saveQwerty: (QwertyChoice) -> Unit = {},
+    private val memory: KeyboardMemory = KeyboardMemory.Volatile(),
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    /** 英字で、文頭などを自動で大文字にする */
+    var autoCapitalize = true
     var uiState by mutableStateOf(KeyboardUiState())
         private set
 
@@ -36,12 +38,18 @@ class KeyboardController(
     private var tablet = false
     private var landscape = false
     private var split: Boolean? = null
+    private var pane = Pane.LETTERS
+    private var shift = Shift.OFF
+    /** [shift] を、押されたのではなく文頭なので自動で入れた */
+    private var shiftIsAuto = false
+    private var shiftedAtMs = 0L
 
     init { render() }
 
     fun setScreen(tablet: Boolean, landscape: Boolean) {
         this.tablet = tablet
         this.landscape = landscape
+        if (tablet && pane == Pane.NUMBERS) pane = Pane.LETTERS
         render()
     }
 
@@ -49,8 +57,13 @@ class KeyboardController(
     fun startField(policy: FieldPolicy, restarting: Boolean = false) {
         forget()
         engine.setPrivate(policy.isPrivate)
-        if (!restarting || policy != this.policy) japanese = !policy.startsInLatin
+        if (!restarting || !policy.isSameField(this.policy)) {
+            japanese = !policy.startsInLatin
+            pane = if (policy.keypad != null && !tablet) Pane.NUMBERS else Pane.LETTERS
+            shift = Shift.OFF
+        }
         this.policy = policy
+        updateCapital()
         render()
     }
 
@@ -67,22 +80,75 @@ class KeyboardController(
         render()
     }
 
+    /** 入力先のカーソルが動いた。自分が文字を入れたときも呼ばれる */
+    fun onSelectionChanged() {
+        val before = shift
+        updateCapital()
+        if (shift != before) render()
+    }
+
+    /** 手で入れたシフトは変えない */
+    private fun updateCapital() {
+        if (shift != Shift.OFF && !shiftIsAuto) return
+        shiftIsAuto = autoCapitalize && !japanese && !policy.isDirect && sink.wantsCapital()
+        shift = if (shiftIsAuto) Shift.ONCE else Shift.OFF
+    }
+
+    /** 続けて2回押すと固定 */
+    private fun pressShift() {
+        val now = nowMs()
+        shift = when {
+            shift == Shift.ONCE && !shiftIsAuto && now - shiftedAtMs <= DOUBLE_TAP_MS -> Shift.LOCKED
+            shift == Shift.OFF -> Shift.ONCE
+            else -> Shift.OFF
+        }
+        shiftIsAuto = false
+        shiftedAtMs = now
+        render()
+    }
+
+    private fun releaseShift() {
+        if (shift != Shift.ONCE) return
+        shift = Shift.OFF
+        render()
+    }
+
     fun onAction(action: KeyAction) {
         when (action) {
             is KeyAction.Kana -> if (policy.isDirect) sink.commit(action.text) else apply(engine.inputKana(action.text))
-            is KeyAction.Character ->
+            is KeyAction.Character -> {
                 if (policy.isDirect || !japanese) outside { sink.commit(action.text) } else apply(engine.inputAscii(action.text))
+                releaseShift()
+            }
+            is KeyAction.Literal -> insert(action.text)
+            is KeyAction.Symbol -> {
+                insert(action.text)
+                if (!policy.isDirect && !policy.isPrivate) memory.recentSymbols = rememberSymbol(memory.recentSymbols, action.text)
+                render()
+            }
+            KeyAction.Shift -> pressShift()
+            is KeyAction.ShowPane -> { pane = action.pane; render() }
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (isComposing) apply(engine.backspace()) else deleteCommitted()
+            KeyAction.DeleteWord -> if (isComposing) discard() else deleteWord()
             KeyAction.Space -> onSpace()
             KeyAction.Enter -> if (isComposing) commit() else outside { sink.performEnter() }
             is KeyAction.ChooseCandidate -> apply(engine.chooseCandidate(action.index))
             is KeyAction.MoveCursor -> { commit(); outside { sink.moveCursor(action.direction) } }
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
-            KeyAction.ToggleLanguage -> if (!policy.isDirect) { commit(); japanese = !japanese; render() }
+            KeyAction.ToggleLanguage -> if (!policy.isDirect) {
+                commit()
+                japanese = !japanese
+                pane = Pane.LETTERS
+                shift = Shift.OFF
+                updateCapital()
+                render()
+            }
             KeyAction.ToggleSplit -> { split = !(split ?: landscape); render() }
-            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); render() }
+            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); pane = Pane.LETTERS; render() }
+            // どちらもキーボードの外のこと。サービスが受け持つ
+            is KeyAction.SetHand, KeyAction.OpenSettings -> Unit
         }
     }
 
@@ -99,9 +165,26 @@ class KeyboardController(
     }
 
     /** 確定した直後に消すのは変換の間違いを直すためなので、その確定で学習したことも取り消す。 */
-    private fun deleteCommitted() {
+    private fun deleteCommitted(delete: () -> Unit = sink::deleteBackward) {
         if (lastCommitted.isNotEmpty() && sink.endsWith(lastCommitted)) engine.undoLearning()
-        outside { sink.deleteBackward() }
+        outside(delete)
+    }
+
+    private fun deleteWord() {
+        val length = lastWordLength(sink.textBefore(WORD_SCAN).orEmpty())
+        if (length == 0) deleteCommitted() else deleteCommitted { sink.deleteBefore(length) }
+    }
+
+    /** 未確定の文字を、確定せずに全部消す */
+    private fun discard() {
+        sink.setComposing("")
+        forget()
+        render()
+    }
+
+    private fun insert(text: String) = sink.batch {
+        commit()
+        outside { sink.commit(text) }
     }
 
     /** 変換エンジンを通さずに文を変える。確定した語との前後関係が切れるので、エンジンにも忘れさせる。 */
@@ -117,8 +200,8 @@ class KeyboardController(
     }
 
     private fun toggleQwerty() {
-        qwerty = if (japanese) qwerty.copy(japanese = !qwerty.japanese) else qwerty.copy(latin = !qwerty.latin)
-        saveQwerty(qwerty)
+        val now = memory.qwerty
+        memory.qwerty = if (japanese) now.copy(japanese = !now.japanese) else now.copy(latin = !now.latin)
     }
 
     private fun commit() {
@@ -141,18 +224,23 @@ class KeyboardController(
 
     private fun render() {
         // 12キーでは打てない記号があるので、パスワード欄などは必ず QWERTY にする
-        val useQwerty = policy.isDirect || (if (japanese) qwerty.japanese else qwerty.latin)
+        val useQwerty = policy.isDirect || memory.qwerty.let { if (japanese) it.japanese else it.latin }
         uiState = KeyboardUiState(
             layout = chooseLayout(tablet, landscape, japanese, split, useQwerty),
             isTablet = tablet,
             isJapanese = japanese,
             isDirectInput = policy.isDirect,
+            pane = pane,
+            keypad = policy.keypad,
+            shift = shift,
+            enter = policy.enter,
             isComposing = isComposing,
             isConverting = isConverting,
             candidates = current.candidates.map { CandidateItem(it.text, it.isCorrection) },
             selected = current.selected,
             reading = current.reading,
             status = status(),
+            recentSymbols = memory.recentSymbols,
         )
     }
 
@@ -163,5 +251,11 @@ class KeyboardController(
         !isComposing -> null
         current.phase == Phase.TYPING -> ConversionStatus.TYPING
         else -> ConversionStatus.MOZC
+    }
+
+    private companion object {
+        const val DOUBLE_TAP_MS = 350L
+        /** 1つの単語を探すのに読む長さ */
+        const val WORD_SCAN = 64
     }
 }

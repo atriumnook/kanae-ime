@@ -90,3 +90,38 @@ val LATIN_KEYS: List<List<FlickKey>> = listOf(
 )
 val LATIN_ZERO_KEY = FlickKey("-", "(", "'", ")", "0")
 val LATIN_PUNCTUATION_KEY = FlickKey(".", ",", "?", "!", ":")
+
+/** 数字の12キー。日本語や英字の12キーから切り替えて使い、フリックで記号を打つ。 */
+val NUMBER_KEYS: List<List<FlickKey>> = listOf(
+    listOf(
+        FlickKey("1", "☆", "♪", "→", "※"),
+        FlickKey("2", "¥", "$", "€"),
+        FlickKey("3", "%", "°", "#"),
+    ),
+    listOf(
+        FlickKey("4", "○", "*", "・"),
+        FlickKey("5", "+", "×", "÷"),
+        FlickKey("6", "<", "=", ">"),
+    ),
+    listOf(
+        FlickKey("7", "「", "」", ":", ";"),
+        FlickKey("8", "〒", "々", "〆"),
+        FlickKey("9", "^", "|", "\\"),
+    ),
+    listOf(
+        FlickKey("(", ")", "[", "]", "&"),
+        FlickKey("0", "〜", "…"),
+        FlickKey(".", ",", "-", "/", "@"),
+    ),
+)
+
+/** 数字だけを受け取る欄のテンキー。欄が受け取らない字は置かない。 */
+fun keypadKeys(keypad: Keypad): List<List<FlickKey>> {
+    val digits = "123456789".map { FlickKey(it.toString()) }.chunked(3)
+    return digits + listOf(
+        when (keypad) {
+            Keypad.NUMBER -> listOf(FlickKey("-", "+"), FlickKey("0"), FlickKey(".", ",", ":", "/"))
+            Keypad.PHONE -> listOf(FlickKey("*", "(", "-", ")"), FlickKey("0", up = "+"), FlickKey("#", ",", "/", ";"))
+        },
+    )
+}

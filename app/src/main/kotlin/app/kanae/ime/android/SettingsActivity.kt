@@ -7,6 +7,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,9 +42,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.kanae.bridge.LiveSettings
 import app.kanae.ime.R
+import app.kanae.ui.Hand
+import app.kanae.ui.TypingSettings
 import kotlin.math.roundToInt
 
-/** 有効化と切り替えの案内、試し打ちの欄、自動変換と学習の設定。 */
+/** 有効化と切り替えの案内、試し打ちの欄、打鍵・自動変換・学習の設定。 */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -55,12 +59,16 @@ class SettingsActivity : ComponentActivity() {
                         openSettings = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                         showPicker = { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() },
                     ) {
+                        TypingSection(preferences.typing) { preferences.typing = it }
                         LiveSettingsSection(preferences.live) {
                             preferences.live = it
                             // 試し打ちの欄で、すぐ違いがわかるようにする
                             SharedEngine.get(this@SettingsActivity).setLive(it)
                         }
-                        LearningSection { SharedEngine.get(this@SettingsActivity).clearLearning() }
+                        LearningSection {
+                            SharedEngine.get(this@SettingsActivity).clearLearning()
+                            preferences.recentSymbols = emptyList()
+                        }
                     }
                 }
             }
@@ -94,14 +102,44 @@ private fun SetupScreen(openSettings: () -> Unit, showPicker: () -> Unit, settin
 }
 
 @Composable
+private fun TypingSection(typing: TypingSettings, change: (TypingSettings) -> Unit) {
+    Text(stringResource(R.string.typing_title), style = MaterialTheme.typography.titleLarge)
+    SwitchRow(R.string.typing_haptics, typing.haptics) { change(typing.copy(haptics = it)) }
+    SwitchRow(R.string.typing_sound, typing.sound) { change(typing.copy(sound = it)) }
+    SwitchRow(R.string.typing_capitalize, typing.autoCapitalize) { change(typing.copy(autoCapitalize = it)) }
+    Text(stringResource(R.string.typing_height, typing.heightPercent))
+    Steps(typing.heightPercent, TypingSettings.HEIGHT_RANGE, 5) { change(typing.copy(heightPercent = it)) }
+    Text(stringResource(R.string.typing_flick, typing.flickDp))
+    Steps(typing.flickDp, TypingSettings.FLICK_RANGE, 2) { change(typing.copy(flickDp = it)) }
+    Text(stringResource(R.string.typing_hand))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((hand, label) in listOf(Hand.LEFT to R.string.hand_left, Hand.BOTH to R.string.hand_both, Hand.RIGHT to R.string.hand_right)) {
+            FilterChip(typing.hand == hand, { change(typing.copy(hand = hand)) }, { Text(stringResource(label)) })
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f))
+        Switch(checked, onChange)
+    }
+}
+
+/** [step] きざみのスライダー */
+@Composable
+private fun Steps(value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit) = Slider(
+    value.toFloat(), { onChange((it / step).roundToInt() * step) },
+    valueRange = range.first.toFloat()..range.last.toFloat(), steps = (range.last - range.first) / step - 1,
+)
+
+@Composable
 private fun LiveSettingsSection(initial: LiveSettings, onChange: (LiveSettings) -> Unit) {
     var live by remember { mutableStateOf(initial) }
     fun change(next: LiveSettings) { live = next; onChange(next) }
     Text(stringResource(R.string.live_title), style = MaterialTheme.typography.titleLarge)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.live_enabled), Modifier.weight(1f))
-        Switch(live.enabled, { change(live.copy(enabled = it)) })
-    }
+    SwitchRow(R.string.live_enabled, live.enabled) { change(live.copy(enabled = it)) }
     Text(stringResource(R.string.live_delay, live.delayMs))
     Slider(
         live.delayMs.toFloat(), { change(live.copy(delayMs = it.roundToInt() / 50 * 50)) },

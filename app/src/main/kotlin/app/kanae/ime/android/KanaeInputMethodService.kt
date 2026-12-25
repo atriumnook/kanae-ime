@@ -1,12 +1,19 @@
 package app.kanae.ime.android
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -16,21 +23,29 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.KeyboardController
+import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardView
+import app.kanae.ui.SymbolBook
 import app.kanae.ui.isTablet
+import kotlin.concurrent.thread
 
 class KanaeInputMethodService : InputMethodService() {
     private val owner = ImeLifecycleOwner()
     private val preferences by lazy { KeyboardPreferences(this) }
     private lateinit var controller: KeyboardController
+    private var symbols by mutableStateOf(SymbolBook())
 
     override fun onCreate() {
         super.onCreate()
         owner.handle(Lifecycle.Event.ON_CREATE)
-        controller = KeyboardController(
-            SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), preferences.qwerty,
-        ) { preferences.qwerty = it }
+        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), preferences)
         updateScreen(resources.configuration)
+        // 端末の書体にあるかを1つずつ調べるので、キーボードを出すのを待たせない
+        thread(name = "symbols") {
+            val paint = Paint()
+            val book = assets.open("symbols.tsv").bufferedReader().use { SymbolBook.parse(it.readText(), paint::hasGlyph) }
+            Handler(Looper.getMainLooper()).post { symbols = book }
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -39,17 +54,29 @@ class KanaeInputMethodService : InputMethodService() {
             it.setViewTreeSavedStateRegistryOwner(owner)
         }
         return ComposeView(this).apply {
+            val feedback = ViewKeyFeedback(this) { preferences.typing }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 KanaeTheme {
                     KeyboardView(
                         state = controller.uiState,
-                        onAction = controller::onAction,
+                        onAction = ::onAction,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
                         keyHeight = keyHeight(),
+                        settings = preferences.typing,
+                        symbols = symbols,
+                        feedback = feedback,
                     )
                 }
             }
+        }
+    }
+
+    private fun onAction(action: KeyAction) {
+        when (action) {
+            is KeyAction.SetHand -> preferences.typing = preferences.typing.copy(hand = action.hand)
+            KeyAction.OpenSettings -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            else -> controller.onAction(action)
         }
     }
 
@@ -57,6 +84,7 @@ class KanaeInputMethodService : InputMethodService() {
         super.onStartInputView(info, restarting)
         // 設定画面で変えた値を、次に開いたときから使う
         SharedEngine.get(this).setLive(preferences.live)
+        controller.autoCapitalize = preferences.typing.autoCapitalize
         controller.startField(FieldPolicy.of(info.inputType, info.imeOptions), restarting)
         owner.handle(Lifecycle.Event.ON_RESUME)
     }
@@ -77,6 +105,7 @@ class KanaeInputMethodService : InputMethodService() {
             currentInputConnection?.finishComposingText()
             controller.onCursorLeftComposition()
         }
+        controller.onSelectionChanged()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

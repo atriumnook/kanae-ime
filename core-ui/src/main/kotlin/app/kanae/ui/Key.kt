@@ -29,11 +29,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_INTERVAL_MS = 50L
-internal val FLICK_THRESHOLD = 16.dp
 internal val CURSOR_STEP = 14.dp
+internal val DELETE_STEP = 28.dp
 
 /** 触れる範囲はマス全体、見た目はその内側。キーのすき間を押しても反応する。 */
 @Composable
@@ -69,7 +70,7 @@ internal fun KeyCap(
     ) { content(foreground) }
 }
 
-/** 離したときに [onTap]。[repeats] なら押し続ける間くり返す。 */
+/** 離したときに [onTap]。[repeats] なら押し続ける間くり返す。[waits] は [PressOrder.press] を見る。 */
 @Composable
 internal fun TapKey(
     description: String,
@@ -77,31 +78,24 @@ internal fun TapKey(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     repeats: Boolean = false,
+    waits: Boolean = false,
+    sound: KeySound = KeySound.STANDARD,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
-    var pressed by remember { mutableStateOf(false) }
     val currentOnTap by rememberUpdatedState(onTap)
-    val gesture = Modifier.pointerInput(repeats) {
-        awaitEachGesture {
-            val down = awaitFirstDown().also { it.consume() }
-            pressed = true
+    PressKey(description, style, sound, onTap, modifier, repeats to waits, { content(it) }) { down, order ->
+        if (repeats) {
+            order.press { }.cancel()
+            repeatUntilUp(down) { currentOnTap() }
+        } else {
+            val press = order.press(waits) { currentOnTap() }
             try {
-                if (repeats) {
-                    currentOnTap()
-                    var wait = REPEAT_DELAY_MS
-                    while (withTimeoutOrNull(wait) { trackUntilUp(down) {} } == null) {
-                        currentOnTap()
-                        wait = REPEAT_INTERVAL_MS
-                    }
-                } else if (trackUntilUp(down) {} != null) {
-                    currentOnTap()
-                }
+                if (trackUntilUp(down) {}.isUp) press.settle()
             } finally {
-                pressed = false
+                press.cancel()
             }
         }
     }
-    KeyCap(description, style, pressed, onTap, gesture, modifier, content)
 }
 
 @Composable
@@ -115,21 +109,27 @@ internal fun FlickKeyCap(
     val currentOnText by rememberUpdatedState(onText)
     // シフトで文字が変わっても、押している途中の指を落とさない
     val currentKey by rememberUpdatedState(key)
-    val gesture = Modifier.pointerInput(Unit) {
-        val threshold = FLICK_THRESHOLD.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown().also { it.consume() }
-            fun textAt(offset: Offset) = currentKey.resolve(flickDirection(offset.x, offset.y, threshold))
-            preview = currentKey.center
-            try {
-                trackUntilUp(down) { preview = textAt(it) }?.let { currentOnText(textAt(it)) }
-            } finally {
-                preview = null
+    val flickDp = LocalFlickDp.current
+    PressKey(
+        key.center, KeyStyle.CHARACTER, KeySound.STANDARD, { onText(key.center) }, modifier, flickDp, { content(preview, it) },
+    ) { down, order ->
+        val threshold = flickDp.dp.toPx()
+        var offset = Offset.Zero
+        fun text() = currentKey.resolve(flickDirection(offset.x, offset.y, threshold))
+        val press = order.press { currentOnText(text()) }
+        preview = text()
+        try {
+            val lift = trackUntilUp(down) {
+                if (press.isOpen) {
+                    offset = it
+                    preview = text()
+                }
             }
+            if (lift.isUp) press.settle()
+        } finally {
+            press.cancel()
+            preview = null
         }
-    }
-    KeyCap(key.center, KeyStyle.CHARACTER, preview != null, { onText(key.center) }, gesture, modifier) {
-        content(preview, it)
     }
 }
 
@@ -142,52 +142,118 @@ internal fun SpaceKey(
     modifier: Modifier = Modifier,
     style: KeyStyle = KeyStyle.CHARACTER,
 ) {
-    var pressed by remember { mutableStateOf(false) }
     val currentOnAction by rememberUpdatedState(onAction)
     val currentIsConverting by rememberUpdatedState(isConverting)
-    val gesture = Modifier.pointerInput(Unit) {
-        val step = CURSOR_STEP.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown().also { it.consume() }
-            val converting = currentIsConverting
-            val swipe = SpaceSwipe(if (converting) step * 2 else step)
-            fun move(offset: Offset) {
-                val delta = swipe.update(offset.x)
+    val feedback = LocalKeyFeedback.current
+    PressKey("空白", style, KeySound.SPACE, { onAction(KeyAction.Space) }, modifier, Unit, label) { down, order ->
+        val converting = currentIsConverting
+        val swipe = SpaceSwipe(CURSOR_STEP.toPx() * if (converting) 2 else 1)
+        val press = order.press { currentOnAction(KeyAction.Space) }
+        try {
+            val lift = trackUntilUp(down) { offset ->
+                // 次のキーに触れて空白を入れたあとは、指が残っていてもカーソルを動かさない
+                val delta = if (press.isOpen || swipe.hasMoved) swipe.update(offset.x) else 0
+                if (delta != 0) {
+                    press.cancel()
+                    feedback.step()
+                }
                 val action = when {
                     converting -> KeyAction.FocusSegment(forward = delta > 0)
                     else -> KeyAction.MoveCursor(if (delta < 0) Direction.LEFT else Direction.RIGHT)
                 }
-                repeat(kotlin.math.abs(delta)) { currentOnAction(action) }
+                repeat(abs(delta)) { currentOnAction(action) }
             }
+            if (lift.isUp) press.settle()
+        } finally {
+            press.cancel()
+        }
+    }
+}
+
+/** タップで1文字、押し続けるとくり返し、左へ滑らせると文節か単語をまとめて消す。 */
+@Composable
+internal fun BackspaceKey(onAction: (KeyAction) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnAction by rememberUpdatedState(onAction)
+    val feedback = LocalKeyFeedback.current
+    PressKey(
+        DELETE_KEY, KeyStyle.FUNCTION, KeySound.DELETE, { onAction(KeyAction.Backspace) }, modifier, Unit,
+        { KeyIconImage(KeyIcon.BACKSPACE, it) },
+    ) { down, order ->
+        val step = DELETE_STEP.toPx()
+        val press = order.press { currentOnAction(KeyAction.Backspace) }
+        var words = 0
+        fun swipe(offset: Offset) {
+            val reached = (-offset.x / step).toInt()
+            while (words < reached && (press.isOpen || words > 0)) {
+                press.cancel()
+                words++
+                feedback.step()
+                currentOnAction(KeyAction.DeleteWord)
+            }
+        }
+        try {
+            val lift = withTimeoutOrNull(REPEAT_DELAY_MS) { trackUntilUp(down, ::swipe) }
+            when {
+                lift != null -> if (lift.isUp) press.settle()
+                press.isOpen -> { press.cancel(); repeatUntilUp(down, 0) { currentOnAction(KeyAction.Backspace) } }
+                else -> trackUntilUp(down, ::swipe)
+            }
+        } finally {
+            press.cancel()
+        }
+    }
+}
+
+/** 押している間は色を変え、押した手応えを返す。[gesture] は指が触れてから離れるまでを受け持つ。 */
+@Composable
+private fun PressKey(
+    description: String,
+    style: KeyStyle,
+    sound: KeySound,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    restartOn: Any,
+    content: @Composable (contentColor: Color) -> Unit,
+    gesture: suspend AwaitPointerEventScope.(PointerInputChange, PressOrder) -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val order = LocalPressOrder.current
+    val feedback = LocalKeyFeedback.current
+    val input = Modifier.pointerInput(restartOn, order, feedback) {
+        awaitEachGesture {
+            val down = awaitFirstDown().also { it.consume() }
             pressed = true
+            feedback.press(sound)
             try {
-                val end = trackUntilUp(down, ::move)
-                if (end != null) {
-                    move(end)
-                    if (!swipe.hasMoved) currentOnAction(KeyAction.Space)
-                }
+                gesture(down, order)
             } finally {
                 pressed = false
             }
         }
     }
-    KeyCap("空白", style, pressed, { onAction(KeyAction.Space) }, gesture, modifier, label)
+    KeyCap(description, style, pressed, onClick, input, modifier, content)
 }
 
-/** 指が離れるまで追い、押した位置からの移動量を返す。横取りされたら null。 */
-private suspend fun AwaitPointerEventScope.trackUntilUp(
-    down: PointerInputChange,
-    onMove: (Offset) -> Unit,
-): Offset? {
+private suspend fun AwaitPointerEventScope.repeatUntilUp(down: PointerInputChange, firstWait: Long = REPEAT_DELAY_MS, action: () -> Unit) {
+    if (firstWait > 0) action()
+    var wait = firstWait
+    while (wait == 0L || withTimeoutOrNull(wait) { trackUntilUp(down) {} } == null) {
+        action()
+        wait = REPEAT_INTERVAL_MS
+    }
+}
+
+/** 指を追うのが終わったわけ。[isUp] でなければ、ほかの操作に横取りされた */
+private class Lift(val isUp: Boolean)
+
+/** 指が離れるまで追い、動くたびに、押した位置からの移動量を渡す。離した位置も渡す。 */
+private suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChange, onMove: (Offset) -> Unit): Lift {
     while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
-        val offset = change.position - down.position
-        if (change.changedToUp()) {
-            change.consume()
-            return offset
-        }
-        if (change.isConsumed) return null
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return Lift(isUp = false)
+        if (change.isConsumed) return Lift(isUp = false)
+        val isUp = change.changedToUp()
         change.consume()
-        onMove(offset)
+        onMove(change.position - down.position)
+        if (isUp) return Lift(isUp = true)
     }
 }

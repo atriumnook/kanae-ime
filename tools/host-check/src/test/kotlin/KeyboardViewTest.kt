@@ -9,11 +9,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -28,10 +30,14 @@ import app.kanae.ime.KeyboardController
 import app.kanae.ime.TextSink
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.Direction
+import app.kanae.ui.Hand
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
+import app.kanae.ui.Pane
+import app.kanae.ui.SymbolBook
+import app.kanae.ui.TypingSettings
 import app.kanae.ui.kanaeTypography
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
@@ -46,12 +52,35 @@ class KeyboardViewTest {
 
     private val actions = mutableListOf<KeyAction>()
     private var state by mutableStateOf(KeyboardUiState())
+    private var settings by mutableStateOf(TypingSettings())
+    private val sink = FakeSink()
 
     private fun show(initial: KeyboardUiState, widthDp: Int = 360) {
         state = initial
         rule.setContent {
             MaterialTheme { Box(Modifier.width(widthDp.dp)) { KeyboardView(state, { actions += it }) } }
         }
+    }
+
+    /** 押したキーを本物の状態機械へ通し、画面の変化まで見る */
+    private fun drive(setup: KeyboardController.() -> Unit = {}): KeyboardController {
+        val controller = KeyboardController(engine(), sink, NoDelay()).apply(setup)
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.width(360.dp)) {
+                    KeyboardView(controller.uiState, { actions += it; controller.onAction(it) }, settings = settings, symbols = SYMBOLS)
+                }
+            }
+        }
+        return controller
+    }
+
+    private fun tap(vararg keys: String) = keys.forEach { touch(it) { down(center); up() } }
+
+    /** performClick はマウスの操作になり、指の操作と混ぜると押した場所が狂う */
+    private fun SemanticsNodeInteraction.tap() {
+        performTouchInput { down(center); up() }
+        rule.waitForIdle()
     }
 
     private fun touch(key: String, block: TouchInjectionScope.() -> Unit) {
@@ -82,6 +111,17 @@ class KeyboardViewTest {
         assertEquals(listOf(KeyAction.Kana("あ"), KeyAction.Kana("さ")), actions)
     }
 
+    /** 速く打つと、次のキーに触れてから前のキーを離す。離した順ではなく押した順に入れる */
+    @Test fun `重ねて打って後のキーを先に離しても、押した順に入る`() {
+        show(KeyboardUiState())
+        rule.onNodeWithContentDescription("あ").performTouchInput {
+            val far = Offset(center.x + width * 2, center.y)
+            down(0, center); down(1, far); up(1); up(0)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(KeyAction.Kana("あ"), KeyAction.Kana("さ")), actions)
+    }
+
     @Test fun `スペースは左右スワイプでカーソル、タップで空白`() {
         show(KeyboardUiState())
         flick("空白", -45f, 0f)
@@ -103,22 +143,21 @@ class KeyboardViewTest {
     }
 
     @Test fun `シフトは1文字だけ効き、記号へ切り替えられる`() {
-        show(KeyboardUiState(layout = KeyboardLayout.FULL_QWERTY, isJapanese = false))
-        for (k in listOf("シフト", "G", "h", "記号", "@", "abc", "a")) touch(k) { down(center); up() }
-        assertEquals("Gh@a", actions.joinToString("") { (it as KeyAction.Character).text })
+        drive { startField(FieldPolicy.of(0x81)) }
+        tap("シフト", "G", "h", "記号", "@", "abc", "a")
+        assertEquals("Gh@a", sink.text)
     }
 
     @Test fun `英字の12キーで打ち、シフトは1文字だけ効く`() {
-        show(KeyboardUiState(layout = KeyboardLayout.FLICK_LATIN, isJapanese = false))
-        touch("シフト") { down(center); up() }
-        touch("G") { down(center); up() }
+        drive { onAction(KeyAction.ToggleLanguage) }
+        tap("シフト", "G")
         flick("g", 0f, -40f); flick("t", 0f, 3f); flick("a", 0f, 40f)
-        assertEquals("Git2", actions.joinToString("") { (it as KeyAction.Character).text })
+        assertEquals("Git2", sink.text)
     }
 
     @Test fun `シフトの後に両手の親指で重ねて打っても両方入る`() {
-        show(KeyboardUiState(layout = KeyboardLayout.FLICK_LATIN, isJapanese = false))
-        touch("シフト") { down(center); up() }
+        drive { onAction(KeyAction.ToggleLanguage) }
+        tap("シフト")
         rule.onNodeWithContentDescription("A").performTouchInput {
             val far = Offset(center.x + width, center.y)
             down(0, center); down(1, far); up(0)
@@ -126,7 +165,7 @@ class KeyboardViewTest {
         rule.waitForIdle()
         rule.onNodeWithContentDescription("a").performTouchInput { up(1) }
         rule.waitForIdle()
-        assertEquals("Ad", actions.joinToString("") { (it as KeyAction.Character).text })
+        assertEquals("Ad", sink.text)
     }
 
     @Test fun `地球儀はどの配列でも言語の切り替え、配列キーは12キーとQWERTYの切り替え`() {
@@ -163,7 +202,7 @@ class KeyboardViewTest {
 
     @Test fun `候補をタップすると番号が返る`() {
         show(KeyboardUiState(isComposing = true, candidates = listOf("今日", "京").map(::CandidateItem)))
-        rule.onNodeWithText("京").performClick()
+        rule.onNodeWithText("京").tap()
         assertEquals(listOf<KeyAction>(KeyAction.ChooseCandidate(1)), actions)
     }
 
@@ -190,14 +229,90 @@ class KeyboardViewTest {
         return RustInputEngine.withMozc(mozc, profile) { throw it }
     }
 
-    private class NullSink : TextSink {
-        override fun commit(text: String) = Unit
+    private class FakeSink : TextSink {
+        var text = ""
+        override fun commit(text: String) { this.text += text }
         override fun setComposing(text: String, focus: IntRange?) = Unit
-        override fun deleteBackward() = Unit
+        override fun deleteBackward() { text = text.dropLast(1) }
+        override fun textBefore(max: Int) = text.takeLast(max)
+        override fun deleteBefore(length: Int) { text = text.dropLast(length) }
+        override fun wantsCapital() = false
         override fun endsWith(text: String) = false
         override fun moveCursor(direction: Direction) = Unit
         override fun performEnter() = Unit
         override fun batch(block: () -> Unit) = block()
+    }
+
+    private companion object {
+        val SYMBOLS = SymbolBook.parse(File(System.getProperty("core-ui")).resolve("../../../../app/src/main/assets/symbols.tsv").canonicalFile.readText())
+    }
+
+    @Test fun `削除を左へ滑らせると単語ごとに消し、短いタップは1文字`() {
+        drive { sink.text = "今日は学校に行く" }
+        flick("削除", -35f, 0f)
+        assertEquals("今日は学校に", sink.text)
+        flick("削除", -65f, 0f)
+        assertEquals("", sink.text)
+        sink.text = "abc"
+        tap("削除")
+        assertEquals("ab", sink.text)
+    }
+
+    @Test fun `数字の画面へ移って打ち、文字へ戻る`() {
+        drive()
+        tap("数字に切り替え", "1", "0", "文字に戻る", "確定")
+        assertEquals("10", sink.text)
+        tap("数字に切り替え")
+        flick("2", -40f, 0f)
+        assertEquals("10¥", sink.text)
+    }
+
+    @Test fun `電話番号の欄は最初からテンキー`() {
+        drive { startField(FieldPolicy.of(0x3)) }
+        tap("0", "9", "#")
+        assertEquals("09#", sink.text)
+    }
+
+    @Test fun `絵文字を続けて選び、次に開くと最近使ったものに並ぶ`() {
+        drive()
+        tap("絵文字・顔文字・記号")
+        rule.onNodeWithText("😀").tap(); rule.onNodeWithText("😃").tap()
+        rule.onNodeWithText("顔文字").tap(); rule.onNodeWithText("(^^)").tap()
+        assertEquals("😀😃(^^)", sink.text)
+        tap("文字に戻る", "絵文字・顔文字・記号")
+        rule.onNodeWithText("😃").tap()
+        assertEquals("😀😃(^^)😃", sink.text)
+    }
+
+    @Test fun `候補を広げて選ぶと、キーに戻る`() {
+        drive { "きょう".forEach { onAction(KeyAction.Kana(it.toString())) } }
+        rule.onNodeWithContentDescription("候補をすべて見る").tap()
+        // 候補バーにも同じ候補が残っているので、一覧の中のほうを押す
+        rule.onAllNodesWithText("京").onLast().tap()
+        assertEquals("京", sink.text)
+        rule.onNodeWithContentDescription("あ").assertExists()
+    }
+
+    @Test fun `改行キーは欄の動作の名前になり、未確定があれば確定になる`() {
+        drive { startField(FieldPolicy.of(0x1, 3)) }
+        tap("検索", "あ", "確定")
+        assertEquals("あ", sink.text)
+    }
+
+    @Test fun `片手モードの帯で、左右の入れ替えと解除ができる`() {
+        settings = TypingSettings(hand = Hand.RIGHT)
+        drive()
+        tap("左へ寄せる", "両手の幅に戻す")
+        assertEquals(listOf(KeyAction.SetHand(Hand.LEFT), KeyAction.SetHand(Hand.BOTH)), actions)
+    }
+
+    @Test fun `フリックとみなす距離を変えられる`() {
+        settings = TypingSettings(flickDp = 28)
+        drive()
+        flick("か", -22f, 0f)
+        settings = TypingSettings(flickDp = 8)
+        flick("か", -22f, 0f)
+        assertEquals(listOf("か", "き"), actions.map { (it as KeyAction.Kana).text })
     }
 
     /** 本物の状態機械から作った画面を画像にする。目で見て確かめるためのもの */
@@ -210,12 +325,12 @@ class KeyboardViewTest {
                 Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
             ),
         )
-        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, setup: KeyboardController.() -> Unit) {
-            val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, NullSink(), NoDelay())
+        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), setup: KeyboardController.() -> Unit) {
+            val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, FakeSink(), NoDelay())
             controller.setup()
             val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
                 MaterialTheme(if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
-                    KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp)
+                    KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp, settings = settings, symbols = SYMBOLS)
                 }
             }
             scene.render()
@@ -232,6 +347,19 @@ class KeyboardViewTest {
         shot("phone-flick-latin", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage) }
         shot("phone-qwerty-latin", 360, 324, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
         shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)) }
+        val numbers = KeyAction.ShowPane(Pane.NUMBERS)
+        val symbols = KeyAction.ShowPane(Pane.SYMBOLS)
+        shot("phone-idle", 360, 272, dark = false) {}
+        shot("phone-numbers", 360, 272, dark = false) { onAction(numbers) }
+        shot("phone-number-field", 360, 272, dark = false) { startField(FieldPolicy.of(0x2, 5)) }
+        shot("phone-phone-field", 360, 272, dark = true) { startField(FieldPolicy.of(0x3, 6)) }
+        shot("phone-search", 360, 272, dark = false) { startField(FieldPolicy.of(0x1, 3)) }
+        shot("phone-emoji", 360, 272, dark = false) { onAction(symbols) }
+        shot("phone-recent", 360, 272, dark = true) { listOf("😀", "→", "(^^)", "👨‍👩‍👧", "🇯🇵").forEach { onAction(KeyAction.Symbol(it)) }; onAction(symbols) }
+        shot("phone-one-hand", 360, 272, dark = false, settings = TypingSettings(hand = Hand.RIGHT)) { kana("きょう") }
+        shot("phone-tall", 360, 336, dark = false, settings = TypingSettings(heightPercent = 130)) {}
+        shot("phone-shift-lock", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.Shift); onAction(KeyAction.Shift) }
+        shot("tablet-emoji", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(symbols) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
     }

@@ -2,7 +2,7 @@ package app.kanae.ui
 
 enum class KeyStyle { CHARACTER, FUNCTION, ACCENT }
 
-/** QWERTY の1キー。[action] が null なら Shift などの画面内だけの切り替えか、空き。 */
+/** QWERTY の1キー。[action] が null なら画面内だけの切り替えか、空き。 */
 data class KeySpec(
     val label: String,
     val action: KeyAction?,
@@ -14,7 +14,7 @@ data class KeySpec(
     val icon: KeyIcon? = null,
 )
 
-enum class LocalAction { SHIFT, SYMBOLS }
+enum class LocalAction { SYMBOLS }
 
 /** 分割配列では [right] に右手側が入る。フルでは [left] だけを使う。 */
 data class QwertyRow(
@@ -23,15 +23,15 @@ data class QwertyRow(
     val right: List<KeySpec> = emptyList(),
 )
 
-internal const val ENTER_KEY = "改行・確定"
+internal const val DELETE_KEY = "削除"
 internal const val LANGUAGE_KEY = "日本語と英字の切り替え"
 private const val DIGITS = "1234567890"
 private val LETTERS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 private val SYMBOLS = listOf("@#$%&-+()/", "*\"':;!?=_~", "\\|<>{}[]^`")
 
-fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<QwertyRow> {
+fun qwertyRows(state: KeyboardUiState, symbols: Boolean): List<QwertyRow> {
     val split = state.layout == KeyboardLayout.SPLIT_QWERTY
-    val backspace = function("", KeyAction.Backspace, "削除", 1.5f, KeyIcon.BACKSPACE)
+    val backspace = function("", KeyAction.Backspace, DELETE_KEY, 1.5f, KeyIcon.BACKSPACE)
 
     val digits = row(DIGITS.keys(), split)
     val body = if (symbols) {
@@ -41,8 +41,8 @@ fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<Q
             row(SYMBOLS[2].keys() + backspace, split, center = horizontalArrows(state)),
         )
     } else {
-        val shiftKey = KeySpec("", null, 1.5f, if (shift) KeyStyle.ACCENT else KeyStyle.FUNCTION, LocalAction.SHIFT, "シフト", KeyIcon.SHIFT)
-        val letters = LETTERS.map { r -> (if (shift) r.uppercase() else r).keys() }
+        val shiftKey = KeySpec("", KeyAction.Shift, 1.5f, state.shift.style, description = state.shift.description, icon = state.shift.icon)
+        val letters = LETTERS.map { r -> (if (state.shift == Shift.OFF) r else r.uppercase()).keys() }
         listOf(
             row(letters[0], split),
             row(listOf(gap()) + letters[1] + gap(), split, center = listOf(arrow(Direction.UP))),
@@ -58,6 +58,7 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
             add(function("", KeyAction.ToggleLanguage, LANGUAGE_KEY, icon = KeyIcon.GLOBE))
             if (!state.isTablet) add(function("", KeyAction.ToggleQwerty, "12キーに切り替え", icon = KeyIcon.TWELVE_KEYS))
         }
+        if (state.keypad != null && !state.isTablet) add(function("123", KeyAction.ShowPane(Pane.NUMBERS), "テンキーに切り替え", 1.2f))
         add(KeySpec(if (symbols) "abc" else "記号", null, 1.2f, KeyStyle.FUNCTION, LocalAction.SYMBOLS))
     }
     // 日本語でも英字でも同じ見た目なので、いまの言語をここに出す
@@ -70,7 +71,11 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
         KeyAction.Space,
         3f,
     )
-    val enter = KeySpec("", KeyAction.Enter, 1.6f, KeyStyle.ACCENT, description = ENTER_KEY, icon = KeyIcon.ENTER)
+    val enterLabel = state.enterLabel
+    val enter = KeySpec(
+        enterLabel.orEmpty(), KeyAction.Enter, 1.6f, KeyStyle.ACCENT,
+        description = state.enterDescription, icon = KeyIcon.ENTER.takeIf { enterLabel == null },
+    )
     val punctuation = ",.".keys()
     if (split) {
         val toFull = function("全面", KeyAction.ToggleSplit, "フル配列に切り替え", 1.2f)
@@ -100,6 +105,14 @@ private fun String.keys() = map { KeySpec(it.toString(), KeyAction.Character(it.
 private fun gap() = KeySpec("", null, 0.5f)
 private fun function(label: String, action: KeyAction, description: String, weight: Float = 1f, icon: KeyIcon? = null) =
     KeySpec(label, action, weight, KeyStyle.FUNCTION, description = description, icon = icon)
+
+internal val Shift.style get() = if (this == Shift.OFF) KeyStyle.FUNCTION else KeyStyle.ACCENT
+internal val Shift.icon get() = if (this == Shift.LOCKED) KeyIcon.SHIFT_LOCK else KeyIcon.SHIFT
+internal val Shift.description get() = if (this == Shift.LOCKED) "シフトの固定を解除" else "シフト"
+
+/** 改行キーに書く字。ただの改行なら絵にするので null */
+internal val KeyboardUiState.enterLabel get() = enterDescription.takeIf { isComposing || enter != EnterKind.NEWLINE }
+
 private fun horizontalArrows(state: KeyboardUiState) =
     listOf(arrow(Direction.LEFT, state.isConverting), arrow(Direction.RIGHT, state.isConverting))
 private fun arrow(d: Direction, isConverting: Boolean = false) = when (d) {

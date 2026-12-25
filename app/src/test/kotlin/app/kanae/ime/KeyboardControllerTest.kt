@@ -20,7 +20,11 @@ import app.kanae.ui.KeyAction.Space
 import app.kanae.ui.KeyAction.ToggleLanguage
 import app.kanae.ui.KeyAction.ToggleQwerty
 import app.kanae.ui.KeyAction.ToggleSplit
+import app.kanae.ui.EnterKind
 import app.kanae.ui.KeyboardLayout
+import app.kanae.ui.Keypad
+import app.kanae.ui.Pane
+import app.kanae.ui.Shift
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,8 +38,14 @@ class KeyboardControllerTest {
         val log = mutableListOf<String>()
         override fun commit(text: String) { this.text += text; pending = "" }
         var focused = ""
+        var hasSelection = false
+        var capitals = false
         override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
         override fun deleteBackward() { text = text.dropLast(1) }
+        override fun textBefore(max: Int) = if (hasSelection) null else text.takeLast(max)
+        override fun deleteBefore(length: Int) { text = text.dropLast(length) }
+        /** 英字の欄のまね: 文頭だけ */
+        override fun wantsCapital() = capitals && (text.isEmpty() || text.endsWith(". "))
         override fun endsWith(text: String) = this.text.endsWith(text)
         override fun moveCursor(direction: Direction) { log += "move $direction" }
         override fun performEnter() { log += "enter" }
@@ -62,10 +72,11 @@ class KeyboardControllerTest {
     }
 
     private val field = FakeField()
-    private val saved = mutableListOf<QwertyChoice>()
+    private val memory = KeyboardMemory.Volatile()
+    private var now = 0L
     private val engine = SpyEngine(RustInputEngine())
     private val delay = FakeDelay()
-    private val controller = KeyboardController(engine, field, delay) { saved += it }
+    private val controller = KeyboardController(engine, field, delay, memory) { now }
 
     private fun press(vararg actions: KeyAction) = actions.forEach(controller::onAction)
     private fun flick(text: String) = text.forEach { press(Kana(it.toString())) }
@@ -176,8 +187,8 @@ class KeyboardControllerTest {
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
         press(ToggleLanguage)
         assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
-        assertEquals(listOf(QwertyChoice(latin = true)), saved)
-        val reopened = KeyboardController(engine, field, delay, saved.last())
+        assertEquals(QwertyChoice(latin = true), memory.qwerty)
+        val reopened = KeyboardController(engine, field, delay, memory)
         reopened.onAction(ToggleLanguage)
         assertEquals(KeyboardLayout.FULL_QWERTY, reopened.uiState.layout)
     }
@@ -192,7 +203,7 @@ class KeyboardControllerTest {
         controller.startField(FieldPolicy.of(0x81))
         press(ToggleQwerty)
         assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
-        assertTrue(saved.isEmpty())
+        assertEquals(QwertyChoice(), memory.qwerty)
         controller.startField(FieldPolicy.of(0x1 or 0x20))
         assertEquals(KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
     }
@@ -268,5 +279,101 @@ class KeyboardControllerTest {
         assertEquals(ConversionStatus.BUILTIN, controller.uiState.status)
         controller.startField(FieldPolicy.of(0x81))
         assertEquals(null, controller.uiState.status)
+    }
+
+    @Test fun `シフトは1文字だけ効き、続けて2回押すと固定になる`() {
+        press(ToggleLanguage, KeyAction.Shift); type("A")
+        assertEquals(Shift.OFF, controller.uiState.shift)
+        press(KeyAction.Shift); now += 200; press(KeyAction.Shift)
+        type("BC")
+        assertEquals(Shift.LOCKED, controller.uiState.shift)
+        press(KeyAction.Shift)
+        assertEquals(Shift.OFF, controller.uiState.shift)
+    }
+
+    @Test fun `ゆっくり2回押したシフトは元に戻る`() {
+        press(KeyAction.Shift); now += 600; press(KeyAction.Shift)
+        assertEquals(Shift.OFF, controller.uiState.shift)
+    }
+
+    @Test fun `英字の文頭では自動で大文字にし、手で外せる`() {
+        field.capitals = true
+        press(ToggleLanguage)
+        assertEquals(Shift.ONCE, controller.uiState.shift)
+        type("H"); controller.onSelectionChanged(); type("i. "); controller.onSelectionChanged()
+        assertEquals(Shift.ONCE, controller.uiState.shift)
+        press(KeyAction.Shift)
+        assertEquals(Shift.OFF, controller.uiState.shift)
+    }
+
+    @Test fun `自動の大文字は、カーソルが文中へ動けば外れ、固定には触らない`() {
+        field.capitals = true
+        press(ToggleLanguage)
+        field.text = "abc"; controller.onSelectionChanged()
+        assertEquals(Shift.OFF, controller.uiState.shift)
+        press(KeyAction.Shift, KeyAction.Shift); controller.onSelectionChanged()
+        assertEquals(Shift.LOCKED, controller.uiState.shift)
+    }
+
+    @Test fun `日本語とパスワード欄と、設定で切ったときは大文字にしない`() {
+        field.capitals = true
+        controller.startField(FieldPolicy.DEFAULT)
+        assertEquals(Shift.OFF, controller.uiState.shift)
+        controller.startField(FieldPolicy.of(0x81))
+        assertEquals(Shift.OFF, controller.uiState.shift)
+        controller.autoCapitalize = false
+        controller.startField(FieldPolicy.of(0x11))
+        assertEquals(Shift.OFF, controller.uiState.shift)
+    }
+
+    @Test fun `左スワイプの削除は、未確定があれば全部、なければ単語を消す`() {
+        field.text = "これは英単語"; flick("きょう"); press(KeyAction.DeleteWord)
+        assertEquals("これは英単語" to "", field.text to field.pending)
+        press(KeyAction.DeleteWord)
+        assertEquals("これは", field.text)
+    }
+
+    @Test fun `範囲を選んでいるときの左スワイプは、その範囲だけを消す`() {
+        field.text = "abc def"; field.hasSelection = true
+        press(KeyAction.DeleteWord)
+        assertEquals("abc de", field.text)
+    }
+
+    @Test fun `絵文字は未確定を確定してから入れ、最近使ったものの先頭に置く`() {
+        flick("あ"); press(KeyAction.Symbol("😀"), KeyAction.Symbol("→"), KeyAction.Symbol("😀"))
+        assertEquals("あ😀→😀", field.text)
+        assertEquals(listOf("😀", "→"), controller.uiState.recentSymbols)
+    }
+
+    @Test fun `学習しない欄で使った絵文字は覚えない`() {
+        controller.startField(FieldPolicy.of(0x1, 0x01000000)); press(KeyAction.Symbol("😀"))
+        assertEquals("😀" to emptyList<String>(), field.text to memory.recentSymbols)
+    }
+
+    @Test fun `数字の画面から打った数字は読みに続き、記号はそのまま確定する`() {
+        press(KeyAction.ShowPane(Pane.NUMBERS)); flick("3")
+        assertEquals("3", field.pending)
+        press(KeyAction.Literal("%"))
+        assertEquals("3%" to "", field.text to field.pending)
+        assertEquals(Pane.NUMBERS, controller.uiState.pane)
+        press(ToggleQwerty)
+        assertEquals(Pane.LETTERS, controller.uiState.pane)
+    }
+
+    @Test fun `数字の欄はスマートフォンではテンキーで始まり、次の欄では文字に戻る`() {
+        controller.startField(FieldPolicy.of(0x3))
+        assertEquals(Pane.NUMBERS to Keypad.PHONE, controller.uiState.run { pane to keypad })
+        controller.startField(FieldPolicy.DEFAULT)
+        assertEquals(Pane.LETTERS, controller.uiState.pane)
+        controller.setScreen(tablet = true, landscape = true)
+        controller.startField(FieldPolicy.of(0x2))
+        assertEquals(Pane.LETTERS, controller.uiState.pane)
+    }
+
+    @Test fun `改行キーの動作だけが変わっても、選んでいた画面と言語は保つ`() {
+        press(ToggleLanguage, KeyAction.ShowPane(Pane.SYMBOLS))
+        controller.startField(FieldPolicy.of(0x1, 4), restarting = true)
+        val state = controller.uiState
+        assertEquals(Triple(false, Pane.SYMBOLS, EnterKind.SEND), Triple(state.isJapanese, state.pane, state.enter))
     }
 }

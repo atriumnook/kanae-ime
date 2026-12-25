@@ -2,6 +2,7 @@ package app.kanae.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,11 +11,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,50 +22,22 @@ import androidx.compose.ui.unit.sp
 
 /**
  * 5列×4段。中央3列が文字、左列が切り替えとカーソル、右列が編集。
- * 日本語と英字で同じ場所に同じ役割を置く。
+ * 日本語・英字・数字で、同じ場所に同じ役割を置く。
  */
 @Composable
 internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
-    val latin = state.layout == KeyboardLayout.FLICK_LATIN
-    var shift by remember(latin) { mutableStateOf(false) }
-    val onText: (String) -> Unit = {
-        onAction(if (latin) KeyAction.Character(it) else KeyAction.Kana(it))
-        shift = false
-    }
-    val textKey: @Composable (FlickKey, Modifier) -> Unit = { key, modifier ->
-        TextKey(if (shift) key.uppercase() else key, onText, modifier, latin)
+    val pad = when {
+        state.pane != Pane.NUMBERS -> if (state.layout == KeyboardLayout.FLICK_LATIN) FlickPad.LATIN else FlickPad.KANA
+        else -> FlickPad.NUMBERS
     }
     Row(Modifier.fillMaxWidth().height(keyHeight * 4)) {
-        Column(Modifier.weight(0.85f)) {
-            FunctionKey(KeyIcon.QWERTY, "QWERTYに切り替え", Modifier.weight(1f)) { onAction(KeyAction.ToggleQwerty) }
-            for ((label, direction) in listOf("←" to Direction.LEFT, "→" to Direction.RIGHT)) {
-                val description = horizontalArrowDescription(direction, state.isConverting)
-                FunctionKey(label, description, Modifier.weight(1f), repeats = true) {
-                    onAction(horizontalArrow(direction, state.isConverting))
-                }
-            }
-            FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, Modifier.weight(1f)) { onAction(KeyAction.ToggleLanguage) }
-        }
-        // 言語が変わったら別のキーとして作り直し、押しかけの指で次の言語の文字を打たせない
-        key(latin) {
-            Column(Modifier.weight(3f)) {
-                (if (latin) LATIN_KEYS else KANA_KEYS).forEach { row ->
-                    Row(Modifier.weight(1f)) { row.forEach { textKey(it, Modifier.weight(1f)) } }
-                }
-                Row(Modifier.weight(1f)) {
-                    if (latin) {
-                        val style = if (shift) KeyStyle.ACCENT else KeyStyle.FUNCTION
-                        FunctionKey(KeyIcon.SHIFT, "シフト", Modifier.weight(1f), style) { shift = !shift }
-                    } else {
-                        FunctionKey("゛゜小", "濁点・半濁点・小文字", Modifier.weight(1f)) { onAction(KeyAction.Modifier) }
-                    }
-                    textKey(if (latin) LATIN_ZERO_KEY else WA_KEY, Modifier.weight(1f))
-                    textKey(if (latin) LATIN_PUNCTUATION_KEY else PUNCTUATION_KEY, Modifier.weight(1f))
-                }
-            }
+        // 配列が変わったら別のキーとして作り直し、押しかけの指で次の配列の文字を打たせない
+        key(pad) {
+            Column(Modifier.weight(0.85f)) { LeftKeys(state, pad, onAction) }
+            Column(Modifier.weight(3f)) { TextKeys(state, pad, onAction) }
         }
         Column(Modifier.weight(0.85f)) {
-            FunctionKey(KeyIcon.BACKSPACE, "削除", Modifier.weight(1f), repeats = true) { onAction(KeyAction.Backspace) }
+            BackspaceKey(onAction, Modifier.weight(1f))
             SpaceKey(
                 {
                     val label = if (state.isConverting) "次候補" else if (state.isComposing) "変換" else "空白"
@@ -79,11 +48,69 @@ internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit
                 Modifier.weight(1f),
                 KeyStyle.FUNCTION,
             )
-            TapKey(ENTER_KEY, KeyStyle.ACCENT, { onAction(KeyAction.Enter) }, Modifier.weight(2f)) {
-                if (state.isComposing) FunctionLabel("確定", it) else KeyIconImage(KeyIcon.ENTER, it)
+            TapKey(state.enterDescription, KeyStyle.ACCENT, { onAction(KeyAction.Enter) }, Modifier.weight(2f), sound = KeySound.ENTER) {
+                state.enterLabel?.let { label -> FunctionLabel(label, it) } ?: KeyIconImage(KeyIcon.ENTER, it)
             }
         }
     }
+}
+
+private enum class FlickPad { KANA, LATIN, NUMBERS }
+
+@Composable
+private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction: (KeyAction) -> Unit) {
+    if (pad == FlickPad.NUMBERS) {
+        val label = if (state.isJapanese && !state.isDirectInput) "あ" else "ABC"
+        FunctionKey(label, "文字に戻る", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.LETTERS)) }
+    } else {
+        FunctionKey("123", "数字に切り替え", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
+    }
+    for ((label, direction) in listOf("←" to Direction.LEFT, "→" to Direction.RIGHT)) {
+        FunctionKey(label, horizontalArrowDescription(direction, state.isConverting), Modifier.weight(1f), repeats = true) {
+            onAction(horizontalArrow(direction, state.isConverting))
+        }
+    }
+    when {
+        // 数字の欄には言語も絵文字も要らないので、残りの3つを広げる
+        state.isDirectInput -> Unit
+        pad == FlickPad.NUMBERS -> FunctionKey(KeyIcon.EMOJI, SYMBOLS_KEY, Modifier.weight(1f)) { onAction(KeyAction.ShowPane(Pane.SYMBOLS)) }
+        else -> FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, Modifier.weight(1f)) { onAction(KeyAction.ToggleLanguage) }
+    }
+}
+
+@Composable
+private fun ColumnScope.TextKeys(state: KeyboardUiState, pad: FlickPad, onAction: (KeyAction) -> Unit) {
+    val upper = pad == FlickPad.LATIN && state.shift != Shift.OFF
+    val textKey: @Composable (FlickKey, Modifier) -> Unit = { key, modifier ->
+        TextKey(if (upper) key.uppercase() else key, { onAction(textAction(it, pad, state)) }, modifier, pad == FlickPad.LATIN)
+    }
+    val rows = when (pad) {
+        FlickPad.KANA -> KANA_KEYS
+        FlickPad.LATIN -> LATIN_KEYS
+        FlickPad.NUMBERS -> state.keypad?.let(::keypadKeys) ?: NUMBER_KEYS
+    }
+    rows.forEach { row -> Row(Modifier.weight(1f)) { row.forEach { textKey(it, Modifier.weight(1f)) } } }
+    when (pad) {
+        FlickPad.KANA -> Row(Modifier.weight(1f)) {
+            FunctionKey("゛゜小", "濁点・半濁点・小文字", Modifier.weight(1f)) { onAction(KeyAction.Modifier) }
+            textKey(WA_KEY, Modifier.weight(1f))
+            textKey(PUNCTUATION_KEY, Modifier.weight(1f))
+        }
+        FlickPad.LATIN -> Row(Modifier.weight(1f)) {
+            FunctionKey(state.shift.icon, state.shift.description, Modifier.weight(1f), state.shift.style, waits = false) { onAction(KeyAction.Shift) }
+            textKey(LATIN_ZERO_KEY, Modifier.weight(1f))
+            textKey(LATIN_PUNCTUATION_KEY, Modifier.weight(1f))
+        }
+        FlickPad.NUMBERS -> Unit
+    }
+}
+
+/** 数字は「3時」のように続けて変換できるよう読みに入れ、記号はそのまま確定する */
+private fun textAction(text: String, pad: FlickPad, state: KeyboardUiState): KeyAction = when {
+    pad == FlickPad.KANA -> KeyAction.Kana(text)
+    pad == FlickPad.LATIN || state.isDirectInput || !state.isJapanese -> KeyAction.Character(text)
+    text.single() in '0'..'9' -> KeyAction.Kana(text)
+    else -> KeyAction.Literal(text)
 }
 
 @Composable
@@ -122,9 +149,10 @@ private fun FunctionKey(
     description: String,
     modifier: Modifier,
     repeats: Boolean = false,
+    waits: Boolean = false,
     onTap: () -> Unit,
 ) {
-    TapKey(description, KeyStyle.FUNCTION, onTap, modifier, repeats) { FunctionLabel(label, it) }
+    TapKey(description, KeyStyle.FUNCTION, onTap, modifier, repeats, waits) { FunctionLabel(label, it) }
 }
 
 @Composable
@@ -137,8 +165,8 @@ private fun FunctionKey(
     description: String,
     modifier: Modifier,
     style: KeyStyle = KeyStyle.FUNCTION,
-    repeats: Boolean = false,
+    waits: Boolean = true,
     onTap: () -> Unit,
 ) {
-    TapKey(description, style, onTap, modifier, repeats) { KeyIconImage(icon, it) }
+    TapKey(description, style, onTap, modifier, waits = waits) { KeyIconImage(icon, it) }
 }

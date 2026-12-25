@@ -1,0 +1,41 @@
+package app.kanae.ui
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** 片手で使うときに、キーボードを寄せる側 */
+enum class Hand { BOTH, LEFT, RIGHT }
+
+/** 打鍵の好み。設定画面で変え、開いているキーボードにもすぐ効く。 */
+data class TypingSettings(
+    val haptics: Boolean = true,
+    val sound: Boolean = false,
+    /** 標準の高さに対する割合 */
+    val heightPercent: Int = 100,
+    /** この距離だけ動いたらフリックとみなす。小さいほど軽い */
+    val flickDp: Int = 16,
+    val hand: Hand = Hand.BOTH,
+    val autoCapitalize: Boolean = true,
+) {
+    companion object {
+        val HEIGHT_RANGE = 80..130
+        val FLICK_RANGE = 8..28
+    }
+}
+
+enum class KeySound { STANDARD, SPACE, DELETE, ENTER }
+
+/** 押した手応え。出すかどうかの設定も、受け手が見る。 */
+interface KeyFeedback {
+    fun press(sound: KeySound)
+    /** 滑らせて1つ動いた */
+    fun step()
+
+    object None : KeyFeedback {
+        override fun press(sound: KeySound) = Unit
+        override fun step() = Unit
+    }
+}
+
+internal val LocalKeyFeedback = staticCompositionLocalOf<KeyFeedback> { KeyFeedback.None }
+internal val LocalFlickDp = compositionLocalOf { TypingSettings().flickDp }

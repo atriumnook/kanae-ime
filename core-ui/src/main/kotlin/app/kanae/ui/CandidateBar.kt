@@ -4,16 +4,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,19 +27,55 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 候補がなくても高さは変えない。打つたびにキーの位置が動くのを防ぐ。 */
+/** 候補がなくても高さは変えない。打つたびにキーの位置が動くのを防ぐ。[tools] は、候補がない間に出すもの。 */
 @Composable
-internal fun CandidateBar(state: KeyboardUiState, onAction: (KeyAction) -> Unit) {
+internal fun CandidateBar(
+    state: KeyboardUiState,
+    onAction: (KeyAction) -> Unit,
+    isExpanded: Boolean,
+    onExpand: (Boolean) -> Unit,
+    tools: @Composable () -> Unit,
+) {
     Column {
         StatusRow(state)
-        Candidates(state, onAction)
+        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                state.candidates.isNotEmpty() -> {
+                    Candidates(state, onAction, Modifier.weight(1f))
+                    if (isExpanded) {
+                        BarButton(KeyIcon.UP, "候補の一覧を閉じる") { onExpand(false) }
+                    } else {
+                        BarButton(KeyIcon.DOWN, "候補をすべて見る") { onExpand(true) }
+                    }
+                }
+                !state.isComposing -> tools()
+            }
+        }
     }
+}
+
+/** 絵だけのボタン。キーと紛れないよう、地の色はつけない */
+@Composable
+internal fun BarButton(icon: KeyIcon, description: String, isOn: Boolean = false, onClick: () -> Unit) {
+    val feedback = LocalKeyFeedback.current
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button) { feedback.press(KeySound.STANDARD); onClick() }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { KeyIconImage(icon, if (isOn) colors.primary else colors.onSurfaceVariant) }
 }
 
 /** 左に変換前の読み、右に変換の様子。 */
@@ -55,41 +96,58 @@ private fun StatusRow(state: KeyboardUiState) {
 private const val READING_CHARS = 24
 
 @Composable
-private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit) {
+private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
     LaunchedEffect(state.candidates, state.selected) {
-        if (state.candidates.isNotEmpty()) listState.scrollToItem(state.selected ?: 0)
+        val target = state.selected ?: 0
+        val isThere = listState.firstVisibleItemIndex == target && listState.firstVisibleItemScrollOffset == 0
+        if (state.candidates.isNotEmpty() && !isThere) listState.scrollToItem(target)
     }
-    LazyRow(Modifier.fillMaxWidth().height(44.dp), listState) {
+    LazyRow(modifier.fillMaxHeight(), listState) {
         itemsIndexed(state.candidates) { index, candidate ->
-            val isSelected = index == state.selected
-            val colors = MaterialTheme.colorScheme
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .padding(horizontal = 2.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) colors.primaryContainer else colors.surfaceVariant)
-                    .clickable { onAction(KeyAction.ChooseCandidate(index)) }
-                    .semantics { selected = isSelected }
-                    .defaultMinSize(minWidth = 44.dp)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (candidate.isCorrection) {
-                        Text("もしかして", color = color.copy(alpha = 0.75f), fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 10.sp)
-                    }
-                    Text(
-                        candidate.text,
-                        color = color,
-                        fontSize = if (candidate.isCorrection) 15.sp else 17.sp,
-                        lineHeight = if (candidate.isCorrection) 18.sp else 24.sp,
-                        maxLines = 1,
-                    )
-                }
+            CandidateChip(candidate, index == state.selected, Modifier.fillMaxHeight()) { onAction(KeyAction.ChooseCandidate(index)) }
+        }
+    }
+}
+
+/** キーの代わりに、候補をすべて並べる */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CandidatePanel(state: KeyboardUiState, onChoose: (Int) -> Unit, height: Dp) {
+    FlowRow(Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState())) {
+        state.candidates.forEachIndexed { index, candidate ->
+            CandidateChip(candidate, index == state.selected, Modifier.height(44.dp)) { onChoose(index) }
+        }
+    }
+}
+
+@Composable
+private fun CandidateChip(candidate: CandidateItem, isSelected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val feedback = LocalKeyFeedback.current
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) colors.primaryContainer else colors.surfaceVariant)
+            .clickable { feedback.press(KeySound.STANDARD); onClick() }
+            .semantics { selected = isSelected }
+            .defaultMinSize(minWidth = 44.dp)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (candidate.isCorrection) {
+                Text("もしかして", color = color.copy(alpha = 0.75f), fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 10.sp)
             }
+            Text(
+                candidate.text,
+                color = color,
+                fontSize = if (candidate.isCorrection) 15.sp else 17.sp,
+                lineHeight = if (candidate.isCorrection) 18.sp else 24.sp,
+                maxLines = 1,
+            )
         }
     }
 }

@@ -11,7 +11,7 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
-for name in IBM-Plex-Sans-JP Mozc; do
+for name in IBM-Plex-Sans-JP Mozc emojibase; do
     unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
 done
 

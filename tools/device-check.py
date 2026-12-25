@@ -161,7 +161,7 @@ def mozc():
     expect_text(0, "ここではきものを脱ぐ")
     tap(key("文節を短く"))
     tap(key("文節を長く"))
-    tap(key("改行・確定"))
+    tap(key("確定"))
 
     print("もしかして")
     open_app(size, density)
@@ -228,7 +228,7 @@ def phone():
     expect_text(0, "今日")
     tap(key("は"))
     expect_text(0, "今日は")
-    tap(key("改行・確定"))
+    tap(key("確定"))
     x, y = key("空白").center
     shell(f"input swipe {x} {y} {x - 24 * density // 160} {y} 150")  # 1文字ぶん左へ
     tap(key("削除"))
@@ -260,6 +260,53 @@ def phone():
     print("  伏せ字3文字、候補なし")
 
 
+def daily():
+    """毎日の打鍵: 数字の画面、絵文字、単語の削除、片手、候補の一覧"""
+    size, density = PHONE
+    open_app(size, density)
+    print("数字と絵文字")
+    tap(key("数字に切り替え"))
+    tap(key("1"))
+    tap(key("2"))
+    tap(key("文字に戻る"))
+    press_all("か", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("つ", density)
+    tap(key("空白"))
+    expect_text(0, "12月")
+    tap(key("確定"))
+    tap(key("絵文字・顔文字・記号"))
+    tap(shown("記号"))
+    tap(candidate("→"))
+    tap(shown("絵文字"))
+    face = wait("絵文字", lambda ns: next(
+        (n for n in ns if n.package == PACKAGE and n.type != "android.widget.EditText" and n.text == "😀"), None))
+    tap(face)
+    expect_text(0, "12月→😀")
+    tap(key("文字に戻る"))
+
+    print("左スワイプの削除")
+    for rest in ("12月→", "12月", "12"):
+        x, y = key("削除").center
+        shell(f"input swipe {x} {y} {x - 40 * density // 160} {y} 200")
+        expect_text(0, rest)
+
+    print("片手と候補の一覧")
+    wide = key("あ").box
+    tap(key("片手で使う"))
+    narrow = wait("狭くなったキー", lambda ns: next(
+        (n for n in ns if n.description == "あ" and n.box[2] - n.box[0] < wide[2] - wide[0]), None))
+    assert narrow.box[0] > wide[0], "右に寄っていない"
+    tap(key("両手の幅に戻す"))
+    wait("元の幅のキー", lambda ns: next((n for n in ns if n.description == "あ" and n.box == wide), None))
+    press_all("かん", density)
+    tap(key("候補をすべて見る"))
+    key("候補の一覧を閉じる")
+    tap(candidate("缶"))
+    expect_text(0, "12缶")
+    key("あ")
+
+
 def tablet():
     size, density = TABLET
     for landscape, name in ((True, "横"), (False, "縦")):
@@ -289,6 +336,7 @@ def main():
     try:
         mozc()
         phone()
+        daily()
         tablet()
         print("ダークテーマ")
         shell("cmd uimode night yes")

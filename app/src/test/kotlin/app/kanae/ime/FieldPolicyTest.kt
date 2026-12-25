@@ -1,5 +1,7 @@
 package app.kanae.ime
 
+import app.kanae.ui.EnterKind.*
+import app.kanae.ui.Keypad
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,5 +37,19 @@ class FieldPolicyTest {
         assertTrue(policy.isPrivate)
         assertFalse(policy.isDirect)
         assertFalse(FieldPolicy.of(0x1, imeOptions = 0x3).isPrivate)
+    }
+
+    @Test fun `数字と電話の欄はテンキーにする`() {
+        assertEquals(Keypad.NUMBER, FieldPolicy.of(0x2 or 0x2000).keypad)
+        assertEquals(Keypad.NUMBER, FieldPolicy.of(0x12).keypad)
+        assertEquals(Keypad.NUMBER, FieldPolicy.of(0x4).keypad)
+        assertEquals(Keypad.PHONE, FieldPolicy.of(0x3).keypad)
+        assertEquals(null, FieldPolicy.of(0x81).keypad)
+    }
+
+    @Test fun `改行キーは欄の動作に合わせ、改行を求める欄では改行にする`() {
+        val kinds = (0..7).map { FieldPolicy.of(0x1, it).enter }
+        assertEquals(listOf(NEWLINE, NEWLINE, GO, SEARCH, SEND, NEXT, DONE, PREVIOUS), kinds)
+        assertEquals(NEWLINE, FieldPolicy.of(0x1 or 0x20000, 0x40000000 or 6).enter)
     }
 }

@@ -38,7 +38,7 @@ class LayoutTest {
     }
 
     private fun keys(state: KeyboardUiState, shift: Boolean = false, symbols: Boolean = false) =
-        qwertyRows(state, shift, symbols).flatMap { it.left + it.center + it.right }
+        qwertyRows(state.copy(shift = if (shift) Shift.ONCE else Shift.OFF), symbols).flatMap { it.left + it.center + it.right }
 
     /** パスワード欄では QWERTY だけが頼りなので、記号まで全部打てないと困る */
     @Test fun `印字できるASCII文字がどの配列でもすべて打てる`() {
@@ -83,7 +83,7 @@ class LayoutTest {
     }
 
     @Test fun `分割配列は左右の幅がほぼそろう`() {
-        for (row in qwertyRows(KeyboardUiState(layout = SPLIT_QWERTY), shift = false, symbols = false).dropLast(1)) {
+        for (row in qwertyRows(KeyboardUiState(layout = SPLIT_QWERTY), symbols = false).dropLast(1)) {
             val l = row.left.sumOf { it.weight.toDouble() }
             val r = row.right.sumOf { it.weight.toDouble() }
             assertTrue("$l / $r", abs(l - r) <= 2.0)
