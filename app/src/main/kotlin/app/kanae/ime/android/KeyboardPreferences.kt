@@ -96,6 +96,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         get() = !isLocked && store.getBoolean("clip_history", true)
         set(value) = store.edit().putBoolean("clip_history", value).apply()
 
+    /** 端末内AIで、前の文に合う候補を選び直す */
+    var zenz: Boolean
+        get() = !isLocked && store.getBoolean("zenz", true)
+        set(value) = store.edit().putBoolean("zenz", value).apply()
+
     /** 書き出しに含める設定。変えたことのあるものだけ */
     val exported: Map<String, String>
         get() = store.all.filterKeys { it in SWITCHES || it in NUMBERS || it in TEXTS }.mapValues { "${it.value}" }
@@ -189,7 +194,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     companion object {
         private val SWITCHES = setOf(
             "qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
-            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors",
+            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz",
         )
         private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent")
         private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "app_languages")

@@ -35,8 +35,30 @@ jobs:
           path: native/mozc-bridge/out
           retention-days: 14
 
+  zenz:
+    name: Zenz を arm64 向けにビルドする
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: native/zenz-bridge/out
+          key: zenz-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/exports.lds', 'native/zenz-bridge/kanae_zenz.*') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+          native/zenz-bridge/build.sh
+      - run: readelf -hlW --dyn-syms native/zenz-bridge/out/arm64-v8a/libkanae_zenz_fast.so | grep -E 'Machine|LOAD|kanae_zenz'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libkanae-zenz-arm64
+          path: native/zenz-bridge/out
+          retention-days: 3
+
   build:
-    needs: mozc
+    needs: [mozc, zenz]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     outputs:
@@ -47,6 +69,15 @@ jobs:
         with:
           name: libkanae-mozc-arm64
           path: native/mozc-bridge/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libkanae-zenz-arm64
+          path: native/zenz-bridge/out
+      - uses: actions/cache@v4
+        with:
+          path: native/zenz-bridge/model
+          key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
+      - run: native/zenz-bridge/fetch-model.sh
       - name: 入力コアの試験
         working-directory: rust
         run: |
@@ -55,7 +86,11 @@ jobs:
           cargo test
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Kotlin の試験、lint、APK
-        run: ./gradlew test lintDebug :app:assembleDebug
+        run: |
+          ./gradlew test lintDebug :app:assembleDebug
+          tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
+          # 並べて比べるための、Zenz 入りの別のアプリ。端末に入れて確かめるのはこちら
+          ./gradlew :app:assembleDebug -PwithZenz
       # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
       - name: 署名
         id: sign
@@ -65,13 +100,13 @@ jobs:
           built=app/build/outputs/apk/debug/app-debug.apk
           if [ -n "$KANAE_SIGNING_KEY" ]; then
             tools/sign-apk.sh "$built" kanae.apk
-            echo name=kanae-apk >> "$GITHUB_OUTPUT"
+            echo name=kanae-zenz-apk >> "$GITHUB_OUTPUT"
           else
             echo "::warning::KANAE_SIGNING_KEY がないので、その場限りの鍵のまま。この APK は端末に入れない"
             cp "$built" kanae.apk
-            echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
+            echo name=kanae-zenz-test-only-apk >> "$GITHUB_OUTPUT"
           fi
-      - run: tools/check-apk.sh kanae.apk
+      - run: tools/check-apk.sh kanae.apk zenz
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.sign.outputs.name }}
@@ -114,7 +149,7 @@ jobs:
             sleep 5
           done
           tail -50 emulator.log; exit 1
-      - run: python3 -u tools/device-check.py kanae.apk
+      - run: python3 -u tools/device-check.py kanae.apk app.kanae.ime.zenz
       - if: always()
         uses: actions/upload-artifact@v4
         with:

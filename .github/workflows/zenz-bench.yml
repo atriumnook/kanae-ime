@@ -22,7 +22,7 @@ jobs:
         id: result
         with:
           path: bench.txt
-          key: zenz-bench-${{ hashFiles('native/zenz-bridge/*', '!native/zenz-bridge/README.md', 'native/mozc-bridge/MOZC_COMMIT', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'app/src/main/assets/zenz_examples.tsv') }}
+          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/assets/zenz_examples.tsv') }}
       - if: steps.result.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -31,13 +31,19 @@ jobs:
       - if: steps.result.outputs.cache-hit != 'true'
         run: native/zenz-bridge/fetch-model.sh
       - if: steps.result.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         id: mozc
         with:
           path: native/mozc-bridge/out-linux
           key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
       - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
         run: native/mozc-bridge/build.sh linux
+      # 30分かかるので、このあとで落ちても残す
+      - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/mozc-bridge/out-linux
+          key: ${{ steps.mozc.outputs.cache-primary-key }}
       - if: steps.result.outputs.cache-hit != 'true'
         run: |
           command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
@@ -56,5 +62,5 @@ jobs:
           cargo test --test zenz
           cargo run --release --example zenz_bench -- \
             "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
-            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/app/src/main/assets/zenz_examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
+            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/native/zenz-bridge/assets/zenz_examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
       - run: cat bench.txt

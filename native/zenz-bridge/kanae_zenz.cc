@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <thread>
@@ -172,6 +173,13 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
   llama_log_set(Log, nullptr);
   llama_model_params model_params = llama_model_default_params();
   model_params.n_gpu_layers = 0;
+  // Zenz のファイルが名乗る区切り方「gpt2-small-japanese-char」を、元の llama.cpp は知らない。
+  // 語彙は1文字ずつで、文字をまたぐつなぎ方がないので、ふつうの gpt-2 の区切り方で同じ結果になる。
+  llama_model_kv_override overrides[2] = {};
+  overrides[0].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
+  std::strcpy(overrides[0].key, "tokenizer.ggml.pre");
+  std::strcpy(overrides[0].val_str, "gpt-2");
+  model_params.kv_overrides = overrides;
   std::unique_ptr<llama_model, FreeModel> model(llama_model_load_from_file(path, model_params));
   if (!model) return nullptr;
 

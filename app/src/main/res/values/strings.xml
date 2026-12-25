@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kanae</string>
     <string name="subtype_japanese">日本語</string>
     <string name="privacy_note">入力した内容は端末の外へ送りません。</string>
-    <string name="step_enable">1. Kanae を有効にする</string>
-    <string name="step_switch">2. Kanae に切り替える</string>
+    <string name="step_enable">1. %1$s を有効にする</string>
+    <string name="step_switch">2. %1$s に切り替える</string>
     <string name="try_text">3. ここで試し打ち</string>
     <string name="try_password">パスワード欄での動作を確かめる</string>
     <string name="typing_title">打鍵</string>
@@ -37,6 +36,16 @@
     <string name="live_enabled">打つ手が止まったら自動で変換する</string>
     <string name="live_delay">待ち時間: %1$dミリ秒</string>
     <string name="live_min_chars">読みが%1$d文字になったら変換する</string>
+    <string name="zenz_title">端末内AI(Zenz)</string>
+    <string name="zenz_note">変換したあと、前の文に合う候補がないかを裏で見て、あれば選び直します。文はこの端末の外に出ません。省電力の間は休みます。固定した候補と登録した単語は替えません。</string>
+    <string name="zenz_enabled">前の文に合わせて候補を選び直す</string>
+    <string name="zenz_try_note">決まった文で、Mozcだけのときと比べ、かかった時間を測ります。</string>
+    <string name="zenz_try">Zenzを試す</string>
+    <string name="zenz_trying">試しています: %1$d / %2$d</string>
+    <string name="zenz_failed">Zenzを使えませんでした。</string>
+    <string name="zenz_result">%1$d文のうち%2$d文が変わりました。時間は、半分が%3$dミリ秒以内、95%%が%4$dミリ秒以内</string>
+    <string name="zenz_same">%1$s【%2$s】</string>
+    <string name="zenz_changed">%1$s【%2$s → %3$s】</string>
     <string name="look_title">見た目</string>
     <string name="look_shade">明るさ</string>
     <string name="shade_auto">端末に合わせる</string>

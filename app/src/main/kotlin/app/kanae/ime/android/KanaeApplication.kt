@@ -25,6 +25,11 @@ class KanaeApplication : Application() {
             system?.uncaughtException(thread, error)
         }
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) SharedZenz.release()
+    }
 }
 
 /** 不具合の記録。落ちた場所の名前と、応答しなくなった日時だけを持つ */

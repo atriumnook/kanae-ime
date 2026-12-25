@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
-使い方: tools/device-check.py <apk>
+使い方: tools/device-check.py <apk> [アプリの名前]
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import re
@@ -12,8 +12,11 @@ import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-PACKAGE = "app.kanae.ime"
-IME = f"{PACKAGE}/.android.KanaeInputMethodService"
+PACKAGE = sys.argv[2] if len(sys.argv) > 2 else "app.kanae.ime"
+HAS_ZENZ = PACKAGE.endswith(".zenz")
+# Android は、アプリの名前で始まるときだけ省いた形で返す
+ANDROID = "app.kanae.ime.android" if HAS_ZENZ else ".android"
+IME = f"{PACKAGE}/{ANDROID}.KanaeInputMethodService"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
 TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
 SHOTS = Path("shots")
@@ -109,6 +112,12 @@ def press_all(kana, density):
             tap(key(name))
 
 
+def converted():
+    """変換が済んだ表示。Zenz が選び直したときは、そちらの名前になる"""
+    names = ("Mozc 変換", "AI 適用済み") if HAS_ZENZ else ("Mozc 変換",)
+    return wait("変換の表示", lambda ns: next((n for n in ns if n.text in names and n.package == PACKAGE), None))
+
+
 def shown(text):
     return wait(f"「{text}」の表示", lambda ns: next((n for n in ns if n.text == text and n.package == PACKAGE), None))
 
@@ -141,7 +150,7 @@ def open_app(size, density, landscape=False):
     time.sleep(3)
     select_ime()
     # 欄を空にするため画面を作り直す。強制停止すると、システムが別のキーボードへ戻してしまう
-    shell(f"am start -W -f 0x10008000 -n {PACKAGE}/.android.SettingsActivity")
+    shell(f"am start -W -f 0x10008000 -n {PACKAGE}/{ANDROID}.SettingsActivity")
     tap(wait("試し打ちの欄", lambda ns: fields(ns))[0])
 
 
@@ -156,7 +165,7 @@ def mozc():
     tap(key("濁点・半濁点・小文字"))
     # 手を止めると自動で変換される
     expect_text(0, "ここでは着物を脱ぐ")
-    shown("Mozc 変換")
+    converted()
     shown("ここではきものをぬぐ")
     tap(key("空白"))
     x, y = key("空白").center
@@ -218,6 +227,36 @@ def mozc():
     after = first()
     assert after == other, f"上書きで入れ直したら学習が消えた: {after}"
     print(f"  上書きで入れ直したあと: {after}")
+
+
+def zenz():
+    """端末内AI: 決まった文での比べ方と、打っている間の選び直し"""
+    size, density = PHONE
+    open_app(size, density)
+    print("Zenz")
+    settings_item(size, "Zenzを試す")
+    wait("結果", lambda ns: any("文が変わりました" in n.text for n in ns), 240)
+    x, y = (int(n) for n in size.split("x"))
+    lines = []
+    for _ in range(6):
+        for n in screen():
+            if n.package == PACKAGE and ("【" in n.text or "文が変わりました" in n.text) and n.text not in lines:
+                lines.append(n.text)
+        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 800")
+        time.sleep(1)
+    print("  " + "\n  ".join(lines))
+    shoot("zenz-trial")
+    assert any("→" in line for line in lines), "1つも選び直していない"
+
+    open_app(size, density)
+    press_all("このくすりか", density)
+    tap(key("濁点・半濁点・小文字"))
+    expect_text(0, "この薬が")
+    tap(key("確定"))
+    press_all("よくきく", density)
+    expect_text(0, "この薬がよく効く")
+    shown("AI 適用済み")
+    shoot("zenz-refined")
 
 
 def phone():
@@ -630,7 +669,7 @@ def locked():
     press_all("よ", density)
     tap(key("濁点・半濁点・小文字"))
     press_all("う", density)
-    shown("Mozc 変換")
+    converted()
     candidate("今日")
 
 
@@ -697,7 +736,7 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in ((zenz,) if HAS_ZENZ else ()) + (mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

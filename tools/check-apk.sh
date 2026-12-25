@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 使い方: tools/check-apk.sh <apk>
+# 使い方: tools/check-apk.sh <apk> [zenz]
 # APK がネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
 set -euo pipefail
 apk=$(realpath "$1")
@@ -11,16 +11,23 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
-for name in IBM-Plex-Sans-JP Mozc emojibase; do
+licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary)
+libraries=(libkanae_core libkanae_mozc libjnidispatch)
+if [ "${2:-}" = zenz ]; then
+    licenses+=(Zenz llama.cpp)
+    libraries+=(libkanae_zenz libkanae_zenz_fast)
+    unzip -l "$apk" assets/zenz.gguf >/dev/null || fail "Zenz のモデルがない"
+fi
+for name in "${licenses[@]}"; do
     unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
 done
 
 work=$(mktemp -d)
 unzip -q "$apk" 'lib/*' -d "$work"
 [ "$(ls "$work/lib")" = arm64-v8a ] || fail "arm64-v8a 以外の ABI がある"
-[ -f "$work/lib/arm64-v8a/libkanae_core.so" ] || fail "libkanae_core.so がない"
-[ -f "$work/lib/arm64-v8a/libkanae_mozc.so" ] || fail "libkanae_mozc.so がない"
-[ -f "$work/lib/arm64-v8a/libjnidispatch.so" ] || fail "JNA のネイティブ部分がない"
+for name in "${libraries[@]}"; do
+    [ -f "$work/lib/arm64-v8a/$name.so" ] || fail "$name.so がない"
+done
 for so in "$work"/lib/arm64-v8a/*.so; do
     align=$(readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u)
     echo "$(basename "$so"): $align"

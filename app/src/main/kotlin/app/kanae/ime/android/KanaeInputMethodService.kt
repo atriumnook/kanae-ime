@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.kanae.ime.Corrector
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.HardKeyResult
 import app.kanae.ime.KeyTimer
@@ -91,7 +92,8 @@ class KanaeInputMethodService : InputMethodService() {
         KeyboardPreferences.forget()
         preferences = KeyboardPreferences(this).apply { copyForLocked() }
         val memory = if (preferences.isLocked) KeyboardMemory.Volatile() else preferences
-        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), memory)
+        val corrector = if (SharedZenz.isIncluded(this)) ZenzCorrector(this) { preferences.zenz } else Corrector.None
+        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), memory, corrector)
         updateScreen(resources.configuration)
     }
 
@@ -250,6 +252,7 @@ class KanaeInputMethodService : InputMethodService() {
         controller.suggestsWords = preferences.typing.englishWords
         updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
+        if (preferences.zenz && SharedZenz.isIncluded(this)) SharedZenz.prepare(this)
         controller.startField(
             FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions).startingIn(preferences.appLanguages[info.packageName]),
             restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
