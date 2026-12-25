@@ -31,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -121,7 +123,10 @@ internal fun BarButton(description: String, onClick: () -> Unit, content: @Compo
 @Composable
 private fun StatusRow(state: KeyboardUiState) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().height(16.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 読み上げでは、選ぶ候補が替わるたびに声に出す
+    val chosen = state.selected?.let { index -> state.candidates.getOrNull(index)?.let { "${it.text}、${index + 1}番目" } }
+    val announced = if (chosen == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite; contentDescription = chosen }
+    Row(announced.fillMaxWidth().height(16.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         // 長い読みは、いま打っている末尾を見せる
         Box(Modifier.weight(1f).clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Text(state.reading.takeLast(READING_CHARS), color = color, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)

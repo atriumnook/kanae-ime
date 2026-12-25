@@ -1,7 +1,10 @@
 package app.kanae.ime.android
 
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Rect
@@ -36,6 +39,7 @@ import app.kanae.ime.FieldPolicy
 import app.kanae.ime.HardKeyResult
 import app.kanae.ime.KeyTimer
 import app.kanae.ime.KeyboardController
+import app.kanae.ime.KeyboardMemory
 import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
@@ -46,7 +50,7 @@ import kotlin.concurrent.thread
 
 class KanaeInputMethodService : InputMethodService() {
     private val owner = ImeLifecycleOwner()
-    private val preferences by lazy { KeyboardPreferences(this) }
+    private lateinit var preferences: KeyboardPreferences
     private lateinit var controller: KeyboardController
     private var symbols by mutableStateOf(SymbolBook())
     private var view: View? = null
@@ -59,12 +63,21 @@ class KanaeInputMethodService : InputMethodService() {
     /** 浮かせたキーボードが占めている範囲。ここだけがタップを受ける */
     private val floatingBounds = Rect()
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener(::onCopied)
+    private var listensUnlock = false
+    private val unlockListener = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = onUnlocked()
+    }
 
     override fun onCreate() {
         super.onCreate()
         owner.handle(Lifecycle.Event.ON_CREATE)
-        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), preferences)
-        updateScreen(resources.configuration)
+        connect()
+        // 聞き始めるまでの間に外れることもあるので、聞き始めてから確かめ直す
+        if (preferences.isLocked) {
+            listensUnlock = true
+            registerReceiver(unlockListener, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+            if (!isLocked()) onUnlocked()
+        }
         clipboard.addPrimaryClipChangedListener(clipListener)
         // 端末の書体にあるかを1つずつ調べるので、キーボードを出すのを待たせない
         thread(name = "symbols") {
@@ -72,6 +85,24 @@ class KanaeInputMethodService : InputMethodService() {
             val book = assets.open("symbols.tsv").bufferedReader().use { SymbolBook.parse(it.readText(), paint::hasGlyph) }
             Handler(Looper.getMainLooper()).post { symbols = book }
         }
+    }
+
+    private fun connect() {
+        KeyboardPreferences.forget()
+        preferences = KeyboardPreferences(this).apply { copyForLocked() }
+        val memory = if (preferences.isLocked) KeyboardMemory.Volatile() else preferences
+        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), memory)
+        updateScreen(resources.configuration)
+    }
+
+    /** ロックが外れたら、本物の変換エンジンと、自分の設定につなぎ直す */
+    private fun onUnlocked() {
+        if (!preferences.isLocked) return
+        if (begun) controller.finishField()
+        connect()
+        if (view != null) setInputView(onCreateInputView())
+        val info = currentInputEditorInfo
+        if (begun && info != null) begin(info, restarting = false)
     }
 
     override fun onCreateInputView(): View {
@@ -84,7 +115,7 @@ class KanaeInputMethodService : InputMethodService() {
             val feedback = ViewKeyFeedback(this) { preferences.typing }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                KanaeTheme {
+                KanaeTheme(preferences.typing) {
                     @Composable
                     fun Keyboard(modifier: Modifier) = KeyboardView(
                         state = controller.uiState,
@@ -102,6 +133,7 @@ class KanaeInputMethodService : InputMethodService() {
                             onMoved = { preferences.floatPlace = it },
                             onBounds = ::onFloatingBounds,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                            opacity = preferences.typing.floatingPercent / 100f,
                         ) { Keyboard(Modifier) }
                     } else {
                         Keyboard(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
@@ -142,13 +174,21 @@ class KanaeInputMethodService : InputMethodService() {
                 preferences.typing = preferences.typing.copy(floating = !preferences.typing.floating)
                 updateScreen(resources.configuration)
             }
+            // 設定も辞書も、ロックを外すまでは開けない
+            KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> if (!preferences.isLocked) openScreen(action)
+            else -> timed { controller.onAction(action) }
+        }
+    }
+
+    private fun openScreen(action: KeyAction) {
+        when (action) {
             KeyAction.OpenSettings -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             KeyAction.OpenDictionary -> open(DictionaryActivity.intent(this))
             KeyAction.RegisterWord -> {
                 val text = currentInputConnection?.getSelectedText(0)?.toString().orEmpty().take(MAX_WORD)
                 open(DictionaryActivity.intent(this, text, SharedEngine.get(this).readingOf(text).orEmpty()))
             }
-            else -> timed { controller.onAction(action) }
+            else -> Unit
         }
     }
 
@@ -284,6 +324,7 @@ class KanaeInputMethodService : InputMethodService() {
     override fun onDestroy() {
         super.onDestroy()
         clipboard.removePrimaryClipChangedListener(clipListener)
+        if (listensUnlock) unregisterReceiver(unlockListener)
         owner.handle(Lifecycle.Event.ON_DESTROY)
     }
 

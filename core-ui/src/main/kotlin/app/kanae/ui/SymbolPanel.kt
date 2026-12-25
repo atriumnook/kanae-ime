@@ -112,7 +112,7 @@ private fun Item(text: String, size: Int, modifier: Modifier, onPick: (String) -
     Box(
         Modifier
             .height(42.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(LocalTyping.current.radiusDp.dp))
             .clickable { feedback.press(KeySound.STANDARD); onPick(text) }
             .defaultMinSize(minWidth = 42.dp)
             .then(modifier),

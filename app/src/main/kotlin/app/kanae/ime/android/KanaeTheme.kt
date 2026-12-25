@@ -10,7 +10,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import app.kanae.ime.R
+import app.kanae.ui.Shade
+import app.kanae.ui.TypingSettings
 import app.kanae.ui.kanaeTypography
+import app.kanae.ui.neutralColors
+import app.kanae.ui.onBlack
 
 /** フォントにない文字は端末のフォントで補われる。キーの字はどれも、このフォントにあるものだけを使う。 */
 private val typography = kanaeTypography(
@@ -20,13 +24,19 @@ private val typography = kanaeTypography(
     ),
 )
 
-/** 壁紙の色(Material You)に合わせる。minSdk 31 なので必ず使える。 */
+/** 初めは壁紙の色(Material You)と端末の明るさに合わせる。minSdk 31 なので壁紙の色は必ず使える。 */
 @Composable
-internal fun KanaeTheme(content: @Composable () -> Unit) {
+internal fun KanaeTheme(look: TypingSettings = TypingSettings(), content: @Composable () -> Unit) {
     val context = LocalContext.current
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context),
-        typography = typography,
-        content = content,
-    )
+    val dark = when (look.shade) {
+        Shade.AUTO -> isSystemInDarkTheme()
+        Shade.LIGHT -> false
+        Shade.DARK, Shade.BLACK -> true
+    }
+    val colors = when {
+        !look.wallpaperColors -> neutralColors(dark)
+        dark -> dynamicDarkColorScheme(context)
+        else -> dynamicLightColorScheme(context)
+    }
+    MaterialTheme(if (look.shade == Shade.BLACK) colors.onBlack() else colors, typography = typography, content = content)
 }

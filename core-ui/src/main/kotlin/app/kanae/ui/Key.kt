@@ -23,9 +23,11 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ internal fun KeyCap(
     pressed: Boolean,
     onClick: () -> Unit,
     gesture: Modifier,
+    spokenActions: List<SpokenAction>,
     modifier: Modifier = Modifier,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
@@ -62,9 +65,10 @@ internal fun KeyCap(
                 contentDescription = description
                 role = Role.Button
                 onClick { onClick(); true }
+                if (spokenActions.isNotEmpty()) customActions = spokenActions.map { CustomAccessibilityAction(it.name) { it.run(); true } }
             }
             .padding(2.5.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(LocalTyping.current.radiusDp.dp))
             .background(background),
         contentAlignment = Alignment.Center,
     ) { content(foreground) }
@@ -81,12 +85,14 @@ internal fun TapKey(
     waits: Boolean = false,
     sound: KeySound = KeySound.STANDARD,
     onHold: (() -> Unit)? = null,
+    /** [onHold] の名前 */
+    holdName: String? = null,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnHold by rememberUpdatedState(onHold)
     val feedback = LocalKeyFeedback.current
-    PressKey(description, style, sound, onTap, modifier, repeats to waits, { content(it) }) { down, order ->
+    PressKey(description, style, sound, onTap, modifier, repeats to waits, { content(it) }, onHold?.let { listOf(SpokenAction(spoken(holdName.orEmpty()), it)) }.orEmpty()) { down, order ->
         if (repeats) {
             order.press { }.cancel()
             repeatUntilUp(down) { currentOnTap() }
@@ -124,6 +130,7 @@ internal fun FlickKeyCap(
     val flickDp = LocalTyping.current.flickDp
     PressKey(
         key.center, KeyStyle.CHARACTER, KeySound.STANDARD, { onText(key.center) }, modifier, flickDp, { content(preview, it) },
+        key.spokenActions(onText),
     ) { down, order ->
         val threshold = flickDp.dp.toPx()
         var offset = Offset.Zero
@@ -157,7 +164,15 @@ internal fun SpaceKey(
     val currentOnAction by rememberUpdatedState(onAction)
     val currentIsConverting by rememberUpdatedState(isConverting)
     val feedback = LocalKeyFeedback.current
-    PressKey("空白", style, KeySound.SPACE, { onAction(KeyAction.Space) }, modifier, Unit, label) { down, order ->
+    val swipes = if (isConverting) {
+        listOf(SpokenAction("前の文節へ") { onAction(KeyAction.FocusSegment(false)) }, SpokenAction("次の文節へ") { onAction(KeyAction.FocusSegment(true)) })
+    } else {
+        listOf(
+            SpokenAction("カーソルを左へ") { onAction(KeyAction.MoveCursor(Direction.LEFT)) },
+            SpokenAction("カーソルを右へ") { onAction(KeyAction.MoveCursor(Direction.RIGHT)) },
+        )
+    }
+    PressKey("空白", style, KeySound.SPACE, { onAction(KeyAction.Space) }, modifier, Unit, label, swipes) { down, order ->
         val converting = currentIsConverting
         val swipe = SpaceSwipe(CURSOR_STEP.toPx() * if (converting) 2 else 1)
         val press = order.press { currentOnAction(KeyAction.Space) }
@@ -189,7 +204,7 @@ internal fun BackspaceKey(onAction: (KeyAction) -> Unit, modifier: Modifier = Mo
     val feedback = LocalKeyFeedback.current
     PressKey(
         DELETE_KEY, KeyStyle.FUNCTION, KeySound.DELETE, { onAction(KeyAction.Backspace) }, modifier, Unit,
-        { KeyIconImage(KeyIcon.BACKSPACE, it) },
+        { KeyIconImage(KeyIcon.BACKSPACE, it) }, listOf(SpokenAction("1語消す") { onAction(KeyAction.DeleteWord) }),
     ) { down, order ->
         val step = DELETE_STEP.toPx()
         val press = order.press { currentOnAction(KeyAction.Backspace) }
@@ -226,6 +241,7 @@ private fun PressKey(
     modifier: Modifier,
     restartOn: Any,
     content: @Composable (contentColor: Color) -> Unit,
+    spokenActions: List<SpokenAction>,
     gesture: suspend AwaitPointerEventScope.(PointerInputChange, PressOrder) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
@@ -243,7 +259,7 @@ private fun PressKey(
             }
         }
     }
-    KeyCap(description, style, pressed, onClick, input, modifier, content)
+    KeyCap(description, style, pressed, onClick, input, spokenActions, modifier, content)
 }
 
 private suspend fun AwaitPointerEventScope.repeatUntilUp(down: PointerInputChange, firstWait: Long = REPEAT_DELAY_MS, action: () -> Unit) {

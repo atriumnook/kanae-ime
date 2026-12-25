@@ -9,6 +9,7 @@
         </intent>
     </queries>
     <application
+        android:name="app.kanae.ime.android.KanaeApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_launcher"
@@ -37,6 +38,7 @@
             android:windowSoftInputMode="adjustResize" />
         <service
             android:name="app.kanae.ime.android.KanaeInputMethodService"
+            android:directBootAware="true"
             android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>

@@ -1,6 +1,8 @@
 package app.kanae.ime.android
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.UserManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,12 +19,21 @@ import app.kanae.ime.QwertyChoice
 import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
 import app.kanae.ui.LetterLayout
+import app.kanae.ui.Shade
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.TypingSettings
 
-/** 端末に残す設定。打った内容は、最近使った絵文字などのほかは保存しない。 */
+/** 再起動してから、まだ一度もロックを外していない。アプリの保存場所は暗号化されたままで読めない */
+internal fun Context.isLocked(): Boolean = getSystemService(UserManager::class.java)?.isUserUnlocked == false
+
+/**
+ * 端末に残す設定。打った内容は、最近使った絵文字などのほかは保存しない。
+ * ロックを外す前は、個人のことを含まない打鍵の設定の写しだけを読む。
+ */
 internal class KeyboardPreferences(private val context: Context) : KeyboardMemory {
-    private val store = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+    val isLocked = context.isLocked()
+    private val copy by lazy { context.createDeviceProtectedStorageContext().getSharedPreferences("locked", Context.MODE_PRIVATE) }
+    private val store = if (isLocked) copy else context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 
     override var qwerty: QwertyChoice
         get() = QwertyChoice(store.getBoolean("qwerty_japanese", false), store.getBoolean("qwerty_latin", false))
@@ -82,7 +93,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
 
     /** コピーした文を、しばらく覚えておく */
     var clipHistory: Boolean
-        get() = store.getBoolean("clip_history", true)
+        get() = !isLocked && store.getBoolean("clip_history", true)
         set(value) = store.edit().putBoolean("clip_history", value).apply()
 
     /** 書き出しに含める設定。変えたことのあるものだけ */
@@ -99,6 +110,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             }
         }.apply()
         shared = null
+        copyForLocked()
         SharedEngine.get(context).apply { setLive(live); setRomajiRules(romaji) }
     }
 
@@ -107,22 +119,32 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         get() = shared ?: loadTyping().also { shared = it }
         set(value) {
             shared = value
-            store.edit()
-                .putBoolean("haptics", value.haptics)
-                .putBoolean("sound", value.sound)
-                .putInt("height_percent", value.heightPercent)
-                .putInt("flick_dp", value.flickDp)
-                .putString("hand", value.hand.name)
-                .putBoolean("auto_capitalize", value.autoCapitalize)
-                .putBoolean("shift_space", value.shiftSpace)
-                .putBoolean("floating", value.floating)
-                .putBoolean("hold_symbols", value.holdSymbols)
-                .putBoolean("multi_tap", value.multiTap)
-                .putBoolean("english_words", value.englishWords)
-                .putString("letters", value.letters.name)
-                .putString("hard_letters", value.hardLetters.name)
-                .apply()
+            write(store, value)
+            if (!isLocked) write(copy, value)
         }
+
+    /** ロックを外す前に使う写しを、いまの設定に合わせる */
+    fun copyForLocked() { if (!isLocked) write(copy, typing) }
+
+    private fun write(store: SharedPreferences, value: TypingSettings) = store.edit()
+        .putBoolean("haptics", value.haptics)
+        .putBoolean("sound", value.sound)
+        .putInt("height_percent", value.heightPercent)
+        .putInt("flick_dp", value.flickDp)
+        .putString("hand", value.hand.name)
+        .putBoolean("auto_capitalize", value.autoCapitalize)
+        .putBoolean("shift_space", value.shiftSpace)
+        .putBoolean("floating", value.floating)
+        .putBoolean("hold_symbols", value.holdSymbols)
+        .putBoolean("multi_tap", value.multiTap)
+        .putBoolean("english_words", value.englishWords)
+        .putString("shade", value.shade.name)
+        .putBoolean("wallpaper_colors", value.wallpaperColors)
+        .putInt("radius_dp", value.radiusDp)
+        .putInt("floating_percent", value.floatingPercent)
+        .putString("letters", value.letters.name)
+        .putString("hard_letters", value.hardLetters.name)
+        .apply()
 
     private fun loadTyping(): TypingSettings {
         val default = TypingSettings()
@@ -140,6 +162,10 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             holdSymbols = store.getBoolean("hold_symbols", default.holdSymbols),
             multiTap = store.getBoolean("multi_tap", default.multiTap),
             englishWords = store.getBoolean("english_words", default.englishWords),
+            shade = Shade.entries.find { it.name == store.getString("shade", null) } ?: default.shade,
+            wallpaperColors = store.getBoolean("wallpaper_colors", default.wallpaperColors),
+            radiusDp = store.getInt("radius_dp", default.radiusDp).coerceIn(TypingSettings.RADIUS_RANGE),
+            floatingPercent = store.getInt("floating_percent", default.floatingPercent).coerceIn(TypingSettings.FLOATING_RANGE),
             letters = letters("letters"),
             hardLetters = letters("hard_letters"),
         )
@@ -160,15 +186,18 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             .putInt("live_min_chars", value.minChars)
             .apply()
 
-    private companion object {
-        val SWITCHES = setOf(
+    companion object {
+        private val SWITCHES = setOf(
             "qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
-            "hold_symbols", "multi_tap", "english_words",
+            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors",
         )
-        val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars")
-        val TEXTS = setOf("hand", "letters", "hard_letters", "custom_letters", "romaji", "app_languages")
+        private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent")
+        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "app_languages")
+
+        /** ロックを解除すると設定の置き場所が替わるので、読み直す */
+        fun forget() { shared = null }
 
         /** キーボードと設定画面は同じプロセスで動くので、1つを共有する */
-        var shared by mutableStateOf<TypingSettings?>(null)
+        private var shared by mutableStateOf<TypingSettings?>(null)
     }
 }

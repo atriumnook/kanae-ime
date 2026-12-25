@@ -20,14 +20,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ fun FloatingKeyboard(
     onMoved: (FloatPlace) -> Unit,
     onBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    opacity: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -55,6 +60,7 @@ fun FloatingKeyboard(
             Modifier
                 .width(FLOATING_WIDTH_DP.dp)
                 .onGloballyPositioned { size = it.size; onBounds(it.boundsInRoot()) }
+                .alpha(opacity)
                 .shadow(6.dp, SHAPE)
                 .clip(SHAPE)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -64,7 +70,17 @@ fun FloatingKeyboard(
                 Modifier
                     .fillMaxWidth()
                     .height(28.dp)
-                    .semantics { contentDescription = "動かすつまみ" }
+                    .semantics {
+                        contentDescription = "動かすつまみ"
+                        customActions = listOf("左へ" to Offset(-0.5f, 0f), "右へ" to Offset(0.5f, 0f), "上へ" to Offset(0f, -0.5f), "下へ" to Offset(0f, 0.5f))
+                            .map { (name, by) ->
+                                CustomAccessibilityAction(name) {
+                                    now = FloatPlace((now.x + by.x).coerceIn(0f, 1f), (now.y + by.y).coerceIn(0f, 1f))
+                                    moved(now)
+                                    true
+                                }
+                            }
+                    }
                     .pointerInput(Unit) {
                         detectDragGestures(onDragEnd = { moved(now) }, onDragCancel = { moved(now) }) { change, by ->
                             change.consume()

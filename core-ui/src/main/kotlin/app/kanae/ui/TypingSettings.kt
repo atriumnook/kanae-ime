@@ -29,10 +29,19 @@ data class TypingSettings(
     val letters: LetterLayout = LetterLayout.QWERTY,
     /** 外付けキーボードの並び */
     val hardLetters: LetterLayout = LetterLayout.QWERTY,
+    val shade: Shade = Shade.AUTO,
+    /** 壁紙の色に合わせる。切ると色味のない配色 */
+    val wallpaperColors: Boolean = true,
+    /** キーの角の丸み */
+    val radiusDp: Int = 9,
+    /** 浮かせたキーボードの濃さ。下のアプリを透かして見る */
+    val floatingPercent: Int = 100,
 ) {
     companion object {
         val HEIGHT_RANGE = 80..130
         val FLICK_RANGE = 8..28
+        val RADIUS_RANGE = 0..24
+        val FLOATING_RANGE = 40..100
     }
 }
 

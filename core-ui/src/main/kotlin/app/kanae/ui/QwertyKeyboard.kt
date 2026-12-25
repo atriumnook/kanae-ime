@@ -110,6 +110,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
                     waits = spec.local != null || spec.action.changesLayout,
                     sound = if (spec.action == KeyAction.Enter) KeySound.ENTER else KeySound.STANDARD,
                     onHold = hold?.let { { onAction(KeyAction.Character(it)) } },
+                    holdName = hold,
                 ) {
                     val small = spec.label.length > 1
                     if (spec.icon != null) KeyIconImage(spec.icon, it) else Text(

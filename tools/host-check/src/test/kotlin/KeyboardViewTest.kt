@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -55,8 +57,8 @@ import app.kanae.ime.KeyboardController
 import app.kanae.ime.TextSink
 import app.kanae.ime.UserData
 import app.kanae.ui.CandidateItem
-import app.kanae.ui.Direction
 import app.kanae.ui.FloatPlace
+import app.kanae.ui.Direction
 import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.Hand
 import app.kanae.ui.KeyAction
@@ -69,6 +71,8 @@ import app.kanae.ui.SplitCenter
 import app.kanae.ui.SymbolBook
 import app.kanae.ui.TypingSettings
 import app.kanae.ui.kanaeTypography
+import app.kanae.ui.neutralColors
+import app.kanae.ui.onBlack
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -159,6 +163,24 @@ class KeyboardViewTest {
         actions.clear()
         touch("空白") { down(center); up() }
         assertEquals(listOf<KeyAction>(KeyAction.Space), actions)
+    }
+
+    private fun spokenActions(key: String) =
+        rule.onNodeWithContentDescription(key).fetchSemanticsNode().config.getOrElseNullable(SemanticsActions.CustomActions) { null }.orEmpty()
+
+    private fun speak(key: String, action: String) = rule.runOnIdle { spokenActions(key).single { it.label == action }.action() }
+
+    @Test fun `読み上げのメニューから、滑らせる操作と長押しができる`() {
+        show(KeyboardUiState())
+        assertEquals(listOf("き", "く", "け", "こ"), spokenActions("か").map { it.label })
+        speak("か", "け"); speak("空白", "カーソルを左へ"); speak("削除", "1語消す")
+        assertEquals(listOf(KeyAction.Kana("け"), KeyAction.MoveCursor(Direction.LEFT), KeyAction.DeleteWord), actions)
+        assertTrue(spokenActions("濁点・半濁点・小文字").isEmpty())
+        actions.clear()
+        state = KeyboardUiState(layout = KeyboardLayout.FULL_QWERTY, isJapanese = false)
+        rule.waitForIdle()
+        speak("q", "%")
+        assertEquals(listOf(KeyAction.Character("%")), actions)
     }
 
     @Test fun `削除は押し続けるとくり返す`() {
@@ -473,11 +495,11 @@ class KeyboardViewTest {
                 Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
             ),
         )
-        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), setup: KeyboardController.() -> Unit) {
+        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), colors: ColorScheme? = null, setup: KeyboardController.() -> Unit) {
             val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, FakeSink(), NoDelay())
             controller.setup()
             val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
-                MaterialTheme(if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
+                MaterialTheme(colors ?: if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
                     KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp, settings = settings, symbols = SYMBOLS)
                 }
             }
@@ -491,6 +513,10 @@ class KeyboardViewTest {
         shot("phone-qwerty-onishi", 360, 272, dark = true, settings = TypingSettings(letters = LetterLayout.BUILTIN[1])) { onAction(KeyAction.ToggleQwerty) }
         shot("phone-pinned", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.PinCandidate(1)) }
         shot("phone-flick", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
+        shot("phone-neutral", 360, 272, dark = false, colors = neutralColors(false)) { kana("きょう"); onAction(KeyAction.Space) }
+        shot("phone-neutral-dark", 360, 272, dark = true, colors = neutralColors(true)) { kana("きょう"); onAction(KeyAction.Space) }
+        shot("phone-black-square", 360, 324, dark = true, colors = neutralColors(true).onBlack(), settings = TypingSettings(radiusDp = 0)) { onAction(KeyAction.ToggleQwerty) }
+        shot("phone-round", 360, 272, dark = true, settings = TypingSettings(radiusDp = 24)) {}
         shot("phone-segments", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.FocusSegment(true)) }
         shot("phone-live", 360, 272, dark = false, live = true) { kana("きょうはいいてんきですね") }
         shot("phone-correction", 360, 272, dark = true) { kana("しゅみれーしょん") }

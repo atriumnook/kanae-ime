@@ -1,5 +1,7 @@
 package app.kanae.ime.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -10,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import app.kanae.bridge.LiveSettings
 import app.kanae.ime.R
 import app.kanae.ui.Hand
+import app.kanae.ui.Shade
 import app.kanae.ui.TypingSettings
 import kotlin.math.roundToInt
 
@@ -60,6 +64,7 @@ class SettingsActivity : ComponentActivity() {
                         showPicker = { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() },
                     ) {
                         TypingSection(preferences.typing) { preferences.typing = it }
+                        LookSection(preferences.typing) { preferences.typing = it }
                         LayoutSection(
                             openLayouts = { startActivity(Intent(this@SettingsActivity, LayoutActivity::class.java)) },
                             openApps = { startActivity(Intent(this@SettingsActivity, AppsActivity::class.java)) },
@@ -79,6 +84,13 @@ class SettingsActivity : ComponentActivity() {
                             preferences.recentSymbols = emptyList()
                         }
                         SpeedSection()
+                        TroubleSection(
+                            read = { Troubles.read(this@SettingsActivity) },
+                            copy = { text ->
+                                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(getString(R.string.trouble_title), text))
+                            },
+                            clear = { Troubles.clear(this@SettingsActivity) },
+                        )
                     }
                 }
             }
@@ -130,6 +142,35 @@ private fun TypingSection(typing: TypingSettings, change: (TypingSettings) -> Un
             FilterChip(typing.hand == hand, { change(typing.copy(hand = hand)) }, { Text(stringResource(label)) })
         }
     }
+}
+
+@Composable
+private fun LookSection(typing: TypingSettings, change: (TypingSettings) -> Unit) {
+    Text(stringResource(R.string.look_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.look_shade))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val labels = listOf(
+            Shade.AUTO to R.string.shade_auto, Shade.LIGHT to R.string.shade_light,
+            Shade.DARK to R.string.shade_dark, Shade.BLACK to R.string.shade_black,
+        )
+        for ((shade, label) in labels) FilterChip(typing.shade == shade, { change(typing.copy(shade = shade)) }, { Text(stringResource(label)) })
+    }
+    SwitchRow(R.string.look_wallpaper, typing.wallpaperColors) { change(typing.copy(wallpaperColors = it)) }
+    Text(stringResource(R.string.look_radius, typing.radiusDp))
+    Steps(typing.radiusDp, TypingSettings.RADIUS_RANGE, 3) { change(typing.copy(radiusDp = it)) }
+    Text(stringResource(R.string.look_floating, typing.floatingPercent))
+    Steps(typing.floatingPercent, TypingSettings.FLOATING_RANGE, 10) { change(typing.copy(floatingPercent = it)) }
+}
+
+@Composable
+private fun TroubleSection(read: () -> List<String>, copy: (String) -> Unit, clear: () -> Unit) {
+    var records by remember { mutableStateOf(read()) }
+    Text(stringResource(R.string.trouble_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.trouble_note))
+    if (records.isEmpty()) return Text(stringResource(R.string.trouble_none))
+    Text(stringResource(R.string.trouble_count, records.size))
+    OutlinedButton({ copy(records.joinToString("\n\n")) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.trouble_copy)) }
+    OutlinedButton({ clear(); records = read() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.trouble_clear)) }
 }
 
 @Composable

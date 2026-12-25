@@ -557,6 +557,77 @@ def rules():
         key(first)
 
 
+def look():
+    """真っ黒の配色と角の丸みが、開いているキーボードに伝わる"""
+    size, density = PHONE
+    open_app(size, density)
+    print("見た目")
+    for choice in ("真っ黒", "端末に合わせる"):
+        settings_item(size, choice)
+        open_app(size, density)
+        key("あ")
+        shoot("look-black" if choice == "真っ黒" else "look-auto")
+
+
+def troubles():
+    """わざと落とし、記録が残って、打った文字が入らないことを見る"""
+    size, density = PHONE
+    if crashed():
+        raise AssertionError("ここまでに、すでに落ちている")
+    print("不具合の記録")
+    shell(f"am crash {PACKAGE}")
+    time.sleep(3)
+    shell("logcat -b crash -c")
+    open_app(size, density)
+    press_all("か", density)
+    tap(key("確定"))
+    settings_item(size, "記録をコピー")
+    shown("記録が1件あります。")
+    shoot("troubles")
+    tap(shown("記録を消す"))
+    shown("記録はありません。")
+
+
+def user_state():
+    return next(iter(re.findall(r"RUNNING_(?:UN)?LOCKED", shell("dumpsys user"))), "")
+
+
+def locked():
+    """再起動し、ロックを外す前のパスワードを Kanae で打つ。外れたあとは、本物の変換に戻る"""
+    size, density = PHONE
+    open_app(size, density)
+    print("ロックを外す前")
+    shell("locksettings set-password abcd")
+    adb("reboot")
+    adb("wait-for-device")
+    for _ in range(60):
+        if shell("getprop sys.boot_completed", check=False) == "1":
+            break
+        time.sleep(3)
+    time.sleep(10)
+    assert user_state() == "RUNNING_LOCKED", f"ロックされていない: {user_state()}"
+    shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    for c in "abcd":
+        tap(key(c))
+    shoot("locked")
+    press("ENTER")
+    for _ in range(20):
+        if user_state() == "RUNNING_UNLOCKED":
+            break
+        time.sleep(2)
+    assert user_state() == "RUNNING_UNLOCKED", "Kanae で打ったパスワードで、ロックが外れない"
+    print("  Kanae で打って、ロックが外れた")
+    shell("locksettings clear --old abcd")
+    time.sleep(3)
+    open_app(size, density)
+    press_all("き", density)
+    press_all("よ", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("う", density)
+    shown("Mozc 変換")
+    candidate("今日")
+
+
 def shoot(name):
     """あとで目で見るための画像"""
     SHOTS.mkdir(exist_ok=True)
@@ -604,6 +675,15 @@ def passes(check):
         return False
 
 
+def crashed():
+    crash = shell("logcat -d -b crash", check=False)
+    anr = shell(f"logcat -d | grep -E 'ANR in {PACKAGE}' || true", check=False)
+    found = PACKAGE in crash or bool(anr)
+    if found:
+        print(crash[-6000:], anr)
+    return found
+
+
 def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
     print(adb("install", "-r", "-t", sys.argv[1]))
@@ -611,15 +691,12 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (mozc, phone, daily, words, tablet, floating, hardware, dark, rules) if not passes(check)]
+        failed = [check.__name__ for check in (mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")
     finally:
-        crash = shell("logcat -d -b crash", check=False)
-        anr = shell(f"logcat -d | grep -E 'ANR in {PACKAGE}' || true", check=False)
-        if PACKAGE in crash or anr:
-            print(crash[-6000:], anr)
+        if crashed():
             sys.exit("Kanae が落ちたか、応答しなくなった")
         print("クラッシュと ANR: なし")
 
