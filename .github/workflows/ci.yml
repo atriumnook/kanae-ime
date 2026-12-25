@@ -1,115 +1,34 @@
-name: CI
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+name: 鍵の作り方の確認(一時)
+on: { push: { branches: [tmp-signing-check] } }
+permissions: { contents: read, actions: read }
 jobs:
-  mozc:
-    name: Mozc を arm64 向けにビルドする
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+  key:
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # つなぎの部品と Mozc の版が変わらない限り、作ったものを使い回す
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: native/mozc-bridge/out
-          key: mozc-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: native/mozc-bridge/build.sh
+      - shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          & ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 tools/new-signing-key.ps1)))
+          $k = Get-Clipboard
+          "length $($k.Length), lines $(@($k).Count)"
+          Set-Content -NoNewline -Encoding Ascii throwaway.txt $k
+      - uses: actions/upload-artifact@v4
+        with: { name: throwaway, path: throwaway.txt, retention-days: 1 }
+  sign:
+    needs: key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: throwaway }
+      - uses: actions/download-artifact@v4
+        with: { name: kanae-debug-apk, run-id: 51746222805, github-token: "${{ github.token }}" }
       - run: |
-          readelf -hlW --dyn-syms native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | grep -E 'Machine|LOAD|kanae_mozc'
-          ls -l native/mozc-bridge/out/arm64-v8a; gzip -9c native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | wc -c
-      - uses: actions/upload-artifact@v4
-        with:
-          name: libkanae-mozc-arm64
-          path: native/mozc-bridge/out
-          retention-days: 14
-
-  build:
-    needs: mozc
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    outputs:
-      apk: ${{ steps.sign.outputs.name }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: libkanae-mozc-arm64
-          path: native/mozc-bridge/out
-      - name: 入力コアの試験
-        working-directory: rust
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-      - run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Kotlin の試験、lint、APK
-        run: ./gradlew test lintDebug :app:assembleDebug
-      # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
-      - name: 署名
-        id: sign
-        env:
-          KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
-        run: |
-          built=app/build/outputs/apk/debug/app-debug.apk
-          if [ -n "$KANAE_SIGNING_KEY" ]; then
-            tools/sign-apk.sh "$built" kanae.apk
-            echo name=kanae-apk >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::KANAE_SIGNING_KEY がないので、その場限りの鍵のまま。この APK は端末に入れない"
-            cp "$built" kanae.apk
-            echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
-          fi
-      - run: tools/check-apk.sh kanae.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.sign.outputs.name }}
-          path: kanae.apk
-          retention-days: 14
-
-  device:
-    name: エミュレーターで入力を確かめる
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
-      IMAGE: system-images;android-34;google_apis;x86_64
-      # 既定のままだと avdmanager と emulator が別の場所を見る
-      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.apk }}
-      - name: エミュレーターを起動
-        run: |
-          mkdir -p "$ANDROID_AVD_HOME"
-          sudo chmod 666 /dev/kvm
-          # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
-          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
-          df -h /
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          emulator=$!
-          for _ in $(seq 120); do
-            kill -0 $emulator || { cat emulator.log; exit 1; }
-            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
-            sleep 5
-          done
-          tail -50 emulator.log; exit 1
-      - run: python3 -u tools/device-check.py kanae.apk
+          KANAE_SIGNING_KEY=$(cat throwaway.txt) tools/sign-apk.sh app-debug.apk kanae.apk
+          tools/check-apk.sh kanae.apk
+          "$(ls -d $ANDROID_HOME/build-tools/3[5-9]* | sort -V | tail -1)/apksigner" verify --verbose --print-certs kanae.apk
+          echo 0000 > tools/signing-certificate.sha256
+          if KANAE_SIGNING_KEY=$(cat throwaway.txt) tools/sign-apk.sh app-debug.apk k2.apk; then echo 違う鍵を通した; exit 1; fi
