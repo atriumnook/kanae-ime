@@ -46,8 +46,9 @@ class Node:
 
 def screen():
     for _ in range(5):
-        shell("rm -f /sdcard/ui.xml; uiautomator dump --windows /sdcard/ui.xml", check=False)
-        xml = shell("cat /sdcard/ui.xml", check=False)
+        # /sdcard は、再起動のあとロックを外すまで使えない
+        shell("rm -f /data/local/tmp/ui.xml; uiautomator dump --windows /data/local/tmp/ui.xml", check=False)
+        xml = shell("cat /data/local/tmp/ui.xml", check=False)
         if xml.startswith("<"):
             return [Node(e) for e in ET.fromstring(xml).iter("node")]
         time.sleep(1)
@@ -589,7 +590,7 @@ def troubles():
     settings_item(size, "記録をコピー")
     shown("記録が1件あります。")
     shoot("troubles")
-    tap(shown("記録を消す"))
+    tap(scroll_to(size, "記録を消す", lambda ns: next((n for n in ns if n.text == "記録を消す"), None)))
     shown("記録はありません。")
 
 
