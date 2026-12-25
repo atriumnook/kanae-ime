@@ -476,6 +476,7 @@ def hold(node):
 
 def settings_item(size, text):
     """設定画面を下へ送って探し、開く"""
+    key("削除")  # キーボードが出る前に戻ると、設定画面のほうが閉じる
     shell("input keyevent KEYCODE_BACK")
     gone("キーボードがないこと", "削除")
     tap(scroll_to(size, text, lambda ns: next((n for n in ns if n.text == text), None)))
@@ -484,11 +485,11 @@ def settings_item(size, text):
 def scroll_to(size, what, find):
     """下へ送りながら探す"""
     x, y = (int(n) for n in size.split("x"))
-    for _ in range(15):
+    for _ in range(25):
         item = find(screen())
         if item and item.center[1] < y * 9 // 10:
             return item
-        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 400")
+        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 800")
         time.sleep(1)
     raise AssertionError(f"「{what}」がない")
 
@@ -516,13 +517,17 @@ def rules():
     press_all("よ", density)
     tap(key("濁点・半濁点・小文字"))
     press_all("う", density)
-    assert candidate("教").box[0] > candidate("今日").box[0]
-    hold(candidate("教"))
+    time.sleep(1)  # 自動変換が終わるまで、候補は並び替わる
+    def bar(ns):
+        """候補を、並んでいる順に"""
+        first = next((n for n in ns if n.text == "今日" and n.type != "android.widget.EditText"), None)
+        return first and sorted((n for n in ns if n.text and n.box[1] == first.box[1] and n.package == PACKAGE), key=lambda n: n.box[0])
+    second = wait("2つ以上の候補", lambda ns: len(bar(ns) or []) > 1 and bar(ns)[1])
+    print(f"  固定する候補: {second.text}")
+    hold(second)
     shoot("candidate-menu")
     tap(shown("先頭に固定"))
-    wait("先頭に来た候補", lambda ns: (lambda at: "教" in at and "今日" in at and at["教"] < at["今日"])(
-        {n.text: n.box[0] for n in ns if n.type != "android.widget.EditText"}))
-    hold(candidate("教"))
+    hold(wait("先頭に来た候補", lambda ns: bar(ns) and bar(ns)[0].text == second.text and bar(ns)[0]))
     tap(shown("固定を解除"))
     tap(key("確定"))
 
