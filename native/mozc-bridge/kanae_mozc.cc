@@ -13,6 +13,7 @@
 #include "base/system_util.h"
 #include "composer/composer.h"
 #include "composer/table.h"
+#include "config/character_form_manager.h"
 #include "config/config_handler.h"
 #include "converter/attribute.h"
 #include "converter/candidate.h"
@@ -129,6 +130,11 @@ KanaeMozc* kanae_mozc_open(const char* profile_dir) {
   mozc::SystemUtil::SetUserProfileDirectory(profile_dir);
   auto engine = mozc::Engine::CreateEngine(std::make_unique<mozc::oss::OssDataManager>());
   if (!engine.ok()) return nullptr;
+  // 既定では、変換した数字と英字が全角になる
+  auto* forms = mozc::config::CharacterFormManager::GetCharacterFormManager();
+  for (const char* group : {"0", "A"}) {
+    forms->AddConversionRule(group, mozc::config::Config::HALF_WIDTH);
+  }
   auto h = std::make_unique<KanaeMozc>();
   h->engine = *std::move(engine);
   h->converter = h->engine->GetConverter();
