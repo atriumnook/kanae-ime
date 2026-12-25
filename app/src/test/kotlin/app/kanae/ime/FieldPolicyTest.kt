@@ -40,6 +40,12 @@ class FieldPolicyTest {
         assertFalse(FieldPolicy.of(0x1, imeOptions = 0x3).isPrivate)
     }
 
+    @Test fun `読みの欄は、ほかの目印と並んでいても見分ける`() {
+        assertTrue(FieldPolicy.of(0x1, privateOptions = "nm,${FieldPolicy.READING}").isReading)
+        assertFalse(FieldPolicy.of(0x1, privateOptions = "${FieldPolicy.READING}s").isReading)
+        assertFalse(FieldPolicy.of(0x1).isReading)
+    }
+
     @Test fun `数字と電話の欄はテンキーにする`() {
         assertEquals(Keypad.NUMBER, FieldPolicy.of(0x2 or 0x2000).keypad)
         assertEquals(Keypad.NUMBER, FieldPolicy.of(0x12).keypad)
