@@ -70,7 +70,7 @@ internal fun KeyCap(
     ) { content(foreground) }
 }
 
-/** 離したときに [onTap]。[repeats] なら押し続ける間くり返す。[waits] は [PressOrder.press] を見る。 */
+/** 離したときに [onTap]。[repeats] なら押し続ける間くり返し、[onHold] があれば代わりにそれを1回だけ。[waits] は [PressOrder.press] を見る。 */
 @Composable
 internal fun TapKey(
     description: String,
@@ -80,9 +80,12 @@ internal fun TapKey(
     repeats: Boolean = false,
     waits: Boolean = false,
     sound: KeySound = KeySound.STANDARD,
+    onHold: (() -> Unit)? = null,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnHold by rememberUpdatedState(onHold)
+    val feedback = LocalKeyFeedback.current
     PressKey(description, style, sound, onTap, modifier, repeats to waits, { content(it) }) { down, order ->
         if (repeats) {
             order.press { }.cancel()
@@ -90,7 +93,16 @@ internal fun TapKey(
         } else {
             val press = order.press(waits) { currentOnTap() }
             try {
-                if (trackUntilUp(down) {}.isUp) press.settle()
+                val hold = currentOnHold
+                val lift = if (hold == null) trackUntilUp(down) {} else withTimeoutOrNull(REPEAT_DELAY_MS) { trackUntilUp(down) {} }
+                when {
+                    lift != null -> if (lift.isUp) press.settle()
+                    else -> {
+                        // 次のキーに触れてもう入っていたら、何もしない
+                        if (press.isOpen) { press.cancel(); feedback.step(); hold?.invoke() }
+                        trackUntilUp(down) {}
+                    }
+                }
             } finally {
                 press.cancel()
             }
@@ -109,7 +121,7 @@ internal fun FlickKeyCap(
     val currentOnText by rememberUpdatedState(onText)
     // シフトで文字が変わっても、押している途中の指を落とさない
     val currentKey by rememberUpdatedState(key)
-    val flickDp = LocalFlickDp.current
+    val flickDp = LocalTyping.current.flickDp
     PressKey(
         key.center, KeyStyle.CHARACTER, KeySound.STANDARD, { onText(key.center) }, modifier, flickDp, { content(preview, it) },
     ) { down, order ->

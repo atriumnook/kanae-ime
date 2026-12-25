@@ -1,3 +1,10 @@
+import app.kanae.bridge.RomajiRule
+import app.kanae.bridge.Language
+import app.kanae.ime.TableActions
+import app.kanae.ime.LayoutScreen
+import app.kanae.ime.AppsScreen
+import app.kanae.ime.AppName
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -18,6 +25,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -55,6 +63,7 @@ import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
+import app.kanae.ui.LetterLayout
 import app.kanae.ui.Pane
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SymbolBook
@@ -253,12 +262,14 @@ class KeyboardViewTest {
     private class FakeSink : TextSink {
         var text = ""
         override fun commit(text: String) { this.text += text }
-        override fun setComposing(text: String, focus: IntRange?) = Unit
+        var pending = ""
+        override fun setComposing(text: String, focus: IntRange?) { pending = text }
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = text.takeLast(max)
         override fun selectedText() = ""
         override fun deleteBefore(length: Int) { text = text.dropLast(length) }
         override fun wantsCapital() = false
+        override fun charAfter(): Char? = null
         override fun endsWith(text: String) = this.text.endsWith(text)
         override fun moveCursor(direction: Direction) = Unit
         override fun performEnter() = Unit
@@ -278,6 +289,50 @@ class KeyboardViewTest {
         sink.text = "abc"
         tap("削除")
         assertEquals("ab", sink.text)
+    }
+
+    private fun hold(key: String) {
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription(key).performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithContentDescription(key).performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    @Test fun `QWERTYのキーは長押しで記号、設定で切ると文字のまま`() {
+        drive { startField(FieldPolicy.of(0x81)) }
+        hold("q"); tap("q"); hold("a")
+        assertEquals("%q@", sink.text)
+        settings = settings.copy(holdSymbols = false)
+        rule.waitForIdle()
+        hold("q")
+        assertEquals("%q@q", sink.text)
+    }
+
+    @Test fun `ケータイ打ちは同じキーで次の字、時間がたつと新しい字`() {
+        settings = settings.copy(multiTap = true)
+        drive()
+        tap("か", "か", "か", "さ")
+        assertEquals("くさ", sink.pending)
+        rule.mainClock.advanceTimeBy(100)
+        Thread.sleep(1_100)
+        tap("さ")
+        assertEquals("くささ", sink.pending)
+    }
+
+    @Test fun `候補を長押しすると、固定と学習の削除が選べる`() {
+        val controller = drive()
+        flick("か", -40f, 0f)
+        val word = controller.uiState.candidates[1].text
+        rule.onNodeWithText(word).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText("先頭に固定").tap()
+        assertEquals(word, controller.uiState.candidates.first().text)
+        rule.onNodeWithText(word).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText("固定を解除").tap()
+        assertTrue(controller.uiState.candidates.none { it.isPinned })
     }
 
     @Test fun `数字の画面へ移って打ち、文字へ戻る`() {
@@ -432,6 +487,9 @@ class KeyboardViewTest {
         }
         fun KeyboardController.kana(s: String) = s.forEach { onAction(KeyAction.Kana(it.toString())) }
         fun KeyboardController.type(s: String) = s.forEach { onAction(KeyAction.Character(it.toString())) }
+        shot("phone-qwerty-words", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty); type("recie") }
+        shot("phone-qwerty-onishi", 360, 272, dark = true, settings = TypingSettings(letters = LetterLayout.BUILTIN[1])) { onAction(KeyAction.ToggleQwerty) }
+        shot("phone-pinned", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.PinCandidate(1)) }
         shot("phone-flick", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
         shot("phone-segments", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.FocusSegment(true)) }
         shot("phone-live", 360, 272, dark = false, live = true) { kana("きょうはいいてんきですね") }
@@ -460,10 +518,10 @@ class KeyboardViewTest {
         }
         shot("phone-undo", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Enter) }
         shot("phone-selection", 360, 272, dark = false) { onSelectionChanged(hasSelection = true) }
-        fun page(name: String, data: UserData, initial: Entry? = null) {
+        fun page(name: String, content: @Composable () -> Unit) {
             val scene = ImageComposeScene(720, 1560, Density(2f)) {
                 MaterialTheme(lightColorScheme(), typography = typography) {
-                    Surface(Modifier.fillMaxSize()) { DictionaryScreen(data, {}, {}, {}, null, initial = initial) }
+                    Surface(Modifier.fillMaxSize()) { content() }
                 }
             }
             scene.render()
@@ -471,9 +529,17 @@ class KeyboardViewTest {
             scene.close()
         }
         val words = UserData(listOf(UserWord("かなえ", "Kanae", "固有名詞"), UserWord("けんしゅう", "検収", "名詞サ変")), listOf(Phrase("お世話になっております。", "おせわ")))
-        page("dictionary", words)
-        page("dictionary-empty", UserData())
-        page("dictionary-add", words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変")))
+        fun dictionary(data: UserData, initial: Entry? = null) = @Composable { DictionaryScreen(data, {}, {}, {}, null, initial = initial) }
+        page("dictionary", dictionary(words))
+        page("dictionary-empty", dictionary(UserData()))
+        val none = TableActions({}, {}, {})
+        page("layouts") {
+            LayoutScreen(TypingSettings(hardLetters = LetterLayout.BUILTIN[1]), {}, null, TableActions({}, {}, null), listOf(RomajiRule("la", "ら"), RomajiRule("wha", "")), none, null)
+        }
+        page("apps") {
+            AppsScreen(listOf(AppName("a", "カレンダー"), AppName("b", "Termux")), mapOf("b" to Language.ENGLISH), {})
+        }
+        page("dictionary-add", dictionary(words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変"))))
         float(2f, 800 to 330, typography = typography) { kana("きょう"); onAction(KeyAction.Space) }.apply {
             render()
             File(out, "tablet-floating.png").writeBytes(render(16_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)

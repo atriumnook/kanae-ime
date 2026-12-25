@@ -2,8 +2,10 @@ package app.kanae.ime
 
 import app.kanae.bridge.EngineState
 import app.kanae.bridge.InputEngine
+import app.kanae.bridge.Language
 import app.kanae.bridge.LiveSettings
 import app.kanae.bridge.Phrase
+import app.kanae.bridge.Pin
 import app.kanae.bridge.RustInputEngine
 import app.kanae.bridge.UserWord
 import app.kanae.ui.ConversionStatus
@@ -51,6 +53,8 @@ class KeyboardControllerTest {
         override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = if (hasSelection) null else text.takeLast(max)
+        var after: Char? = null
+        override fun charAfter() = after
         var selected = ""
         override fun selectedText() = selected
         override fun deleteBefore(length: Int) { text = text.dropLast(length) }
@@ -538,5 +542,92 @@ class KeyboardControllerTest {
         assertTrue(controller.uiState.isFloating && controller.uiState.canFloat)
         controller.setScreen(tablet = false, landscape = false, floating = true)
         assertEquals(false, controller.uiState.isFloating || controller.uiState.canFloat)
+    }
+
+    private fun startLatin(policy: FieldPolicy = FieldPolicy.DEFAULT) = controller.startField(policy.startingIn(Language.ENGLISH))
+    private val shown get() = controller.uiState.candidates.map { it.text }
+
+    @Test fun `英単語の候補を選ぶと、打ちかけが替わり空白が付く`() {
+        startLatin(); field.text = "a "
+        type("keyb")
+        assertEquals("a keyb", field.text)
+        press(ChooseCandidate(shown.indexOf("keyboard")))
+        assertEquals("a keyboard ", field.text)
+        assertEquals(emptyList<String>(), shown)
+        type(".")
+        assertEquals("a keyboard.", field.text)
+    }
+
+    @Test fun `綴りの訂正は、選んだときだけ当てる`() {
+        startLatin(); type("recieve")
+        val index = controller.uiState.candidates.indexOfFirst { it.isCorrection }
+        assertEquals("receive", shown[index])
+        press(Space)
+        assertEquals("recieve " to emptyList<String>(), field.text to shown)
+    }
+
+    @Test fun `英単語の候補は、別の場所や単語の途中では出さない`() {
+        startLatin(); type("keyb")
+        assertTrue(shown.isNotEmpty())
+        field.text = ""; controller.onSelectionChanged()
+        assertEquals(emptyList<String>(), shown)
+        field.after = 'x'; type("keyb")
+        assertEquals(emptyList<String>(), shown)
+    }
+
+    @Test fun `削除が遅れて届いても、残った単語の候補になる`() {
+        startLatin(); type("keybx"); press(Backspace)
+        controller.onSelectionChanged()
+        assertTrue("keyboard" in shown)
+    }
+
+    @Test fun `候補を断る欄、メールアドレスの欄、設定で切ったときは英単語を出さない`() {
+        for (type in listOf(0x1 or 0x80000, 0x1 or 0x20, 0x1 or 0x80)) {
+            field.text = ""; startLatin(FieldPolicy.of(type)); type("keyb")
+            assertEquals(emptyList<String>(), shown)
+        }
+        field.text = ""; controller.suggestsWords = false; startLatin(); type("keyb")
+        assertEquals(emptyList<String>(), shown)
+    }
+
+    @Test fun `固定した候補は次も先頭に出て、もう一度選ぶと外れる`() {
+        flick("きょう")
+        assertTrue(controller.uiState.candidates.all { it.canPin && !it.isPinned })
+        val second = shown[1]
+        press(KeyAction.PinCandidate(1))
+        assertEquals(second, shown.first())
+        assertEquals(listOf(Pin("きょう", second)), memory.pins)
+        press(ChooseCandidate(0)); flick("きょう")
+        assertTrue(controller.uiState.candidates.first().let { it.text == second && it.isPinned })
+        press(KeyAction.PinCandidate(0))
+        assertEquals(emptyList<Pin>(), memory.pins)
+        assertEquals("今日", shown.first())
+    }
+
+    @Test fun `学習しない欄と定型文では固定できない`() {
+        controller.startField(FieldPolicy.of(0x1, 0x01000000)); flick("きょう")
+        assertTrue(controller.uiState.candidates.none { it.canPin })
+        controller.startField(FieldPolicy.DEFAULT); engine.setPhrases(listOf(Phrase("お世話になります", "おせわ"))); flick("おせわ")
+        assertEquals(false, controller.uiState.candidates.first().canPin)
+    }
+
+    @Test fun `ケータイ打ちは直前の1文字を替える。大文字は大文字のまま`() {
+        engine.setLive(LiveSettings(enabled = true, delayMs = 250, minChars = 1))
+        flick("かあ"); press(KeyAction.Retype(Kana("い")))
+        assertEquals("かい", field.pending)
+        delay.fire(); press(KeyAction.Retype(Kana("う")))
+        assertEquals("かう", field.pending)
+        press(Enter); startLatin(); type("A"); press(KeyAction.Retype(Character("b")))
+        assertEquals("かうB", field.text)
+    }
+
+    @Test fun `外付けキーボードの配列を変えたら、英字も自分で入れる`() {
+        val key = HardKey(HardCode.CHARACTER, 'l', isRemapped = true)
+        startLatin()
+        assertEquals(HardKeyResult.HANDLED, controller.onHardKey(key))
+        assertEquals(HardKeyResult.PASS, controller.onHardKey(key.copy(ctrl = true)))
+        controller.startField(FieldPolicy.of(0x81))
+        controller.onHardKey(key)
+        assertEquals("ll", field.text)
     }
 }

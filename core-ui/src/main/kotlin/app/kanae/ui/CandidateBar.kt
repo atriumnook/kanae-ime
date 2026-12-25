@@ -1,12 +1,15 @@
 package app.kanae.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,14 +48,18 @@ internal fun CandidateBar(
     onAction: (KeyAction) -> Unit,
     isExpanded: Boolean,
     onExpand: (Boolean) -> Unit,
+    /** 長押しした候補 */
+    held: Int?,
+    onHold: (Int?) -> Unit,
     tools: @Composable () -> Unit,
 ) {
     Column {
         StatusRow(state)
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
+                held != null && held in state.candidates.indices -> CandidateMenu(held, state.candidates[held], onAction) { onHold(null) }
                 state.candidates.isNotEmpty() -> {
-                    Candidates(state, onAction, Modifier.weight(1f))
+                    Candidates(state, onAction, onHold, Modifier.weight(1f))
                     if (isExpanded) {
                         BarButton(KeyIcon.UP, "候補の一覧を閉じる") { onExpand(false) }
                     } else {
@@ -62,6 +70,31 @@ internal fun CandidateBar(
             }
         }
     }
+}
+
+/** 長押しした候補に、できること */
+@Composable
+private fun RowScope.CandidateMenu(index: Int, candidate: CandidateItem, onAction: (KeyAction) -> Unit, close: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val feedback = LocalKeyFeedback.current
+    Text(
+        candidate.text, Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
+        color = colors.onSurfaceVariant, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+    @Composable
+    fun choice(label: String, action: KeyAction) = Box(
+        Modifier
+            .fillMaxHeight()
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.secondaryContainer)
+            .clickable(role = Role.Button) { feedback.press(KeySound.STANDARD); close(); onAction(action) }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = colors.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+    if (candidate.canPin) choice(if (candidate.isPinned) "固定を解除" else "先頭に固定", KeyAction.PinCandidate(index))
+    if (candidate.canForget) choice("学習から消す", KeyAction.ForgetCandidate(index))
+    BarButton(KeyIcon.CLOSE, "候補に戻る", onClick = close)
 }
 
 /** 絵だけのボタン。キーと紛れないよう、地の色はつけない */
@@ -102,7 +135,7 @@ private fun StatusRow(state: KeyboardUiState) {
 private const val READING_CHARS = 24
 
 @Composable
-private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, modifier: Modifier) {
+private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, onHold: (Int) -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
     LaunchedEffect(state.candidates, state.selected, state.numberedFrom) {
         // 番号の付いた9つが、できるだけ入るように出す
@@ -117,7 +150,9 @@ private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, mo
     }
     LazyRow(modifier.fillMaxHeight(), listState) {
         itemsIndexed(state.candidates) { index, candidate ->
-            CandidateChip(candidate, index == state.selected, Modifier.fillMaxHeight(), state.numberOf(index)) { onAction(KeyAction.ChooseCandidate(index)) }
+            CandidateChip(candidate, index == state.selected, Modifier.fillMaxHeight(), state.numberOf(index), { onHold(index) }) {
+                onAction(KeyAction.ChooseCandidate(index))
+            }
         }
     }
 }
@@ -125,10 +160,10 @@ private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, mo
 /** キーの代わりに、候補をすべて並べる */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CandidatePanel(state: KeyboardUiState, onChoose: (Int) -> Unit, height: Dp) {
+internal fun CandidatePanel(state: KeyboardUiState, onChoose: (Int) -> Unit, onHold: (Int) -> Unit, height: Dp) {
     FlowRow(Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState())) {
         state.candidates.forEachIndexed { index, candidate ->
-            CandidateChip(candidate, index == state.selected, Modifier.height(44.dp), state.numberOf(index)) { onChoose(index) }
+            CandidateChip(candidate, index == state.selected, Modifier.height(44.dp), state.numberOf(index), { onHold(index) }) { onChoose(index) }
         }
     }
 }
@@ -137,8 +172,11 @@ const val NUMBERED_CANDIDATES = 9
 
 private fun KeyboardUiState.numberOf(index: Int): Int? = numberedFrom?.let { index - it + 1 }?.takeIf { it in 1..NUMBERED_CANDIDATES }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CandidateChip(candidate: CandidateItem, isSelected: Boolean, modifier: Modifier, number: Int?, onClick: () -> Unit) {
+private fun CandidateChip(
+    candidate: CandidateItem, isSelected: Boolean, modifier: Modifier, number: Int?, onHold: () -> Unit, onClick: () -> Unit,
+) {
     val feedback = LocalKeyFeedback.current
     val colors = MaterialTheme.colorScheme
     Box(
@@ -146,7 +184,10 @@ private fun CandidateChip(candidate: CandidateItem, isSelected: Boolean, modifie
             .padding(horizontal = 2.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) colors.primaryContainer else colors.surfaceVariant)
-            .clickable { feedback.press(KeySound.STANDARD); onClick() }
+            .combinedClickable(
+                onLongClickLabel = "固定や、学習の消去",
+                onLongClick = if (candidate.canPin || candidate.canForget) ({ feedback.step(); onHold() }) else null,
+            ) { feedback.press(KeySound.STANDARD); onClick() }
             .semantics { selected = isSelected }
             .defaultMinSize(minWidth = 44.dp)
             .padding(horizontal = 12.dp),

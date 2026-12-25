@@ -469,6 +469,94 @@ def floating():
     gone("つまみがないこと", "動かすつまみ")
 
 
+def hold(node):
+    x, y = node.center
+    shell(f"input swipe {x} {y} {x} {y} 800")
+
+
+def settings_item(size, text):
+    """設定画面を下へ送って探し、開く"""
+    shell("input keyevent KEYCODE_BACK")
+    gone("キーボードがないこと", "削除")
+    tap(scroll_to(size, text, lambda ns: next((n for n in ns if n.text == text), None)))
+
+
+def scroll_to(size, what, find):
+    """下へ送りながら探す"""
+    x, y = (int(n) for n in size.split("x"))
+    for _ in range(15):
+        item = find(screen())
+        if item and item.center[1] < y * 9 // 10:
+            return item
+        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 400")
+        time.sleep(1)
+    raise AssertionError(f"「{what}」がない")
+
+
+def rules():
+    """英単語の候補、長押しの記号、候補の固定、英字の並び、アプリごとの始める言語"""
+    size, density = PHONE
+    open_app(size, density)
+    print("英単語の候補と、長押しの記号")
+    tap(key("日本語と英字の切り替え"))
+    tap(key("QWERTYに切り替え"))
+    for c in "keyb":
+        tap(key(c))
+    shoot("english")
+    tap(candidate("keyboard"))
+    for c in "ok":
+        tap(key(c))
+    hold(key("q"))
+    expect_text(0, "keyboard ok%")
+    tap(key("12キーに切り替え"))
+
+    print("候補の固定")
+    open_app(size, density)
+    press_all("き", density)
+    press_all("よ", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("う", density)
+    assert candidate("教").box[0] > candidate("今日").box[0]
+    hold(candidate("教"))
+    shoot("candidate-menu")
+    tap(shown("先頭に固定"))
+    wait("先頭に来た候補", lambda ns: (lambda at: "教" in at and "今日" in at and at["教"] < at["今日"])(
+        {n.text: n.box[0] for n in ns if n.type != "android.widget.EditText"}))
+    hold(candidate("教"))
+    tap(shown("固定を解除"))
+    tap(key("確定"))
+
+    print("英字の並び")
+    open_app(size, density)
+    settings_item(size, "英字の並びとローマ字")
+    tap(shown("大西配列"))
+    shoot("layouts")
+    open_app(size, density)
+    tap(key("QWERTYに切り替え"))
+    q, l, i = (key(c).box for c in "qli")
+    assert q[1] == l[1] < i[1], "大西配列の並びになっていない"
+    for c in "kana":
+        tap(key(c))
+    expect_text(0, "かな")
+    tap(key("確定"))
+    tap(key("12キーに切り替え"))
+    settings_item(size, "英字の並びとローマ字")
+    tap(shown("QWERTY"))
+
+    print("アプリごとの始める言語")
+    for choice, first in (("英字", "シフト"), ("おまかせ", "あ")):
+        open_app(size, density)
+        settings_item(size, "アプリごとの始める言語")
+        def find(ns):
+            app = next((n for n in ns if n.text == "Kanae"), None)
+            return app and next((n for n in ns if n.text == choice and n.box[1] >= app.box[3]), None)
+        shown("おまかせ")
+        tap(scroll_to(size, f"Kanae の{choice}", find))
+        shoot(f"apps-{first}")
+        open_app(size, density)
+        key(first)
+
+
 def shoot(name):
     """あとで目で見るための画像"""
     SHOTS.mkdir(exist_ok=True)
@@ -523,7 +611,7 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (mozc, phone, daily, words, tablet, floating, hardware, dark) if not passes(check)]
+        failed = [check.__name__ for check in (mozc, phone, daily, words, tablet, floating, hardware, dark, rules) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

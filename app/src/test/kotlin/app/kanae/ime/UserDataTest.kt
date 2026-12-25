@@ -1,6 +1,7 @@
 package app.kanae.ime
 
 import app.kanae.bridge.Phrase
+import app.kanae.bridge.Pin
 import app.kanae.bridge.UserWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,12 +13,14 @@ class UserDataTest {
     private val data = UserData(
         listOf(UserWord("かなえ", "Kanae", "固有名詞"), UserWord("けんしゅう", "検収", "名詞サ変")),
         listOf(Phrase("お世話になっております。\n叶です。", "おせわ"), Phrase("C:\\new\tタブ")),
+        listOf(Pin("きょう", "京")),
     )
 
     @Test fun `書き出したものを読み込むと元に戻る`() {
-        val read = UserDataFile.parse(UserDataFile(data, mapOf("haptics" to "false")).encode())
+        val settings = mapOf("haptics" to "false", "romaji" to "{\n\t\"a\": \"\\\\n\"}")
+        val read = UserDataFile.parse(UserDataFile(data, settings).encode())
         assertEquals(data, read.data)
-        assertEquals(mapOf("haptics" to "false"), read.settings)
+        assertEquals(settings, read.settings)
         assertEquals(0, read.skippedLines)
     }
 

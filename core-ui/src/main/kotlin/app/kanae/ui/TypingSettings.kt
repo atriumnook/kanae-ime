@@ -19,6 +19,16 @@ data class TypingSettings(
     /** 外付けキーボードの Shift+空白で、日本語と英字を切り替える */
     val shiftSpace: Boolean = false,
     val floating: Boolean = false,
+    /** QWERTY のキーを押し続けると、右上の記号を入れる */
+    val holdSymbols: Boolean = true,
+    /** 12キーで、同じキーを続けて押すと「あ、い、う」と替わる */
+    val multiTap: Boolean = false,
+    /** 英字を打っている間に、続きの予測と綴りの訂正を出す */
+    val englishWords: Boolean = true,
+    /** 画面の QWERTY の並び */
+    val letters: LetterLayout = LetterLayout.QWERTY,
+    /** 外付けキーボードの並び */
+    val hardLetters: LetterLayout = LetterLayout.QWERTY,
 ) {
     companion object {
         val HEIGHT_RANGE = 80..130
@@ -41,4 +51,4 @@ interface KeyFeedback {
 }
 
 internal val LocalKeyFeedback = staticCompositionLocalOf<KeyFeedback> { KeyFeedback.None }
-internal val LocalFlickDp = compositionLocalOf { TypingSettings().flickDp }
+internal val LocalTyping = compositionLocalOf { TypingSettings() }

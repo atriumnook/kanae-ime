@@ -64,7 +64,7 @@ class DictionaryActivity : ComponentActivity() {
         val text = UserDataFile(store.data, preferences.exported).encode()
         // 「wt」は、前に書き出したファイルを選んだとき、古い内容の残りを消すため
         (contentResolver.openOutputStream(uri, "wt") ?: throw IOException()).use { it.write(text.toByteArray()) }
-        getString(R.string.exported, store.data.words.size, store.data.phrases.size)
+        getString(R.string.exported, store.data.words.size, store.data.phrases.size, store.data.pins.size)
     }
 
     private fun read(uri: Uri) = report {
@@ -73,7 +73,6 @@ class DictionaryActivity : ComponentActivity() {
         val before = store.data
         store.data = before + file.data
         preferences.import(file.settings)
-        SharedEngine.get(this).setLive(preferences.live)
         val added = store.data.size - before.size
         getString(R.string.imported, added, file.data.size - added, file.skippedLines)
     }

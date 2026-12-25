@@ -1,12 +1,15 @@
 package app.kanae.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val SPLIT_GAP = 0.34f
@@ -33,7 +37,7 @@ internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Uni
         }
     }
 
-    val rows = qwertyRows(state, symbols)
+    val rows = qwertyRows(state, symbols, LocalTyping.current.letters)
     if (state.layout != KeyboardLayout.SPLIT_QWERTY) return KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth()) {
         KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.weight((1 - SPLIT_GAP) / 2))
@@ -82,7 +86,9 @@ private fun KeyRows(
 
 @Composable
 private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
+    val holds = LocalTyping.current.holdSymbols
     keys.forEachIndexed { index, spec ->
+        val hold = spec.hold.takeIf { holds }
         val modifier = Modifier.weight(spec.weight)
         // Shift で文字が変わっても同じキーとして扱い、押している途中の指を落とさない
         key(index) {
@@ -103,6 +109,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
                     repeats = spec.action is KeyAction.MoveCursor || spec.action is KeyAction.ResizeSegment,
                     waits = spec.local != null || spec.action.changesLayout,
                     sound = if (spec.action == KeyAction.Enter) KeySound.ENTER else KeySound.STANDARD,
+                    onHold = hold?.let { { onAction(KeyAction.Character(it)) } },
                 ) {
                     val small = spec.label.length > 1
                     if (spec.icon != null) KeyIconImage(spec.icon, it) else Text(
@@ -112,6 +119,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
                         fontWeight = if (small) FontWeight.Medium else null,
                         maxLines = 1,
                     )
+                    hold?.let { text -> Box(Modifier.fillMaxSize().padding(end = 3.dp, top = 1.dp), Alignment.TopEnd) { Hint(text, it) } }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package app.kanae.ime
 
+import app.kanae.bridge.Language
 import app.kanae.ui.EnterKind
 import app.kanae.ui.Keypad
 
@@ -14,15 +15,20 @@ data class FieldPolicy(
     val isDirect: Boolean,
     val startsInLatin: Boolean,
     val isPrivate: Boolean = false,
+    /** 英字で、単語の候補を出してよい */
+    val suggestsWords: Boolean = false,
     /** 数字だけの欄なら、出すテンキーの種類 */
     val keypad: Keypad? = null,
     val enter: EnterKind = EnterKind.NEWLINE,
 ) {
+    /** アプリごとに決めた [language] で始める。決めていなければ null */
+    fun startingIn(language: Language?) = if (isDirect || language == null) this else copy(startsInLatin = language == Language.ENGLISH)
+
     /** 打っている途中で改行キーの動作だけを変えるアプリがあるので、それは別の欄とみなさない */
     fun isSameField(other: FieldPolicy) = copy(enter = other.enter) == other
 
     companion object {
-        val DEFAULT = FieldPolicy(isDirect = false, startsInLatin = false)
+        val DEFAULT = FieldPolicy(isDirect = false, startsInLatin = false, suggestsWords = true)
 
         // android.text.InputType と同じ値。端末なしで試験できるよう、ここに写している
         private const val MASK_CLASS = 0x0000000f
@@ -37,6 +43,7 @@ data class FieldPolicy(
         private const val TEXT_VISIBLE_PASSWORD = 0x90
         private const val TEXT_WEB_EMAIL = 0xd0
         private const val TEXT_WEB_PASSWORD = 0xe0
+        private const val TEXT_NO_SUGGESTIONS = 0x00080000
 
         // android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         private const val NO_LEARNING = 0x01000000
@@ -65,7 +72,7 @@ data class FieldPolicy(
                 CLASS_TEXT -> when (variation) {
                     TEXT_PASSWORD, TEXT_VISIBLE_PASSWORD, TEXT_WEB_PASSWORD -> DIRECT
                     TEXT_URI, TEXT_EMAIL, TEXT_WEB_EMAIL -> FieldPolicy(isDirect = false, startsInLatin = true)
-                    else -> DEFAULT
+                    else -> DEFAULT.copy(suggestsWords = inputType and TEXT_NO_SUGGESTIONS == 0)
                 }
                 // 数字の欄は暗証番号のこともある。変換は要らないので、まとめて直接入力にする
                 CLASS_NUMBER, CLASS_DATETIME -> DIRECT.copy(keypad = Keypad.NUMBER)

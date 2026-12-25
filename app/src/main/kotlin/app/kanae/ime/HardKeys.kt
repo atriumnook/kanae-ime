@@ -29,6 +29,8 @@ data class HardKey(
     val ctrl: Boolean = false,
     /** Alt か、Windows や Mac の印のキー */
     val alt: Boolean = false,
+    /** 選んだ配列に合わせて、[char] を刻印と違う字にした */
+    val isRemapped: Boolean = false,
 )
 
 /** キーの意味を決めるときに見る、いまの様子 */
@@ -62,7 +64,7 @@ sealed interface HardCommand {
 
 /** 打ち方は、Windows の日本語入力に合わせる。 */
 fun commandFor(key: HardKey, now: HardKeyContext): HardCommand = when {
-    now.isDirect -> HardCommand.Pass
+    now.isDirect -> remapped(key) ?: HardCommand.Pass
     togglesLanguage(key, now) -> HardCommand.Press(KeyAction.ToggleLanguage)
     key.code == HardCode.JAPANESE -> HardCommand.UseLanguage(japanese = true)
     key.code == HardCode.LATIN -> HardCommand.UseLanguage(japanese = false)
@@ -84,8 +86,12 @@ private fun whileIdle(key: HardKey, now: HardKeyContext): HardCommand = when {
     key.code == HardCode.BACKSPACE && now.canUndoCommit && !key.alt && !key.shift ->
         HardCommand.Press(if (key.ctrl) KeyAction.UndoCommit else KeyAction.Backspace)
     key.code == HardCode.CHARACTER && now.isJapanese && !key.ctrl && !key.alt && key.char != null -> HardCommand.Press(KeyAction.Character(key.char.toString()))
-    else -> HardCommand.Pass
+    else -> remapped(key) ?: HardCommand.Pass
 }
+
+/** 入力先のアプリは刻印どおりの字を入れてしまうので、こちらで入れる */
+private fun remapped(key: HardKey): HardCommand? =
+    if (key.isRemapped && key.char != null && !key.ctrl && !key.alt) HardCommand.Press(KeyAction.Character(key.char.toString())) else null
 
 private fun whileComposing(key: HardKey, now: HardKeyContext): HardCommand {
     if (key.ctrl) return withControl(key)

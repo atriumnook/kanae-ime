@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,7 +26,9 @@ import androidx.compose.ui.unit.sp
  * 日本語・英字・数字で、同じ場所に同じ役割を置く。
  */
 @Composable
-internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
+internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> Unit, keyHeight: Dp) {
+    val taps = remember { MultiTap() }
+    val onAction: (KeyAction) -> Unit = { taps.stop(); onKeyAction(it) }
     val pad = when {
         state.pane != Pane.NUMBERS -> if (state.layout == KeyboardLayout.FLICK_LATIN) FlickPad.LATIN else FlickPad.KANA
         else -> FlickPad.NUMBERS
@@ -34,7 +37,7 @@ internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit
         // 配列が変わったら別のキーとして作り直し、押しかけの指で次の配列の文字を打たせない
         key(pad) {
             Column(Modifier.weight(0.85f)) { LeftKeys(state, pad, onAction) }
-            Column(Modifier.weight(3f)) { TextKeys(state, pad, onAction) }
+            Column(Modifier.weight(3f)) { TextKeys(state, pad, taps, onAction, onKeyAction) }
         }
         Column(Modifier.weight(0.85f)) {
             BackspaceKey(onAction, Modifier.weight(1f))
@@ -79,10 +82,26 @@ private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction
 }
 
 @Composable
-private fun ColumnScope.TextKeys(state: KeyboardUiState, pad: FlickPad, onAction: (KeyAction) -> Unit) {
+private fun ColumnScope.TextKeys(
+    state: KeyboardUiState,
+    pad: FlickPad,
+    taps: MultiTap,
+    onAction: (KeyAction) -> Unit,
+    /** 続けて押しているかの記録を保ったまま送る */
+    onTap: (KeyAction) -> Unit,
+) {
+    val multiTap = LocalTyping.current.multiTap && pad != FlickPad.NUMBERS
     val upper = pad == FlickPad.LATIN && state.shift != Shift.OFF
     val textKey: @Composable (FlickKey, Modifier) -> Unit = { key, modifier ->
-        TextKey(if (upper) key.uppercase() else key, { onAction(textAction(it, pad, state)) }, modifier, pad == FlickPad.LATIN)
+        val shown = if (upper) key.uppercase() else key
+        TextKey(shown, { text ->
+            val next = if (multiTap && text == shown.center) taps.tap(key) else null
+            when {
+                next != null -> onTap(KeyAction.Retype(textAction(next, pad, state)))
+                multiTap && text == shown.center -> onTap(textAction(text, pad, state))
+                else -> onAction(textAction(text, pad, state))
+            }
+        }, modifier, pad == FlickPad.LATIN)
     }
     val rows = when (pad) {
         FlickPad.KANA -> KANA_KEYS
@@ -137,7 +156,7 @@ private fun TextKey(key: FlickKey, onText: (String) -> Unit, modifier: Modifier,
 }
 
 @Composable
-private fun Hint(text: String?, color: Color, modifier: Modifier) {
+internal fun Hint(text: String?, color: Color, modifier: Modifier = Modifier) {
     if (text == null) return
     // 9sp の細い線は読みにくいので、中央の字より太くする
     Text(text, modifier, color.copy(alpha = 0.6f), fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 10.sp)

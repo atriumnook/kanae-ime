@@ -21,7 +21,37 @@ data class FlickKey(
     /** 割り当てのない方向へ払ったときは中央の文字にする */
     fun resolve(direction: Direction?): String = this[direction] ?: center
 
+    /** ケータイ打ちで、続けて押したときに替わる順 */
+    fun cycle(): List<String> = CYCLES[center] ?: listOfNotNull(center, left, up, right, down)
+
     fun uppercase() = FlickKey(center.uppercase(), left?.uppercase(), up?.uppercase(), right?.uppercase(), down?.uppercase())
+}
+
+/** フリックにない小さい字も出す。「や」の左右の括弧は飛ばす */
+private val CYCLES = mapOf(
+    "あ" to "あいうえおぁぃぅぇぉ", "た" to "たちつてとっ", "や" to "やゆよゃゅょ", "わ" to "わをんーゎ〜",
+).mapValues { (_, kana) -> kana.map(Char::toString) }
+
+/** 同じキーを続けて押したかを見て、次に出す字を決める。 */
+class MultiTap(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private var key: FlickKey? = null
+    private var count = 0
+    private var tappedAtMs = 0L
+
+    /** 直前の字と入れ替える字。新しく打つのなら null */
+    fun tap(key: FlickKey): String? {
+        val now = nowMs()
+        val again = key == this.key && now - tappedAtMs <= TIMEOUT_MS
+        this.key = key
+        tappedAtMs = now
+        count = if (again) count + 1 else 0
+        return if (again) key.cycle().let { it[count % it.size] } else null
+    }
+
+    /** ほかのキーを押した。次は新しい字になる */
+    fun stop() { key = null }
+
+    private companion object { const val TIMEOUT_MS = 1_000L }
 }
 
 /** 指の移動量からフリック方向を決める。しきい値未満ならタップ(null)。 */

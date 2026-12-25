@@ -12,6 +12,8 @@ data class KeySpec(
     val description: String = label,
     /** あれば [label] の代わりに描く */
     val icon: KeyIcon? = null,
+    /** 押し続けると入る字 */
+    val hold: String? = null,
 )
 
 enum class LocalAction { SYMBOLS }
@@ -26,10 +28,11 @@ data class QwertyRow(
 internal const val DELETE_KEY = "削除"
 internal const val LANGUAGE_KEY = "日本語と英字の切り替え"
 private const val DIGITS = "1234567890"
-private val LETTERS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 private val SYMBOLS = listOf("@#$%&-+()/", "*\"':;!?=_~", "\\|<>{}[]^`")
+/** 英字のキーを押し続けると入る記号。並びを変えても、場所は変わらない */
+private val HOLDS = listOf("%\\|=[]<>{}", "@#$&_-+()^", "*\"':;!?~`")
 
-fun qwertyRows(state: KeyboardUiState, symbols: Boolean): List<QwertyRow> {
+fun qwertyRows(state: KeyboardUiState, symbols: Boolean, letters: LetterLayout = LetterLayout.QWERTY): List<QwertyRow> {
     val split = state.layout == KeyboardLayout.SPLIT_QWERTY
     val backspace = function("", KeyAction.Backspace, DELETE_KEY, 1.5f, KeyIcon.BACKSPACE)
 
@@ -43,11 +46,13 @@ fun qwertyRows(state: KeyboardUiState, symbols: Boolean): List<QwertyRow> {
         )
     } else {
         val shiftKey = KeySpec("", KeyAction.Shift, 1.5f, state.shift.style, description = state.shift.description, icon = state.shift.icon)
-        val letters = LETTERS.map { r -> (if (state.shift == Shift.OFF) r else r.uppercase()).keys() }
+        val rows = letters.onScreen.mapIndexed { i, row ->
+            row.map { if (state.shift == Shift.OFF) it else LetterLayout.shifted(it) }.joinToString("").keys(HOLDS[i])
+        }
         listOf(
-            row(letters[0], split, center[0]),
-            row(listOf(gap()) + letters[1] + gap(), split, center[1]),
-            row(listOf(shiftKey) + letters[2] + backspace, split, center[2]),
+            row(rows[0].centered(), split, center[0]),
+            row(rows[1].centered(), split, center[1]),
+            row(listOf(shiftKey) + rows[2] + backspace, split, center[2]),
         )
     }
     return listOf(digits) + body + bottomRow(state, symbols, split)
@@ -77,7 +82,7 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
         enterLabel.orEmpty(), KeyAction.Enter, 1.6f, KeyStyle.ACCENT,
         description = state.enterDescription, icon = KeyIcon.ENTER.takeIf { enterLabel == null },
     )
-    val punctuation = ",.".keys()
+    val punctuation = ",.".keys("/?")
     if (split) {
         val toFull = function("全面", KeyAction.ToggleSplit, "フル配列に切り替え", 1.2f)
         return QwertyRow(start + space, centerRows(state).last(), listOf(space) + punctuation + toFull + enter)
@@ -102,8 +107,12 @@ private fun row(keys: List<KeySpec>, split: Boolean, center: List<KeySpec> = emp
     return QwertyRow(keys.take(cut), center, keys.drop(cut))
 }
 
-private fun String.keys() = map { KeySpec(it.toString(), KeyAction.Character(it.toString())) }
-private fun gap() = KeySpec("", null, 0.5f)
+private fun String.keys(holds: String = "") =
+    mapIndexed { i, c -> KeySpec(c.toString(), KeyAction.Character(c.toString()), hold = holds.getOrNull(i)?.toString()) }
+
+/** 10個に足りない分を、両端のすき間にする */
+private fun List<KeySpec>.centered() = if (size >= COLUMNS) this else KeySpec("", null, (COLUMNS - size) / 2f).let { listOf(it) + this + it }
+private const val COLUMNS = 10
 private fun function(label: String, action: KeyAction, description: String, weight: Float = 1f, icon: KeyIcon? = null) =
     KeySpec(label, action, weight, KeyStyle.FUNCTION, description = description, icon = icon)
 

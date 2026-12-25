@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.kanae.bridge.Converter
+import app.kanae.bridge.Candidate
 import app.kanae.bridge.EngineState
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.Language
@@ -31,6 +32,8 @@ class KeyboardController(
     var autoCapitalize = true
     /** 外付けキーボードの Shift+空白で、日本語と英字を切り替える */
     var shiftSpace = false
+    /** 英字を打っている間に、単語の候補を出す */
+    var suggestsWords = true
     var uiState by mutableStateOf(KeyboardUiState())
         private set
 
@@ -56,6 +59,11 @@ class KeyboardController(
     /** 外付けキーボードで候補を送り始めた。ここから数字で選べる */
     private var numbered = false
     private val clips = ClipHistory(nowMs)
+    /** 英字で打っている途中の単語と、その候補 */
+    private var word = ""
+    private var suggestions = emptyList<Candidate>()
+    /** 英単語の候補を選んで、後ろに空白を足した。続けて句読点を打ったら、その空白は消す */
+    private var spacedByChoice = false
 
     init { render() }
 
@@ -107,6 +115,7 @@ class KeyboardController(
             is HardCommand.UseLanguage -> useLanguage(command.japanese)
             HardCommand.CommitThenPass -> { commit(); forget(); result = HardKeyResult.RESEND }
             HardCommand.Pass -> {
+                forgetWord()
                 // 入力先が文を変えるので、直前の確定とのつながりは切れる
                 if (!policy.isDirect && lastCommitted.isNotEmpty()) forget()
                 result = HardKeyResult.PASS
@@ -125,6 +134,7 @@ class KeyboardController(
     /** [restarting] は、入力先が同じ欄のまま入力をやり直したとき。選んでいた日本語・英字は保つ。 */
     fun startField(policy: FieldPolicy, restarting: Boolean = false, hasSelection: Boolean = false) {
         forget()
+        forgetWord()
         this.hasSelection = hasSelection
         engine.setPrivate(policy.isPrivate)
         if (!restarting || !policy.isSameField(this.policy)) {
@@ -140,6 +150,7 @@ class KeyboardController(
     /** 欄から離れる。未確定の文字は入力先が確定済みとして残すので、こちらの状態だけ捨てる。 */
     fun finishField() {
         forget()
+        forgetWord()
         engine.save()
         render()
     }
@@ -154,6 +165,8 @@ class KeyboardController(
     fun onSelectionChanged(hasSelection: Boolean = false) {
         this.hasSelection = hasSelection
         updateCapital()
+        // 削除は、入力先に伝わるまで少し遅れる。そのあとの単語で候補を出し直す
+        if (word.isNotEmpty() && (hasSelection || word != wordBefore())) suggest()
         render()
     }
 
@@ -197,10 +210,19 @@ class KeyboardController(
     }
 
     private fun handle(action: KeyAction) {
+        val wasSpaced = spacedByChoice
+        spacedByChoice = false
         when (action) {
             is KeyAction.Kana -> if (policy.isDirect) sink.commit(action.text) else apply(engine.inputKana(action.text))
             is KeyAction.Character -> {
-                if (policy.isDirect || !japanese) outside { sink.commit(action.text) } else apply(engine.inputAscii(action.text))
+                when {
+                    !policy.isDirect && japanese -> apply(engine.inputAscii(action.text))
+                    wasSpaced && action.text in CLOSING && sink.endsWith(" ") -> sink.batch {
+                        sink.deleteBefore(1)
+                        outside { sink.commit(action.text) }
+                    }
+                    else -> outside { sink.commit(action.text) }
+                }
                 releaseShift()
             }
             is KeyAction.Literal -> insert(action.text)
@@ -215,7 +237,13 @@ class KeyboardController(
             KeyAction.DeleteWord -> if (isComposing) discard() else deleteWord()
             KeyAction.Space -> onSpace()
             KeyAction.Enter -> if (isComposing) commit() else outside { sink.performEnter() }
-            is KeyAction.ChooseCandidate -> apply(engine.chooseCandidate(action.index))
+            is KeyAction.ChooseCandidate -> if (suggestions.isEmpty()) apply(engine.chooseCandidate(action.index)) else chooseWord(action.index)
+            is KeyAction.PinCandidate -> engine.pinOf(action.index)?.let { pin ->
+                memory.pins = if (pin in memory.pins) memory.pins - pin else listOf(pin) + memory.pins
+                apply(engine.setPins(memory.pins))
+            }
+            is KeyAction.ForgetCandidate -> apply(engine.forgetCandidate(action.index))
+            is KeyAction.Retype -> retype(action.next)
             is KeyAction.MoveCursor -> { commit(); outside { sink.moveCursor(action.direction) } }
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
@@ -234,6 +262,50 @@ class KeyboardController(
             // キーボードの外のこと。サービスが受け持つ
             is KeyAction.SetHand, KeyAction.ToggleFloating, KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
         }
+        when (action) {
+            is KeyAction.Character, KeyAction.Backspace -> suggest()
+            is KeyAction.Retype -> Unit
+            else -> forgetWord()
+        }
+    }
+
+    /** ケータイ打ちで、直前の1文字を替える。大文字で打った字は、大文字のまま替える */
+    private fun retype(next: KeyAction) {
+        val old = if (isComposing) current.composing.lastOrNull() else sink.textBefore(1)?.lastOrNull()
+        val isUpper = old?.isUpperCase() == true
+        sink.batch {
+            if (isComposing) apply(engine.backspace()) else outside { sink.deleteBefore(1) }
+            handle(if (next is KeyAction.Character && isUpper) KeyAction.Character(next.text.uppercase()) else next)
+        }
+    }
+
+    private fun suggest() {
+        forgetWord()
+        if (!suggestsWords || japanese || !policy.suggestsWords || hasSelection) return
+        // 単語の途中では、後ろに続く字と合わない候補になる
+        val typed = wordBefore()
+        if (typed.isEmpty() || sink.charAfter()?.let(::isInWord) == true) return
+        word = typed
+        suggestions = engine.suggestEnglish(typed)
+    }
+
+    private fun forgetWord() {
+        word = ""
+        suggestions = emptyList()
+    }
+
+    private fun wordBefore() = sink.textBefore(WORD_SCAN).orEmpty().takeLastWhile(::isInWord)
+
+    /** 打ちかけの単語を候補に替える。続けて次の単語を打てるよう、空白を足す */
+    private fun chooseWord(index: Int) {
+        val chosen = suggestions.getOrNull(index) ?: return
+        if (!sink.endsWith(word)) return
+        sink.batch {
+            sink.deleteBefore(word.length)
+            outside { sink.commit(chosen.text + " ") }
+        }
+        releaseShift()
+        spacedByChoice = true
     }
 
     private fun useLanguage(japanese: Boolean) {
@@ -348,7 +420,9 @@ class KeyboardController(
             enter = policy.enter,
             isComposing = isComposing,
             isConverting = isConverting,
-            candidates = current.candidates.map { CandidateItem(it.text, it.isCorrection) },
+            candidates = if (suggestions.isNotEmpty()) suggestions.map { CandidateItem(it.text, it.isCorrection) } else current.candidates.map {
+                CandidateItem(it.text, it.isCorrection, it.isPinned, canPin = !it.isPhrase && !policy.isPrivate, canForget = it.isLearned)
+            },
             selected = current.selected,
             reading = current.reading,
             status = status(),
@@ -379,5 +453,9 @@ class KeyboardController(
         const val DOUBLE_TAP_MS = 350L
         /** 1つの単語を探すのに読む長さ */
         const val WORD_SCAN = 64
+        /** 前に空白を置かない記号 */
+        const val CLOSING = ".,?!:;)]}'\""
+
+        fun isInWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '\''
     }
 }

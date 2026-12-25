@@ -71,4 +71,20 @@ class FlickTest {
         assertEquals(-1, swipe.update(0f))
         assertTrue(swipe.hasMoved)
     }
+
+    @Test fun `ケータイ打ちは、1秒以内に同じキーを押したときだけ次の字に替わる`() {
+        var now = 0L
+        val taps = MultiTap { now }
+        val (a, ka) = KANA_KEYS[0]
+        assertEquals(null, taps.tap(a))
+        assertEquals(listOf("い", "う", "え", "お", "ぁ"), List(5) { now += 900; taps.tap(a) })
+        now += 1_100
+        assertEquals(null, taps.tap(a))
+        assertEquals(null, taps.tap(ka))
+        assertEquals(listOf("き", "く", "け", "こ", "か"), List(5) { taps.tap(ka) })
+        taps.stop()
+        assertEquals(null, taps.tap(ka))
+        assertEquals("やゆよゃゅょ", KANA_KEYS[2][1].cycle().joinToString(""))
+        assertEquals("abc2", LATIN_KEYS[0][1].cycle().joinToString(""))
+    }
 }

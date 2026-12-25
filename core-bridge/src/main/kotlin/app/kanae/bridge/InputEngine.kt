@@ -42,6 +42,17 @@ interface InputEngine : AutoCloseable {
     /** 登録した単語をまるごと入れ替え、受け付けた件数を返す。覚えておくのは呼ぶ側の役目 */
     fun setWords(words: List<UserWord>): Int
     fun setPhrases(phrases: List<Phrase>)
+    /** 固定した候補をまるごと入れ替え、いま出ている候補にも当てはめる。覚えておくのは呼ぶ側の役目 */
+    fun setPins(pins: List<Pin>): EngineState
+    /** いま出ている [index] 番目の候補を、固定するときの読みと表記。固定できなければ null */
+    fun pinOf(index: Int): Pin?
+    /** いま出ている [index] 番目の候補を、学習した内容から消す */
+    fun forgetCandidate(index: Int): EngineState
+
+    /** 英字を直接打つときの、打ちかけの [word] の候補 */
+    fun suggestEnglish(word: String): List<Candidate>
+    /** 組み込みのローマ字表に [rules] を重ねる。前に渡したものは忘れる */
+    fun setRomajiRules(rules: List<RomajiRule>)
 
     fun setLive(settings: LiveSettings)
     /** true の間は、学習の記録も利用もしない */
@@ -66,8 +77,20 @@ enum class Language { JAPANESE, ENGLISH, UNDECIDED }
 /** [LIVE] は自動で変換して見せている間、[CONVERTING] は文節ごとに候補を選んでいる間 */
 enum class Phase { TYPING, LIVE, CONVERTING }
 
-/** [isCorrection] は「もしかして」。打った読みや綴りの間違いを直した語 */
-data class Candidate(val text: String, val isCorrection: Boolean = false)
+data class Candidate(
+    val text: String,
+    /** 「もしかして」。打った読みや綴りの間違いを直した語 */
+    val isCorrection: Boolean = false,
+    /** 先頭に固定してある */
+    val isPinned: Boolean = false,
+    /** 選んで覚えたので、消せる */
+    val isLearned: Boolean = false,
+    /** 読みを付けた定型文 */
+    val isPhrase: Boolean = false,
+)
+
+/** [reading] を打ったとき、[text] をいつも先頭に出す */
+data class Pin(val reading: String, val text: String)
 
 /** 自分で登録した単語。[pos] は Mozc の品詞の名前。知らない名前は名詞とみなされる */
 data class UserWord(val reading: String, val surface: String, val pos: String = "名詞")

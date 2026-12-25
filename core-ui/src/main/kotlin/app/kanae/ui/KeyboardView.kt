@@ -36,7 +36,7 @@ fun KeyboardView(
     CompositionLocalProvider(
         LocalPressOrder provides remember { PressOrder() },
         LocalKeyFeedback provides feedback,
-        LocalFlickDp provides settings.flickDp,
+        LocalTyping provides settings,
     ) {
         Row(
             modifier
@@ -64,12 +64,13 @@ private fun Keyboard(
     suggestions: (@Composable () -> Unit)?,
 ) {
     var expanded by remember(state.candidates.isEmpty()) { mutableStateOf(false) }
+    var held by remember(state.candidates) { mutableStateOf<Int?>(null) }
     var showsSuggestions by remember(suggestions) { mutableStateOf(true) }
     val place = rememberSymbolPlace(state)
     val showsSymbols = state.pane == Pane.SYMBOLS && !state.isComposing
     // 一覧に替えても、キーボードの高さは変えない
     val height = keyHeight * if (state.isFlick || state.pane == Pane.NUMBERS) 4 else 5
-    CandidateBar(state, onAction, expanded, { expanded = it }) {
+    CandidateBar(state, onAction, expanded, { expanded = it }, held, { held = it }) {
         when {
             showsSymbols -> SymbolGroups(symbols, place)
             suggestions != null && showsSuggestions -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +81,7 @@ private fun Keyboard(
         }
     }
     when {
-        expanded -> CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, height)
+        expanded -> CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, { held = it }, height)
         state.pane == Pane.CLIPS && !state.isComposing -> ClipPanel(state, onAction, height)
         showsSymbols -> SymbolPanel(state, symbols, place, onAction, height)
         state.isBarOnly -> Unit

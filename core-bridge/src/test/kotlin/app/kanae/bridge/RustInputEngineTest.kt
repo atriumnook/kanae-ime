@@ -57,6 +57,39 @@ class RustInputEngineTest {
         assertEquals(Phase.LIVE, engine.convertLive().phase)
     }
 
+    @Test fun `固定した候補が先頭に出る`() = RustInputEngine().use { engine ->
+        engine.inputKana("きょう")
+        val pin = engine.pinOf(1)!!
+        assertEquals("きょう", pin.reading)
+        val first = engine.setPins(listOf(pin)).candidates.first()
+        assertEquals(pin.text to true, first.text to first.isPinned)
+        assertEquals("今日", engine.setPins(emptyList()).candidates.first().text)
+        assertEquals(engine.inputKana("").candidates, engine.forgetCandidate(0).candidates)
+    }
+
+    @Test fun `英単語の候補が渡る`() = RustInputEngine().use { engine ->
+        val words = engine.suggestEnglish("recieve")
+        assertEquals("receive", words.first { it.isCorrection }.text)
+        assertTrue("keyboard" in engine.suggestEnglish("keyb").map { it.text })
+    }
+
+    @Test fun `ローマ字表を差し替えられる`() = RustInputEngine().use { engine ->
+        engine.setRomajiRules(Tables.parseRomaji("q\tん\n"))
+        assertEquals("かん", engine.type("kaq").composing)
+        engine.reset()
+        engine.setRomajiRules(emptyList())
+        assertNotEquals("かん", engine.type("kaq").composing)
+    }
+
+    @Test fun `表をJSONで書き出して読み戻せる`() {
+        val rules = listOf(RomajiRule("kz", "かん"), RomajiRule("nn", "ん", "n"))
+        assertEquals(rules, Tables.parseRomaji(Tables.romajiJson(rules)))
+        val letters = LetterTable("QWERTY", listOf("qwertyuiop", "asdfghjkl;", "zxcvbnm,./"))
+        assertEquals(letters, Tables.parseLetters(Tables.lettersJson(letters)))
+        assertEquals(2, assertThrows(BadTableException::class.java) { Tables.parseRomaji("ka\tか\nかな\n") }.line)
+        assertEquals(0, assertThrows(BadTableException::class.java) { Tables.parseLetters("{}") }.line)
+    }
+
     @Test fun `Mozcを読めなければ理由を伝えて組み込みの辞書で続ける`() {
         val failures = mutableListOf<Exception>()
         RustInputEngine.withMozc("/nonexistent/libkanae_mozc.so", "/tmp") { failures += it }.use {

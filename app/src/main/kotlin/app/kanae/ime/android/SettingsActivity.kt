@@ -60,6 +60,10 @@ class SettingsActivity : ComponentActivity() {
                         showPicker = { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() },
                     ) {
                         TypingSection(preferences.typing) { preferences.typing = it }
+                        LayoutSection(
+                            openLayouts = { startActivity(Intent(this@SettingsActivity, LayoutActivity::class.java)) },
+                            openApps = { startActivity(Intent(this@SettingsActivity, AppsActivity::class.java)) },
+                        )
                         HardwareSection(preferences.typing) { preferences.typing = it }
                         LiveSettingsSection(preferences.live) {
                             preferences.live = it
@@ -113,6 +117,9 @@ private fun TypingSection(typing: TypingSettings, change: (TypingSettings) -> Un
     SwitchRow(R.string.typing_haptics, typing.haptics) { change(typing.copy(haptics = it)) }
     SwitchRow(R.string.typing_sound, typing.sound) { change(typing.copy(sound = it)) }
     SwitchRow(R.string.typing_capitalize, typing.autoCapitalize) { change(typing.copy(autoCapitalize = it)) }
+    SwitchRow(R.string.typing_words, typing.englishWords) { change(typing.copy(englishWords = it)) }
+    SwitchRow(R.string.typing_hold, typing.holdSymbols) { change(typing.copy(holdSymbols = it)) }
+    SwitchRow(R.string.typing_multi_tap, typing.multiTap) { change(typing.copy(multiTap = it)) }
     Text(stringResource(R.string.typing_height, typing.heightPercent))
     Steps(typing.heightPercent, TypingSettings.HEIGHT_RANGE, 5) { change(typing.copy(heightPercent = it)) }
     Text(stringResource(R.string.typing_flick, typing.flickDp))
@@ -123,6 +130,15 @@ private fun TypingSection(typing: TypingSettings, change: (TypingSettings) -> Un
             FilterChip(typing.hand == hand, { change(typing.copy(hand = hand)) }, { Text(stringResource(label)) })
         }
     }
+}
+
+@Composable
+private fun LayoutSection(openLayouts: () -> Unit, openApps: () -> Unit) {
+    Text(stringResource(R.string.layout_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.layout_note))
+    OutlinedButton(openLayouts, Modifier.fillMaxWidth()) { Text(stringResource(R.string.layout_open)) }
+    Text(stringResource(R.string.apps_note))
+    OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text(stringResource(R.string.apps_open)) }
 }
 
 @Composable

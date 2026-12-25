@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +42,8 @@ sealed interface Entry {
     data class Fixed(val value: Phrase, val old: Phrase? = null) : Entry
 }
 
+private enum class Tab { WORDS, PHRASES, PINS }
+
 /** 画面で選べる品詞。読み込んだ単語がほかの品詞を持っていれば、それはそのまま保つ */
 private val PARTS = listOf(
     "名詞", "名詞サ変", "名詞形動", "固有名詞", "人名", "姓", "名", "組織", "地名", "形容詞", "短縮よみ", "顔文字", "抑制単語",
@@ -53,7 +57,7 @@ private val PART_NOTES = mapOf(
     "抑制単語" to "この語を候補に出さない",
 )
 
-/** 登録した単語と定型文の一覧。足す、直す、消す、書き出す、読み込む。 */
+/** 登録した単語、定型文、固定した候補の一覧。足す、直す、消す、書き出す、読み込む。 */
 @Composable
 fun DictionaryScreen(
     data: UserData,
@@ -65,26 +69,40 @@ fun DictionaryScreen(
     modifier: Modifier = Modifier,
     initial: Entry? = null,
 ) {
-    var showsPhrases by remember { mutableStateOf(initial is Entry.Fixed) }
+    var tab by remember { mutableStateOf(if (initial is Entry.Fixed) Tab.PHRASES else Tab.WORDS) }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(initial) }
     val words = remember(data.words, query) { data.words.filter { query in it.reading || query in it.surface } }
     val phrases = remember(data.phrases, query) { data.phrases.filter { query in it.reading || query in it.text } }
+    val pins = remember(data.pins, query) { data.pins.filter { query in it.reading || query in it.text } }
 
     Column(modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("単語と定型文", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!showsPhrases, { showsPhrases = false }, { Text("単語 ${data.words.size}") })
-            FilterChip(showsPhrases, { showsPhrases = true }, { Text("定型文 ${data.phrases.size}") })
+            FilterChip(tab == Tab.WORDS, { tab = Tab.WORDS }, { Text("単語 ${data.words.size}") })
+            FilterChip(tab == Tab.PHRASES, { tab = Tab.PHRASES }, { Text("定型文 ${data.phrases.size}") })
+            FilterChip(tab == Tab.PINS, { tab = Tab.PINS }, { Text("固定 ${data.pins.size}") })
         }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("探す") }, singleLine = true)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            if (showsPhrases) {
-                if (phrases.isEmpty()) item { Empty(query, "住所や挨拶など、よく使う文を登録できます。読みを付けると、打ったときに先頭の候補になります。") }
-                items(phrases) { Item(it.text, it.reading.ifEmpty { "読みなし" }) { editing = Entry.Fixed(it, it) } }
-            } else {
-                if (words.isEmpty()) item { Empty(query, "変換で出てこない名前や用語を登録できます。") }
-                items(words) { Item(it.surface, "${it.reading}　${it.pos}") { editing = Entry.Word(it, it) } }
+            when (tab) {
+                Tab.WORDS -> {
+                    if (words.isEmpty()) item { Empty(query, "変換で出てこない名前や用語を登録できます。") }
+                    items(words) { Item(it.surface, "${it.reading}　${it.pos}", onClick = { editing = Entry.Word(it, it) }) }
+                }
+                Tab.PHRASES -> {
+                    if (phrases.isEmpty()) item { Empty(query, "住所や挨拶など、よく使う文を登録できます。読みを付けると、打ったときに先頭の候補になります。") }
+                    items(phrases) { Item(it.text, it.reading.ifEmpty { "読みなし" }, onClick = { editing = Entry.Fixed(it, it) }) }
+                }
+                Tab.PINS -> {
+                    if (pins.isEmpty()) item { Empty(query, "変換の候補を長押しすると、いつも先頭に出るように固定できます。") }
+                    items(pins) { pin ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Item(pin.text, pin.reading, Modifier.weight(1f))
+                            TextButton({ change(data.copy(pins = data.pins - pin)) }) { Text("固定を解除") }
+                        }
+                    }
+                }
             }
         }
         message?.let { Text(it) }
@@ -92,10 +110,10 @@ fun DictionaryScreen(
             OutlinedButton(onExport) { Text("書き出す") }
             OutlinedButton(onImport) { Text("読み込む") }
         }
-        Button(
-            { editing = if (showsPhrases) Entry.Fixed(Phrase("")) else Entry.Word(UserWord("", "")) },
+        if (tab == Tab.PINS) Spacer(Modifier.height(4.dp)) else Button(
+            { editing = if (tab == Tab.PHRASES) Entry.Fixed(Phrase("")) else Entry.Word(UserWord("", "")) },
             Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        ) { Text(if (showsPhrases) "定型文を足す" else "単語を足す") }
+        ) { Text(if (tab == Tab.PHRASES) "定型文を足す" else "単語を足す") }
     }
 
     fun close(next: UserData? = null) { next?.let(change); editing = null }
@@ -125,8 +143,8 @@ private fun Empty(query: String, note: String) = Text(
 )
 
 @Composable
-private fun Item(title: String, note: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 8.dp), Arrangement.Center) {
+private fun Item(title: String, note: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Column(modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)).heightIn(min = 56.dp).padding(vertical = 8.dp), Arrangement.Center) {
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }

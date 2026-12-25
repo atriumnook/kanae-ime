@@ -89,4 +89,32 @@ class LayoutTest {
             assertTrue("$l / $r", abs(l - r) <= 2.0)
         }
     }
+
+    @Test fun `どの英字の並びも、26字がそろい、画面でも全部打てる`() {
+        for (letters in LetterLayout.BUILTIN) {
+            assertEquals(letters.name, listOf(10, 10, 10), letters.rows.map { it.length })
+            assertEquals(letters.name, 30, letters.rows.joinToString("").toSet().size)
+            for (shift in listOf(Shift.OFF, Shift.ONCE)) {
+                val typed = qwertyRows(KeyboardUiState(layout = FULL_QWERTY, shift = shift), false, letters).flatMap { it.left }.map { it.label }
+                val alphabet = if (shift == Shift.OFF) 'a'..'z' else 'A'..'Z'
+                assertEquals(letters.name, emptyList<Char>(), alphabet.filter { it.toString() !in typed })
+            }
+        }
+    }
+
+    @Test fun `外付けキーボードの刻印から、その場所の字を引く`() {
+        val onishi = LetterLayout.BUILTIN.single { it.name == "大西配列" }
+        for (row in 0..2) for (column in 0..9) {
+            assertEquals(onishi.rows[row][column], onishi.at(LetterLayout.QWERTY.rows[row][column]))
+        }
+        assertEquals(null, onishi.at('1'))
+        assertEquals('/', LetterLayout.QWERTY.at('/'))
+    }
+
+    @Test fun `長押しの記号は、並びを変えても同じ場所にある`() {
+        fun holds(letters: LetterLayout) = qwertyRows(KeyboardUiState(layout = FULL_QWERTY), false, letters)[1].left.map { it.hold }
+        assertEquals(holds(LetterLayout.QWERTY), holds(LetterLayout.BUILTIN[1]))
+        val all = qwertyRows(KeyboardUiState(layout = FULL_QWERTY), false).dropLast(1).flatMap { it.left }.mapNotNull { it.hold }
+        assertEquals(all.size, all.toSet().size)
+    }
 }

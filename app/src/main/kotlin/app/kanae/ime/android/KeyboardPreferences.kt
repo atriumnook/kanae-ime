@@ -4,12 +4,19 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.kanae.bridge.BadTableException
+import app.kanae.bridge.Language
+import app.kanae.bridge.LetterTable
 import app.kanae.bridge.LiveSettings
 import app.kanae.bridge.Phrase
+import app.kanae.bridge.Pin
+import app.kanae.bridge.RomajiRule
+import app.kanae.bridge.Tables
 import app.kanae.ime.KeyboardMemory
 import app.kanae.ime.QwertyChoice
 import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
+import app.kanae.ui.LetterLayout
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.TypingSettings
 
@@ -32,6 +39,38 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         get() = SharedEngine.userStore(context).data.phrases
         set(value) = with(SharedEngine.userStore(context)) { data = data.copy(phrases = value) }
 
+    override var pins: List<Pin>
+        get() = SharedEngine.userStore(context).data.pins
+        set(value) = with(SharedEngine.userStore(context)) { data = data.copy(pins = value) }
+
+    /** ファイルから読み込んだ英字の並び。1つだけ持つ */
+    var customLetters: LetterLayout?
+        get() = store.getString("custom_letters", null)?.let { json ->
+            try { Tables.parseLetters(json).let { LetterLayout(it.name, it.rows) } } catch (_: BadTableException) { null }
+        }
+        set(value) {
+            store.edit().putString("custom_letters", value?.let { Tables.lettersJson(LetterTable(it.name, it.rows)) }).apply()
+            shared = null
+        }
+
+    /** 組み込みのローマ字表に重ねる規則 */
+    var romaji: List<RomajiRule>
+        get() = store.getString("romaji", null)?.let { json ->
+            try { Tables.parseRomaji(json) } catch (_: BadTableException) { null }
+        }.orEmpty()
+        set(value) {
+            store.edit().putString("romaji", value.takeIf { it.isNotEmpty() }?.let(Tables::romajiJson)).apply()
+            SharedEngine.get(context).setRomajiRules(value)
+        }
+
+    /** 入力を始める言語を決めてあるアプリ。鍵はパッケージ名 */
+    var appLanguages: Map<String, Language>
+        get() = store.getString("app_languages", null)?.split(' ').orEmpty().mapNotNull { entry ->
+            Language.entries.find { it.name == entry.substringAfter('=') }?.let { entry.substringBefore('=') to it }
+        }.toMap()
+        set(value) = store.edit()
+            .putString("app_languages", value.entries.joinToString(" ") { "${it.key}=${it.value.name}" }.ifEmpty { null }).apply()
+
     override var splitCenter: SplitCenter
         get() = SplitCenter.entries.find { it.name == store.getString("split_center", null) } ?: SplitCenter.ARROWS
         set(value) = store.edit().putString("split_center", value.name).apply()
@@ -48,7 +87,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
 
     /** 書き出しに含める設定。変えたことのあるものだけ */
     val exported: Map<String, String>
-        get() = store.all.filterKeys { it in SWITCHES || it in NUMBERS || it == "hand" }.mapValues { "${it.value}" }
+        get() = store.all.filterKeys { it in SWITCHES || it in NUMBERS || it in TEXTS }.mapValues { "${it.value}" }
 
     /** 知らない項目や、値の形が違うものは飛ばす */
     fun import(settings: Map<String, String>) {
@@ -56,10 +95,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             for ((key, value) in settings) when (key) {
                 in SWITCHES -> value.toBooleanStrictOrNull()?.let { putBoolean(key, it) }
                 in NUMBERS -> value.toIntOrNull()?.let { putInt(key, it) }
-                "hand" -> putString(key, value)
+                in TEXTS -> putString(key, value)
             }
         }.apply()
         shared = null
+        SharedEngine.get(context).apply { setLive(live); setRomajiRules(romaji) }
     }
 
     /** 設定画面で変えると、開いているキーボードにもすぐ伝わる */
@@ -76,11 +116,18 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
                 .putBoolean("auto_capitalize", value.autoCapitalize)
                 .putBoolean("shift_space", value.shiftSpace)
                 .putBoolean("floating", value.floating)
+                .putBoolean("hold_symbols", value.holdSymbols)
+                .putBoolean("multi_tap", value.multiTap)
+                .putBoolean("english_words", value.englishWords)
+                .putString("letters", value.letters.name)
+                .putString("hard_letters", value.hardLetters.name)
                 .apply()
         }
 
     private fun loadTyping(): TypingSettings {
         val default = TypingSettings()
+        val layouts = LetterLayout.BUILTIN + listOfNotNull(customLetters)
+        fun letters(key: String) = layouts.find { it.name == store.getString(key, null) } ?: LetterLayout.QWERTY
         return TypingSettings(
             haptics = store.getBoolean("haptics", default.haptics),
             sound = store.getBoolean("sound", default.sound),
@@ -90,6 +137,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             autoCapitalize = store.getBoolean("auto_capitalize", default.autoCapitalize),
             shiftSpace = store.getBoolean("shift_space", default.shiftSpace),
             floating = store.getBoolean("floating", default.floating),
+            holdSymbols = store.getBoolean("hold_symbols", default.holdSymbols),
+            multiTap = store.getBoolean("multi_tap", default.multiTap),
+            englishWords = store.getBoolean("english_words", default.englishWords),
+            letters = letters("letters"),
+            hardLetters = letters("hard_letters"),
         )
     }
 
@@ -109,8 +161,12 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             .apply()
 
     private companion object {
-        val SWITCHES = setOf("qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled")
+        val SWITCHES = setOf(
+            "qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
+            "hold_symbols", "multi_tap", "english_words",
+        )
         val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars")
+        val TEXTS = setOf("hand", "letters", "hard_letters", "custom_letters", "romaji", "app_languages")
 
         /** キーボードと設定画面は同じプロセスで動くので、1つを共有する */
         var shared by mutableStateOf<TypingSettings?>(null)

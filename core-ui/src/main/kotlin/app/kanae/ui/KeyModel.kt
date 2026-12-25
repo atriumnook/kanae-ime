@@ -12,6 +12,12 @@ sealed interface KeyAction {
     /** 変換中に、選んでいる文節の区切りを1文字動かす */
     data class ResizeSegment(val longer: Boolean) : KeyAction
     data class ChooseCandidate(val index: Int) : KeyAction
+    /** 候補を先頭に固定する。固定してあれば、やめる */
+    data class PinCandidate(val index: Int) : KeyAction
+    /** 候補を、学習した内容から消す */
+    data class ForgetCandidate(val index: Int) : KeyAction
+    /** ケータイ打ちで、直前に打った1文字を [next] に替える */
+    data class Retype(val next: KeyAction) : KeyAction
     data object Modifier : KeyAction
     data object Backspace : KeyAction
     /** 文節か単語をひとまとまり消す */
@@ -75,8 +81,16 @@ enum class EnterKind(val label: String) {
     PREVIOUS("前へ"),
 }
 
-/** [isCorrection] なら「もしかして」を添える */
-data class CandidateItem(val text: String, val isCorrection: Boolean = false)
+data class CandidateItem(
+    val text: String,
+    /** 「もしかして」を添える */
+    val isCorrection: Boolean = false,
+    val isPinned: Boolean = false,
+    /** 長押しで、先頭に固定できる */
+    val canPin: Boolean = false,
+    /** 長押しで、学習から消せる */
+    val canForget: Boolean = false,
+)
 
 /** いまの変換の様子。候補バーの端に小さく出す */
 enum class ConversionStatus(val label: String) {

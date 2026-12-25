@@ -207,10 +207,11 @@ class KanaeInputMethodService : InputMethodService() {
         SharedEngine.get(this).setLive(preferences.live)
         controller.autoCapitalize = preferences.typing.autoCapitalize
         controller.shiftSpace = preferences.typing.shiftSpace
+        controller.suggestsWords = preferences.typing.englishWords
         updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
         controller.startField(
-            FieldPolicy.of(info.inputType, info.imeOptions), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
+            FieldPolicy.of(info.inputType, info.imeOptions).startingIn(preferences.appLanguages[info.packageName]), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
         )
     }
 
@@ -248,7 +249,7 @@ class KanaeInputMethodService : InputMethodService() {
         val info = currentInputEditorInfo
         val connection = currentInputConnection
         // ゲームや端末エミュレーターのように、キーをそのまま使うアプリには手を出さない
-        val key = hardKeyOf(event).takeIf { info != null && connection != null && info.inputType != InputType.TYPE_NULL }
+        val key = hardKeyOf(event, preferences.typing.hardLetters).takeIf { info != null && connection != null && info.inputType != InputType.TYPE_NULL }
             ?: return super.onKeyDown(keyCode, event)
         // 候補バーを閉じただけなら、日本語と英字の別はそのまま
         if (!begun) begin(info, restarting = true)

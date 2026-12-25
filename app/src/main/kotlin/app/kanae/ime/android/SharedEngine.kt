@@ -21,9 +21,10 @@ internal object SharedEngine {
         engine = it
         // エンジンは単語を保存しないので、開くたびに渡す
         teach(it, userStore(context).data)
+        it.setRomajiRules(KeyboardPreferences(context.applicationContext).romaji)
     }
 
-    /** 自分で登録した単語と定型文。変えると、すぐ変換に使われる */
+    /** 自分で登録した単語、定型文、固定した候補。変えると、すぐ変換に使われる */
     fun userStore(context: Context): UserStore = store ?: UserStore(File(context.applicationContext.filesDir, "words.tsv")) { data ->
         engine?.let { teach(it, data) }
     }.also { store = it }
@@ -31,6 +32,7 @@ internal object SharedEngine {
     private fun teach(engine: InputEngine, data: UserData) {
         engine.setWords(data.words)
         engine.setPhrases(data.phrases)
+        engine.setPins(data.pins)
     }
 
     private fun open(context: Context): InputEngine {
