@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment};
+use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 
 const MAX_PREDICTIONS: usize = 8;
 
@@ -29,6 +29,9 @@ struct File {
 struct Word {
     reading: String,
     surfaces: Vec<String>,
+    /// 自分で登録したもの
+    #[serde(skip)]
+    is_user: bool,
 }
 
 /// 読みの順に並べ、二分探索で完全一致と前方一致を引く
@@ -177,6 +180,24 @@ impl Converter for Dictionary {
     fn commit_prediction(&mut self, _: i32) {}
     fn commit_text(&mut self, _: &str, _: &str, _: bool) {}
     fn undo_learning(&mut self) {}
+    fn set_words(&mut self, words: &[UserWord]) -> usize {
+        self.entries.retain(|e| !e.is_user);
+        let word = |w: &UserWord| Word {
+            reading: w.reading.clone(),
+            surfaces: vec![w.surface.clone()],
+            is_user: true,
+        };
+        self.entries.splice(0..0, words.iter().map(word));
+        // 並べ替えても同じ読みの中の順は変わらないので、登録したものが先に来る
+        self.entries.sort_by(|a, b| a.reading.cmp(&b.reading));
+        words.len()
+    }
+
+    fn reading_of(&mut self, text: &str) -> Option<String> {
+        let has = |e: &&Word| e.surfaces.iter().any(|s| s == text);
+        self.entries.iter().find(has).map(|e| e.reading.clone())
+    }
+
     fn reset_context(&mut self) {}
     fn set_private(&mut self, _: bool) {}
     fn save(&mut self) {}

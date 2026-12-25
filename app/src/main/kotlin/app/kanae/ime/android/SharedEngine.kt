@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.RustInputEngine
+import app.kanae.ime.UserData
+import app.kanae.ime.UserStore
 import java.io.File
 
 /**
@@ -13,8 +15,23 @@ import java.io.File
  */
 internal object SharedEngine {
     private var engine: InputEngine? = null
+    private var store: UserStore? = null
 
-    fun get(context: Context): InputEngine = engine ?: open(context.applicationContext).also { engine = it }
+    fun get(context: Context): InputEngine = engine ?: open(context.applicationContext).also {
+        engine = it
+        // エンジンは単語を保存しないので、開くたびに渡す
+        teach(it, userStore(context).data)
+    }
+
+    /** 自分で登録した単語と定型文。変えると、すぐ変換に使われる */
+    fun userStore(context: Context): UserStore = store ?: UserStore(File(context.applicationContext.filesDir, "words.tsv")) { data ->
+        engine?.let { teach(it, data) }
+    }.also { store = it }
+
+    private fun teach(engine: InputEngine, data: UserData) {
+        engine.setWords(data.words)
+        engine.setPhrases(data.phrases)
+    }
 
     private fun open(context: Context): InputEngine {
         // ほかのアプリからは読めない、アプリ専用の領域。バックアップの対象からも外してある

@@ -8,6 +8,7 @@ import app.kanae.bridge.EngineState
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.Language
 import app.kanae.bridge.Phase
+import app.kanae.bridge.Phrase
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.ConversionStatus
 import app.kanae.ui.KeyAction
@@ -43,6 +44,8 @@ class KeyboardController(
     /** [shift] を、押されたのではなく文頭なので自動で入れた */
     private var shiftIsAuto = false
     private var shiftedAtMs = 0L
+    private var hasSelection = false
+    private val clips = ClipHistory(nowMs)
 
     init { render() }
 
@@ -54,8 +57,9 @@ class KeyboardController(
     }
 
     /** [restarting] は、入力先が同じ欄のまま入力をやり直したとき。選んでいた日本語・英字は保つ。 */
-    fun startField(policy: FieldPolicy, restarting: Boolean = false) {
+    fun startField(policy: FieldPolicy, restarting: Boolean = false, hasSelection: Boolean = false) {
         forget()
+        this.hasSelection = hasSelection
         engine.setPrivate(policy.isPrivate)
         if (!restarting || !policy.isSameField(this.policy)) {
             japanese = !policy.startsInLatin
@@ -81,10 +85,21 @@ class KeyboardController(
     }
 
     /** 入力先のカーソルが動いた。自分が文字を入れたときも呼ばれる */
-    fun onSelectionChanged() {
-        val before = shift
+    fun onSelectionChanged(hasSelection: Boolean = false) {
+        this.hasSelection = hasSelection
         updateCapital()
-        if (shift != before) render()
+        render()
+    }
+
+    /** ほかのアプリで文がコピーされた。パスワードの印が付いたものは、呼ぶ側で除く */
+    fun onCopied(text: String) {
+        clips.add(text)
+        render()
+    }
+
+    fun clearClips() {
+        clips.clear()
+        render()
     }
 
     /** 手で入れたシフトは変えない */
@@ -104,16 +119,18 @@ class KeyboardController(
         }
         shiftIsAuto = false
         shiftedAtMs = now
-        render()
     }
 
     private fun releaseShift() {
-        if (shift != Shift.ONCE) return
-        shift = Shift.OFF
-        render()
+        if (shift == Shift.ONCE) shift = Shift.OFF
     }
 
     fun onAction(action: KeyAction) {
+        handle(action)
+        render()
+    }
+
+    private fun handle(action: KeyAction) {
         when (action) {
             is KeyAction.Kana -> if (policy.isDirect) sink.commit(action.text) else apply(engine.inputKana(action.text))
             is KeyAction.Character -> {
@@ -124,10 +141,9 @@ class KeyboardController(
             is KeyAction.Symbol -> {
                 insert(action.text)
                 if (!policy.isDirect && !policy.isPrivate) memory.recentSymbols = rememberSymbol(memory.recentSymbols, action.text)
-                render()
             }
             KeyAction.Shift -> pressShift()
-            is KeyAction.ShowPane -> { pane = action.pane; render() }
+            is KeyAction.ShowPane -> pane = action.pane
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (isComposing) apply(engine.backspace()) else deleteCommitted()
             KeyAction.DeleteWord -> if (isComposing) discard() else deleteWord()
@@ -143,12 +159,18 @@ class KeyboardController(
                 pane = Pane.LETTERS
                 shift = Shift.OFF
                 updateCapital()
-                render()
             }
-            KeyAction.ToggleSplit -> { split = !(split ?: landscape); render() }
-            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); pane = Pane.LETTERS; render() }
-            // どちらもキーボードの外のこと。サービスが受け持つ
-            is KeyAction.SetHand, KeyAction.OpenSettings -> Unit
+            KeyAction.ToggleSplit -> split = !(split ?: landscape)
+            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); pane = Pane.LETTERS }
+            KeyAction.UndoCommit -> undoCommit()
+            KeyAction.Reconvert -> reconvert()
+            is KeyAction.KeepClip -> {
+                if (memory.phrases.none { it.text == action.text }) memory.phrases = listOf(Phrase(action.text)) + memory.phrases
+                clips.remove(action.text)
+            }
+            is KeyAction.ForgetClip -> clips.remove(action.text)
+            // キーボードの外のこと。サービスが受け持つ
+            is KeyAction.SetHand, KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
         }
     }
 
@@ -179,7 +201,26 @@ class KeyboardController(
     private fun discard() {
         sink.setComposing("")
         forget()
-        render()
+    }
+
+    /** 確定した文字を消し、確定する前の、候補を選んでいた状態に戻す */
+    private fun undoCommit() {
+        val committed = lastCommitted
+        // 入力先が書き換えていたら、消す場所を間違えるので何もしない
+        if (committed.isEmpty() || !sink.endsWith(committed)) return forget()
+        val restored = engine.undoCommit() ?: return forget()
+        sink.batch {
+            sink.deleteBefore(committed.length)
+            apply(restored)
+        }
+    }
+
+    /** 選んでいる範囲を、変換中の状態に戻す */
+    private fun reconvert() {
+        if (isComposing || policy.isDirect) return
+        forget()
+        val text = sink.selectedText()
+        if (text.isNotEmpty()) engine.reconvert(text)?.let(::apply)
     }
 
     private fun insert(text: String) = sink.batch {
@@ -241,6 +282,10 @@ class KeyboardController(
             reading = current.reading,
             status = status(),
             recentSymbols = memory.recentSymbols,
+            canUndoCommit = lastCommitted.isNotEmpty(),
+            hasSelection = hasSelection && !policy.isDirect && !isComposing,
+            clips = if (policy.isDirect) emptyList() else clips.texts,
+            phrases = if (policy.isDirect) emptyList() else memory.phrases.map { it.text },
         )
     }
 

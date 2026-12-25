@@ -307,6 +307,86 @@ def daily():
     key("あ")
 
 
+def hold_control(letter):
+    shell(f"input keycombination KEYCODE_CTRL_LEFT KEYCODE_{letter}")
+
+
+def words():
+    """単語登録、定型文、コピーした文、確定の取り消し、変換し直し、速さ"""
+    size, density = PHONE
+    open_app(size, density)
+    print("単語登録")
+    tap(key("コピーした文と定型文"))
+    tap(key("単語と定型文を編集"))
+    tap(shown("単語を足す"))
+
+    def dialog_fields():
+        """品詞のボタンのすぐ上にある2つ"""
+        def find(ns):
+            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
+            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
+            return above[-2:] if above and len(above) >= 2 else None
+        return wait("語と読みの欄", find)
+
+    tap(dialog_fields()[0])
+    key("あ")
+    shell("input text Kanae")
+    tap(dialog_fields()[1])
+    time.sleep(1)
+    press_all("かなえ", density)
+    tap(key("確定"))
+    tap(shown("保存"))
+    shown("かなえ　名詞")
+    open_app(size, density)
+    press_all("かなえ", density)
+    tap(candidate("Kanae"))
+    expect_text(0, "Kanae")
+
+    print("コピーした文と定型文")
+    hold_control("A")
+    key("選んだ語を単語登録")
+    hold_control("C")
+    tap(key("コピーした文と定型文"))
+    tap(key("定型文にする"))
+    open_app(size, density)
+    shell(f"am force-stop {PACKAGE}")
+    time.sleep(2)
+    open_app(size, density)
+    tap(key("コピーした文と定型文"))
+    tap(candidate("Kanae"))
+    expect_text(0, "Kanae")
+    tap(key("文字に戻る"))
+
+    print("確定の取り消しと、変換し直し")
+    open_app(size, density)
+    press_all("かなえ", density)
+    tap(key("空白"))
+    key("文節を短く")
+    converted = fields(screen())[0].text
+    tap(key("確定"))
+    tap(key("確定を取り消す"))
+    key("文節を短く")
+    expect_text(0, converted)
+    tap(key("確定"))
+    hold_control("A")
+    tap(key("選んだ所を変換し直す"))
+    key("文節を短く")
+    tap(key("確定"))
+    expect_text(0, converted)
+
+    print("速さ")
+    shell("input keyevent KEYCODE_BACK")
+    x, y = (int(n) for n in size.split("x"))
+    for _ in range(10):
+        result = next((n.text for n in screen() if "ミリ秒以内" in n.text), None)
+        if result:
+            break
+        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y // 4} 300")
+        time.sleep(1)
+    assert result, "速さの表示が見つからない"
+    print("  仮想端末での", result)
+
+
 def tablet():
     size, density = TABLET
     for landscape, name in ((True, "横"), (False, "縦")):
@@ -337,6 +417,7 @@ def main():
         mozc()
         phone()
         daily()
+        words()
         tablet()
         print("ダークテーマ")
         shell("cmd uimode night yes")

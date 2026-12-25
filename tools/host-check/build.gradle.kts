@@ -57,3 +57,6 @@ tasks.test {
     systemProperty("java.awt.headless", "true")
     testLogging { events("failed"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
+
+// 本体で使う新しい Compose では試験的な扱いの外れた部品が、この版ではまだ試験的
+kotlin.compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") }

@@ -8,6 +8,8 @@ pub enum CandidateKind {
     Hiragana,
     Katakana,
     Raw,
+    /// 自分で登録した定型文。学習には渡さない
+    Phrase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +32,14 @@ pub(crate) struct Segment {
     pub entries: Vec<Entry>,
 }
 
+/// 自分で登録した単語。`pos` は Mozc の品詞の名前(「名詞」「人名」など)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserWord {
+    pub reading: String,
+    pub surface: String,
+    pub pos: String,
+}
+
 pub(crate) trait Converter: Send {
     fn kind(&self) -> ConverterKind;
 
@@ -49,6 +59,11 @@ pub(crate) trait Converter: Send {
     fn commit_text(&mut self, reading: &str, text: &str, continues: bool);
     /// 直前の1回の確定で学習した内容を取り消し、前後の文脈を忘れる
     fn undo_learning(&mut self);
+
+    /// 登録した単語をまるごと入れ替え、受け付けた件数を返す
+    fn set_words(&mut self, words: &[UserWord]) -> usize;
+    /// 漢字かな交じりの文字列の読み。わからなければ None
+    fn reading_of(&mut self, text: &str) -> Option<String>;
 
     fn reset_context(&mut self);
     fn set_private(&mut self, is_private: bool);

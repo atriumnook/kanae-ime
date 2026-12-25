@@ -5,13 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.kanae.bridge.LiveSettings
+import app.kanae.bridge.Phrase
 import app.kanae.ime.KeyboardMemory
 import app.kanae.ime.QwertyChoice
 import app.kanae.ui.Hand
 import app.kanae.ui.TypingSettings
 
 /** 端末に残す設定。打った内容は、最近使った絵文字などのほかは保存しない。 */
-internal class KeyboardPreferences(context: Context) : KeyboardMemory {
+internal class KeyboardPreferences(private val context: Context) : KeyboardMemory {
     private val store = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 
     override var qwerty: QwertyChoice
@@ -24,6 +25,31 @@ internal class KeyboardPreferences(context: Context) : KeyboardMemory {
     override var recentSymbols: List<String>
         get() = store.getString("recent_symbols", null)?.split('\t').orEmpty()
         set(value) = store.edit().putString("recent_symbols", value.takeIf { it.isNotEmpty() }?.joinToString("\t")).apply()
+
+    override var phrases: List<Phrase>
+        get() = SharedEngine.userStore(context).data.phrases
+        set(value) = with(SharedEngine.userStore(context)) { data = data.copy(phrases = value) }
+
+    /** コピーした文を、しばらく覚えておく */
+    var clipHistory: Boolean
+        get() = store.getBoolean("clip_history", true)
+        set(value) = store.edit().putBoolean("clip_history", value).apply()
+
+    /** 書き出しに含める設定。変えたことのあるものだけ */
+    val exported: Map<String, String>
+        get() = store.all.filterKeys { it in SWITCHES || it in NUMBERS || it == "hand" }.mapValues { "${it.value}" }
+
+    /** 知らない項目や、値の形が違うものは飛ばす */
+    fun import(settings: Map<String, String>) {
+        store.edit().apply {
+            for ((key, value) in settings) when (key) {
+                in SWITCHES -> value.toBooleanStrictOrNull()?.let { putBoolean(key, it) }
+                in NUMBERS -> value.toIntOrNull()?.let { putInt(key, it) }
+                "hand" -> putString(key, value)
+            }
+        }.apply()
+        shared = null
+    }
 
     /** 設定画面で変えると、開いているキーボードにもすぐ伝わる */
     var typing: TypingSettings
@@ -57,8 +83,8 @@ internal class KeyboardPreferences(context: Context) : KeyboardMemory {
             val default = LiveSettings()
             return LiveSettings(
                 enabled = store.getBoolean("live_enabled", default.enabled),
-                delayMs = store.getInt("live_delay_ms", default.delayMs),
-                minChars = store.getInt("live_min_chars", default.minChars),
+                delayMs = store.getInt("live_delay_ms", default.delayMs).coerceIn(150, 400),
+                minChars = store.getInt("live_min_chars", default.minChars).coerceIn(1, 8),
             )
         }
         set(value) = store.edit()
@@ -68,6 +94,9 @@ internal class KeyboardPreferences(context: Context) : KeyboardMemory {
             .apply()
 
     private companion object {
+        val SWITCHES = setOf("qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "live_enabled")
+        val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars")
+
         /** キーボードと設定画面は同じプロセスで動くので、1つを共有する */
         var shared by mutableStateOf<TypingSettings?>(null)
     }

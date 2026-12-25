@@ -65,10 +65,15 @@ class SettingsActivity : ComponentActivity() {
                             // 試し打ちの欄で、すぐ違いがわかるようにする
                             SharedEngine.get(this@SettingsActivity).setLive(it)
                         }
+                        DataSection(
+                            preferences,
+                            openDictionary = { startActivity(DictionaryActivity.intent(this@SettingsActivity)) },
+                        )
                         LearningSection {
                             SharedEngine.get(this@SettingsActivity).clearLearning()
                             preferences.recentSymbols = emptyList()
                         }
+                        SpeedSection()
                     }
                 }
             }
@@ -150,6 +155,24 @@ private fun LiveSettingsSection(initial: LiveSettings, onChange: (LiveSettings) 
         live.minChars.toFloat(), { change(live.copy(minChars = it.roundToInt())) },
         enabled = live.enabled, valueRange = 1f..8f, steps = 6,
     )
+}
+
+@Composable
+private fun DataSection(preferences: KeyboardPreferences, openDictionary: () -> Unit) {
+    var clips by remember { mutableStateOf(preferences.clipHistory) }
+    Text(stringResource(R.string.data_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.data_note))
+    OutlinedButton(openDictionary, Modifier.fillMaxWidth()) { Text(stringResource(R.string.data_open)) }
+    SwitchRow(R.string.clip_history, clips) { clips = it; preferences.clipHistory = it }
+}
+
+/** 打っている間は動かさない。押したときだけ読む */
+@Composable
+private fun SpeedSection() {
+    var speed by remember { mutableStateOf(KanaeInputMethodService.keyTimer.summary()) }
+    Text(stringResource(R.string.speed_title), style = MaterialTheme.typography.titleLarge)
+    Text(speed?.let { stringResource(R.string.speed_result, it.count, it.median, it.slow) } ?: stringResource(R.string.speed_none))
+    OutlinedButton({ speed = KanaeInputMethodService.keyTimer.summary() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.speed_read)) }
 }
 
 @Composable

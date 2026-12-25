@@ -5,10 +5,10 @@ use std::ptr::NonNull;
 
 use libloading::Library;
 
-use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment};
+use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 
 /// `kanae_mozc.h` の KANAE_MOZC_ABI と同じ値
-const ABI: u32 = 1;
+const ABI: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MozcError {
@@ -42,6 +42,8 @@ struct Api {
     commit_text: unsafe extern "C" fn(Handle, *const c_char, *const c_char, c_int),
     undo_learning: unsafe extern "C" fn(Handle),
     reset_context: unsafe extern "C" fn(Handle),
+    set_words: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
+    reading: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
     sync: unsafe extern "C" fn(Handle),
     clear_history: unsafe extern "C" fn(Handle),
 }
@@ -85,6 +87,8 @@ impl Mozc {
                 commit_text: get!("commit_text"),
                 undo_learning: get!("undo_learning"),
                 reset_context: get!("reset_context"),
+                set_words: get!("set_words"),
+                reading: get!("reading"),
                 sync: get!("sync"),
                 clear_history: get!("clear_history"),
             };
@@ -95,8 +99,8 @@ impl Mozc {
         }
     }
 
-    /// 返ってきた文字列を読み取り、解放する
-    fn take(&self, result: *mut c_char) -> Option<Vec<Segment>> {
+    /// 返ってきた文字列を写し、解放する
+    fn take_text(&self, result: *mut c_char) -> Option<String> {
         if result.is_null() {
             return None;
         }
@@ -105,7 +109,11 @@ impl Mozc {
             .to_string_lossy()
             .into_owned();
         unsafe { (self.api.free)(result) };
-        parse(&text)
+        Some(text)
+    }
+
+    fn take(&self, result: *mut c_char) -> Option<Vec<Segment>> {
+        parse(&self.take_text(result)?)
     }
 }
 
@@ -209,6 +217,22 @@ impl Converter for Mozc {
 
     fn undo_learning(&mut self) {
         unsafe { (self.api.undo_learning)(self.handle.as_ptr()) };
+    }
+
+    fn set_words(&mut self, words: &[UserWord]) -> usize {
+        let line = |w: &UserWord| format!("{}\u{1F}{}\u{1F}{}", w.reading, w.surface, w.pos);
+        let lines: Vec<String> = words.iter().map(line).collect();
+        let Some(c) = c_string(&lines.join("\u{1E}")) else {
+            return 0;
+        };
+        let count = unsafe { (self.api.set_words)(self.handle.as_ptr(), c.as_ptr()) };
+        usize::try_from(count).unwrap_or(0)
+    }
+
+    fn reading_of(&mut self, text: &str) -> Option<String> {
+        let c = c_string(text)?;
+        let result = unsafe { (self.api.reading)(self.handle.as_ptr(), c.as_ptr()) };
+        self.take_text(result).filter(|r| !r.is_empty())
     }
 
     fn reset_context(&mut self) {

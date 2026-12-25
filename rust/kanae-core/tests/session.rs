@@ -1,4 +1,6 @@
-use kanae_core::{CandidateKind, InputSession, LanguageGuess, Phase, SessionUpdate};
+use kanae_core::{
+    CandidateKind, InputSession, LanguageGuess, Phase, Phrase, SessionUpdate, UserWord,
+};
 
 const DICT: &str = r#"{"entries":[
   {"reading":"きょう","surfaces":["今日","京"]},
@@ -321,4 +323,92 @@ fn common_misspelling_offers_the_right_word_marked_as_correction() {
     assert_eq!(s.commit().committed, "しゅみれーしょん");
     kana(&s, "しゅみれーしょん");
     assert_ne!(s.next_candidate().composing, "シミュレーション");
+}
+
+fn word(reading: &str, surface: &str) -> UserWord {
+    UserWord {
+        reading: reading.into(),
+        surface: surface.into(),
+        pos: "名詞".into(),
+    }
+}
+
+#[test]
+fn registered_words_come_first_and_are_replaced_as_a_whole() {
+    let s = session();
+    assert_eq!(s.set_words(vec![word("きょう", "橋陽")]), 1);
+    assert_eq!(kana(&s, "きょう").candidates[0].surface, "橋陽");
+    s.reset();
+    s.set_words(vec![]);
+    let u = kana(&s, "きょう");
+    assert!(!surfaces(&u).contains(&"橋陽"));
+}
+
+#[test]
+fn a_phrase_is_offered_for_its_exact_reading() {
+    let s = session();
+    let phrase = |reading: &str, text: &str| Phrase {
+        reading: reading.into(),
+        text: text.into(),
+    };
+    s.set_phrases(vec![
+        phrase("きょう", "1行目\n2行目"),
+        phrase("addr", "東京都"),
+    ]);
+    let u = kana(&s, "きょう");
+    assert_eq!(u.candidates[0].surface, "1行目\n2行目");
+    assert_eq!(u.candidates[0].kind, CandidateKind::Phrase);
+    assert_eq!(s.choose_candidate(0).committed, "1行目\n2行目");
+    assert!(!s.undo_learning());
+    s.reset();
+    assert_ne!(
+        kana(&s, "きょうと").candidates[0].kind,
+        CandidateKind::Phrase
+    );
+    s.reset();
+    assert_eq!(ascii(&s, "addr").candidates[0].surface, "東京都");
+}
+
+#[test]
+fn undoing_a_commit_brings_back_what_was_being_chosen() {
+    let s = session();
+    assert_eq!(s.undo_commit(), None);
+    // 変換して2番目を選んで確定
+    kana(&s, "きょう");
+    s.next_candidate();
+    let chosen = s.next_candidate();
+    assert_eq!(s.commit().committed, "京");
+    let back = s.undo_commit().unwrap();
+    assert_eq!(back, chosen);
+    // 候補バーから選んで確定
+    s.reset();
+    kana(&s, "きょう");
+    assert_eq!(s.choose_candidate(0).committed, "今日");
+    let back = s.undo_commit().unwrap();
+    assert_eq!(
+        (back.composing.as_str(), back.phase),
+        ("きょう", Phase::Typing)
+    );
+    // 英字は綴りのまま戻る
+    s.reset();
+    ascii(&s, "hello");
+    assert_eq!(s.commit().committed, "hello");
+    assert_eq!(s.undo_commit().unwrap().composing, "hello");
+    // 次を打ったら、もう戻さない
+    s.commit();
+    s.input_kana("あ".into());
+    assert_eq!(s.undo_commit(), None);
+}
+
+#[test]
+fn reconverting_starts_from_the_text_as_it_is() {
+    let s = session();
+    let u = s.reconvert("京".into()).unwrap();
+    assert_eq!((u.composing.as_str(), u.reading.as_str()), ("京", "きょう"));
+    assert_eq!(u.phase, Phase::Converting);
+    assert_eq!(s.commit().committed, "京");
+    assert_eq!(s.reconvert("読めない".into()), None);
+    assert_eq!(s.reconvert("今日\n".into()), None);
+    kana(&s, "あ");
+    assert_eq!(s.reconvert("今日".into()), None);
 }

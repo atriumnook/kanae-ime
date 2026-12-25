@@ -108,6 +108,46 @@ enum class KeyIcon(internal val image: ImageVector) {
             moveTo(17f, 8f); lineTo(21f, 12f); lineTo(17f, 16f)
         },
     ),
+    UNDO(
+        icon {
+            moveTo(8.5f, 5f); lineTo(4f, 9.5f); lineTo(8.5f, 14f)
+            moveTo(4f, 9.5f); horizontalLineTo(14.5f); arcToRelative(4.75f, 4.75f, 0f, false, true, 0f, 9.5f); horizontalLineTo(9f)
+        },
+    ),
+    /** 変換し直す */
+    RECONVERT(
+        icon {
+            moveTo(19.5f, 12f); arcToRelative(7.5f, 7.5f, 0f, true, true, -2.2f, -5.3f)
+            moveTo(18f, 2.8f); verticalLineTo(7f); horizontalLineTo(13.8f)
+        },
+    ),
+    /** 単語の登録 */
+    ADD_WORD(
+        icon {
+            moveTo(5f, 3.5f); horizontalLineTo(19f); verticalLineTo(20.5f); horizontalLineTo(7f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, -2f); close()
+            moveTo(12.5f, 8f); verticalLineTo(15f)
+            moveTo(9f, 11.5f); horizontalLineTo(16f)
+        },
+    ),
+    /** コピーした文と定型文 */
+    CLIP(
+        icon {
+            moveTo(8.5f, 5f); horizontalLineTo(5f); verticalLineTo(20.5f); horizontalLineTo(19f); verticalLineTo(5f); horizontalLineTo(15.5f)
+            moveTo(8.5f, 3f); horizontalLineTo(15.5f); verticalLineTo(7f); horizontalLineTo(8.5f); close()
+            moveTo(8.5f, 11.5f); horizontalLineTo(15.5f)
+            moveTo(8.5f, 15.5f); horizontalLineTo(13f)
+        },
+    ),
+    /** 残しておく */
+    PIN(
+        icon {
+            moveTo(8f, 3.5f); horizontalLineTo(16f)
+            moveTo(9.5f, 3.5f); verticalLineTo(10f); lineTo(6.5f, 14f); horizontalLineTo(17.5f); lineTo(14.5f, 10f); verticalLineTo(3.5f)
+            moveTo(12f, 14f); verticalLineTo(20.5f)
+        },
+    ),
+    CLOSE(icon { moveTo(6.5f, 6.5f); lineTo(17.5f, 17.5f); moveTo(17.5f, 6.5f); lineTo(6.5f, 17.5f) }),
     LEFT(icon { moveTo(14.5f, 6f); lineTo(8.5f, 12f); lineTo(14.5f, 18f) }),
     RIGHT(icon { moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f) }),
     UP(icon { moveTo(6f, 14.5f); lineTo(12f, 8.5f); lineTo(18f, 14.5f) }),

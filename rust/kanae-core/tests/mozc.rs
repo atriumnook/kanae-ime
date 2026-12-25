@@ -7,7 +7,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use kanae_core::{ConverterKind, InputSession, LiveSettings, Phase, SessionUpdate};
+use kanae_core::{ConverterKind, InputSession, LiveSettings, Phase, SessionUpdate, UserWord};
 
 /// Mozc は学習の置き場所をプロセスに1つしか持たないので、試験を1つずつ動かす
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -210,4 +210,80 @@ fn every_keystroke_is_fast() {
     let (p95, max) = (times[times.len() * 95 / 100], times[times.len() - 1]);
     println!("予測と自動変換の合計: p95 = {p95:?}, 最大 = {max:?}");
     assert!(p95.as_millis() < 50, "{p95:?}");
+}
+
+#[test]
+fn registered_words_convert_with_their_part_of_speech() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    let word = |reading: &str, surface: &str, pos: &str| UserWord {
+        reading: reading.into(),
+        surface: surface.into(),
+        pos: pos.into(),
+    };
+    let accepted = s.set_words(vec![
+        word("かなえる", "金恵瑠", "人名"),
+        word("ぐぐ", "ググ", "動詞ラ行五段"),
+        word("きょう", "今日", "抑制単語"),
+        word("ほげ", "ホゲ会", "知らない品詞"),
+        word("", "読みなし", "名詞"),
+    ]);
+    assert_eq!(accepted, 4);
+    kana(s, "かなえるさんとはなす");
+    assert_eq!(s.next_candidate().composing, "金恵瑠さんと話す");
+    s.reset();
+    kana(s, "ほげ");
+    let u = s.next_candidate();
+    index(&u, "ホゲ会");
+    s.reset();
+    kana(s, "きょう");
+    let u = s.next_candidate();
+    assert!(u.candidates.iter().all(|c| c.surface != "今日"), "{u:?}");
+    s.reset();
+    s.set_words(vec![]);
+    assert_eq!(first(s, "きょう"), "今日");
+}
+
+#[test]
+fn reconverts_committed_text() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    for (text, reading) in [("記者", "きしゃ"), ("今日は歯医者", "きょうははいしゃ")]
+    {
+        let u = s.reconvert(text.into()).unwrap();
+        assert_eq!((u.composing.as_str(), u.reading.as_str()), (text, reading));
+        s.reset();
+    }
+    for text in ["カタカナ", "ひらがな", "hello", "12月", "😀", "GitHubで"] {
+        println!(
+            "{text}: {:?}",
+            s.reconvert(text.into()).map(|u| (u.composing, u.reading))
+        );
+        s.reset();
+    }
+}
+
+#[test]
+fn undoing_a_commit_also_undoes_its_learning() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    let before = first(s, "きしゃ");
+    kana(s, "きしゃのきしゃ");
+    s.convert_live();
+    let live = s.next_candidate();
+    let committed = s.commit().committed;
+    let back = s.undo_commit().unwrap();
+    assert_eq!(
+        (&back.composing, &back.reading, back.phase),
+        (&committed, &live.reading, Phase::Converting)
+    );
+    s.reset();
+    kana(s, "きしゃ");
+    let u = s.next_candidate();
+    let other = u.candidates[2].surface.clone();
+    s.choose_candidate(2);
+    let back = s.undo_commit().unwrap();
+    assert_eq!((&back.composing, back.reading.as_str()), (&other, "きしゃ"));
+    s.reset();
+    assert_eq!(first(s, "きしゃ"), before, "{other} を学習したまま");
 }

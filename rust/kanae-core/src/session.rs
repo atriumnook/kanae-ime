@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment};
+use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 use crate::detect::{LanguageGuess, guess};
 use crate::dictionary::{Dictionary, DictionaryError, to_katakana};
 use crate::mozc::{Mozc, MozcError};
@@ -53,6 +53,12 @@ pub struct LiveSettings {
     pub min_chars: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phrase {
+    pub reading: String,
+    pub text: String,
+}
+
 pub struct InputSession {
     core: Mutex<Core>,
 }
@@ -69,11 +75,28 @@ struct Core {
     live_held: bool,
     /// 直前の操作が、学習を伴う確定だった
     just_committed: bool,
+    /// 直前の操作が確定なら、その前の状態
+    before_commit: Option<Before>,
+    phrases: Vec<Phrase>,
+}
+
+/// 確定する前の状態。候補はエンジンが確定を境に忘れるので、読みと選んでいた表記だけを残す
+struct Before {
+    text: Text,
+    conversion: Option<BeforeConversion>,
+}
+
+struct BeforeConversion {
+    reading: String,
+    /// 文節ごとの読みの文字数と、選んでいた表記
+    segments: Vec<(usize, String)>,
+    /// 文節を選んでいたなら、その番号
+    focus: Option<usize>,
 }
 
 /// 未確定文字列は「決まったかな」+「打ったままのローマ字」で持つ。
 /// 綴りを残すので、英語と判定したときに元の形へ戻せる。
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Text {
     kana: String,
     ascii: String,
@@ -130,6 +153,8 @@ impl InputSession {
                 offers: Vec::new(),
                 live_held: false,
                 just_committed: false,
+                before_commit: None,
+                phrases: Vec::new(),
             }),
         }
     }
@@ -237,12 +262,15 @@ impl InputSession {
             return core.update(String::new());
         };
         let reading = core.text.reading();
-        core.just_committed = true;
+        let before = core.snapshot();
+        core.just_committed = entry.kind != CandidateKind::Phrase;
         match entry.id {
+            _ if !core.just_committed => core.converter.reset_context(),
             Some(id) => core.converter.commit_prediction(id),
             None => core.teach(&reading, &entry.surface, false),
         }
         core.clear();
+        core.before_commit = Some(before);
         core.update(entry.surface)
     }
 
@@ -256,8 +284,54 @@ impl InputSession {
         let mut core = self.lock();
         core.clear();
         core.just_committed = false;
+        core.before_commit = None;
         core.converter.reset_context();
         core.update(String::new())
+    }
+
+    pub fn reconvert(&self, text: String) -> Option<SessionUpdate> {
+        let mut core = self.lock();
+        if !core.text.raw().is_empty() || !is_short(&text) || text.contains(char::is_control) {
+            return None;
+        }
+        let kana = core.converter.reading_of(&text)?;
+        core.just_committed = false;
+        core.before_commit = None;
+        core.text = Text {
+            kana,
+            ascii: String::new(),
+        };
+        core.offers = core.build_offers();
+        core.start_conversion();
+        // 文節が1つなら、いまの表記から選び始める
+        if let View::Converting { conversion, .. } = &mut core.view
+            && let [only] = conversion.segments.as_mut_slice()
+        {
+            only.select(&text);
+        }
+        Some(core.update(String::new()))
+    }
+
+    pub fn reading_of(&self, text: String) -> Option<String> {
+        self.lock().converter.reading_of(&text)
+    }
+
+    pub fn undo_commit(&self) -> Option<SessionUpdate> {
+        let mut core = self.lock();
+        let before = core.before_commit.take()?;
+        if std::mem::take(&mut core.just_committed) {
+            core.converter.undo_learning();
+        }
+        core.restore(before);
+        Some(core.update(String::new()))
+    }
+
+    pub fn set_words(&self, words: Vec<UserWord>) -> u32 {
+        self.lock().converter.set_words(&words) as u32
+    }
+
+    pub fn set_phrases(&self, phrases: Vec<Phrase>) {
+        self.lock().phrases = phrases;
     }
 
     pub fn set_live(&self, settings: LiveSettings) {
@@ -307,6 +381,7 @@ impl Core {
         }
         self.live_held = false;
         self.just_committed = false;
+        self.before_commit = None;
         self.offers = self.build_offers();
         self.update(committed)
     }
@@ -321,6 +396,7 @@ impl Core {
     /// 見えているとおりに確定し、確定した文字列を返す
     fn finish(&mut self) -> String {
         let tail = self.live_tail();
+        let before = self.snapshot();
         let committed = match std::mem::replace(&mut self.view, View::Typing) {
             View::Converting { conversion, .. } => {
                 let text = conversion.text();
@@ -348,10 +424,80 @@ impl Core {
             }
         };
         self.clear();
+        if !committed.is_empty() {
+            self.before_commit = Some(before);
+        }
         committed
     }
 
+    fn snapshot(&self) -> Before {
+        let conversion = match &self.view {
+            View::Typing => None,
+            View::Live(conversion) => Some((conversion, None)),
+            View::Converting { conversion, focus } => Some((conversion, Some(*focus))),
+        };
+        let segment = |c: &Choice| {
+            let size = c.segment.reading.chars().count();
+            (size, c.entry().surface.clone())
+        };
+        Before {
+            text: self.text.clone(),
+            conversion: conversion.map(|(conversion, focus)| BeforeConversion {
+                reading: conversion.reading.clone(),
+                segments: conversion.segments.iter().map(segment).collect(),
+                focus,
+            }),
+        }
+    }
+
+    fn restore(&mut self, before: Before) {
+        self.text = before.text;
+        self.offers = self.build_offers();
+        // 戻した表記を直すためなので、次に打つまで自動で変換し直さない
+        self.live_held = true;
+        self.view = View::Typing;
+        let Some(was) = before.conversion else {
+            return;
+        };
+        let (sizes, surfaces): (Vec<_>, Vec<_>) = was.segments.into_iter().unzip();
+        let Some(conversion) = self.convert_again(was.reading, &sizes, &surfaces) else {
+            return;
+        };
+        self.view = match was.focus {
+            Some(focus) => View::Converting {
+                focus: focus.min(conversion.segments.len() - 1),
+                conversion,
+            },
+            None => View::Live(conversion),
+        };
+    }
+
+    /// 文節の長さを決めて変換し直し、先頭から `surfaces` の表記を選ぶ
+    fn convert_again(
+        &mut self,
+        reading: String,
+        sizes: &[usize],
+        surfaces: &[String],
+    ) -> Option<Conversion> {
+        let sizes = sizes.iter().map(|&s| u8::try_from(s).ok());
+        let segments = self.convert(&reading, &sizes.collect::<Option<Vec<_>>>()?);
+        let mut conversion = Conversion::new(reading, segments);
+        for (choice, surface) in conversion.segments.iter_mut().zip(surfaces) {
+            choice.select(surface);
+        }
+        Some(conversion)
+    }
+
     fn teach_conversion(&mut self, conversion: &Conversion) {
+        if conversion
+            .segments
+            .iter()
+            .any(|c| c.entry().kind == CandidateKind::Phrase)
+        {
+            self.just_committed = false;
+            self.converter.reset_context();
+            return;
+        }
         self.just_committed = true;
         let ids: Option<Vec<i32>> = conversion.segments.iter().map(|c| c.entry().id).collect();
         match ids {
@@ -385,6 +531,7 @@ impl Core {
             if !self.text.ascii.is_empty() {
                 push_new(&mut only.entries, self.text.raw(), CandidateKind::Raw);
             }
+            self.add_phrases(&reading, &mut only.entries);
         }
         self.view = View::Converting {
             conversion: Conversion::new(reading, segments),
@@ -425,25 +572,15 @@ impl Core {
             return;
         }
         sizes[focus] = size;
-        let Ok(sizes) = sizes
-            .into_iter()
-            .map(u8::try_from)
-            .collect::<Result<Vec<_>, _>>()
-        else {
-            return;
-        };
         let reading = conversion.reading.clone();
         let kept: Vec<String> = conversion.segments[..focus]
             .iter()
             .map(|c| c.entry().surface.clone())
             .collect();
-        let segments = self.convert(&reading, &sizes);
-        let mut conversion = Conversion::new(reading, segments);
         // 前の文節で選んだものは残す
-        for (choice, surface) in conversion.segments.iter_mut().zip(&kept) {
-            let same = |e: &Entry| e.surface == *surface;
-            choice.selected = choice.segment.entries.iter().position(same).unwrap_or(0);
-        }
+        let Some(conversion) = self.convert_again(reading, &sizes, &kept) else {
+            return;
+        };
         self.view = View::Converting {
             focus: focus.min(conversion.segments.len() - 1),
             conversion,
@@ -478,6 +615,7 @@ impl Core {
         if self.text.is_english() {
             push_new(&mut out, self.text.raw(), CandidateKind::Raw);
             if parse(&self.text.ascii).unreadable {
+                self.add_phrases(&reading, &mut out);
                 return out;
             }
         }
@@ -500,7 +638,28 @@ impl Core {
         }
         push_new(&mut out, to_katakana(&reading), CandidateKind::Katakana);
         push_new(&mut out, self.text.raw(), CandidateKind::Raw);
+        self.add_phrases(&reading, &mut out);
         out
+    }
+
+    /// 読みが定型文のものと同じなら、登録した順のまま先頭に置く
+    fn add_phrases(&self, reading: &str, entries: &mut Vec<Entry>) {
+        let raw = self.text.raw();
+        let found = self
+            .phrases
+            .iter()
+            .filter(|p| p.reading == reading || p.reading == raw);
+        for (at, phrase) in found.enumerate() {
+            entries.retain(|e| e.surface != phrase.text);
+            entries.insert(
+                at.min(entries.len()),
+                Entry {
+                    id: None,
+                    surface: phrase.text.clone(),
+                    kind: CandidateKind::Phrase,
+                },
+            );
+        }
     }
 
     fn update(&self, committed: String) -> SessionUpdate {
@@ -563,6 +722,16 @@ impl Conversion {
 impl Choice {
     fn entry(&self) -> &Entry {
         &self.segment.entries[self.selected]
+    }
+
+    /// 候補になければ足して選ぶ
+    fn select(&mut self, surface: &str) {
+        let entries = &mut self.segment.entries;
+        push_new(entries, surface.to_string(), CandidateKind::Raw);
+        self.selected = entries
+            .iter()
+            .position(|e| e.surface == surface)
+            .unwrap_or(0);
     }
 }
 

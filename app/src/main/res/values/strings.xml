@@ -27,5 +27,16 @@
     <string name="learning_confirm">覚えた変換と、最近使った絵文字などをすべて消します。元には戻せません。</string>
     <string name="learning_clear_yes">消す</string>
     <string name="learning_cleared">消しました。</string>
+    <string name="data_title">単語と定型文</string>
+    <string name="data_note">変換で出てこない語や、よく使う文を登録します。書き出しと読み込みもここで行います。</string>
+    <string name="data_open">単語と定型文を編集</string>
+    <string name="clip_history">コピーした文を1時間だけ覚える</string>
+    <string name="exported">単語%1$d件、定型文%2$d件と設定を書き出しました。学習した内容は含みません。</string>
+    <string name="imported">%1$d件を足しました。すでにあったもの: %2$d件、読めなかった行: %3$d行</string>
+    <string name="file_failed">ファイルを読み書きできませんでした。</string>
+    <string name="speed_title">速さ</string>
+    <string name="speed_none">まだ打っていません。上の欄で打つと測れます。</string>
+    <string name="speed_result">キーを押してから画面に出るまで(直近%1$d回): 半分は%2$dミリ秒以内、95%%は%3$dミリ秒以内</string>
+    <string name="speed_read">測った値を読み直す</string>
     <string name="cancel">やめる</string>
 </resources>

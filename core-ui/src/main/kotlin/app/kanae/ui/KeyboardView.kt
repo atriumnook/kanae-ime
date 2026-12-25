@@ -1,6 +1,7 @@
 package app.kanae.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,8 @@ fun KeyboardView(
     settings: TypingSettings = TypingSettings(),
     symbols: SymbolBook = SymbolBook(),
     feedback: KeyFeedback = KeyFeedback.None,
+    /** パスワード管理アプリなどの候補。あれば、打っていない間の道具の代わりに出す */
+    suggestions: (@Composable () -> Unit)? = null,
 ) {
     val height = keyHeight * settings.heightPercent / 100
     val hand = if (state.isTablet) Hand.BOTH else settings.hand
@@ -43,7 +46,7 @@ fun KeyboardView(
             verticalAlignment = Alignment.Bottom,
         ) {
             if (hand == Hand.RIGHT) HandKeys(hand, onAction, height, Modifier.weight(HAND_SPACE))
-            Column(Modifier.weight(1f)) { Keyboard(state, onAction, height, hand, symbols) }
+            Column(Modifier.weight(1f)) { Keyboard(state, onAction, height, hand, symbols, suggestions) }
             if (hand == Hand.LEFT) HandKeys(hand, onAction, height, Modifier.weight(HAND_SPACE))
         }
     }
@@ -52,17 +55,33 @@ fun KeyboardView(
 private const val HAND_SPACE = 0.2f
 
 @Composable
-private fun Keyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp, hand: Hand, symbols: SymbolBook) {
+private fun Keyboard(
+    state: KeyboardUiState,
+    onAction: (KeyAction) -> Unit,
+    keyHeight: Dp,
+    hand: Hand,
+    symbols: SymbolBook,
+    suggestions: (@Composable () -> Unit)?,
+) {
     var expanded by remember(state.candidates.isEmpty()) { mutableStateOf(false) }
+    var showsSuggestions by remember(suggestions) { mutableStateOf(true) }
     val place = rememberSymbolPlace(state)
     val showsSymbols = state.pane == Pane.SYMBOLS && !state.isComposing
     // 一覧に替えても、キーボードの高さは変えない
     val height = keyHeight * if (state.isFlick || state.pane == Pane.NUMBERS) 4 else 5
     CandidateBar(state, onAction, expanded, { expanded = it }) {
-        if (showsSymbols) SymbolGroups(symbols, place) else Toolbar(state, hand, onAction)
+        when {
+            showsSymbols -> SymbolGroups(symbols, place)
+            suggestions != null && showsSuggestions -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { suggestions() }
+                BarButton(KeyIcon.CLOSE, "候補を閉じる") { showsSuggestions = false }
+            }
+            else -> Toolbar(state, hand, onAction)
+        }
     }
     when {
         expanded -> CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, height)
+        state.pane == Pane.CLIPS && !state.isComposing -> ClipPanel(state, onAction, height)
         showsSymbols -> SymbolPanel(state, symbols, place, onAction, height)
         state.isFlick || state.pane == Pane.NUMBERS -> FlickKeyboard(state, onAction, keyHeight)
         else -> QwertyKeyboard(state, onAction, keyHeight)

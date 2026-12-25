@@ -1,6 +1,8 @@
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
@@ -11,11 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -23,11 +31,16 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.kanae.bridge.LiveSettings
+import app.kanae.bridge.Phrase
 import app.kanae.bridge.RustInputEngine
+import app.kanae.bridge.UserWord
 import app.kanae.ime.Delay
+import app.kanae.ime.DictionaryScreen
+import app.kanae.ime.Entry
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.KeyboardController
 import app.kanae.ime.TextSink
+import app.kanae.ime.UserData
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.Direction
 import app.kanae.ui.Hand
@@ -235,9 +248,10 @@ class KeyboardViewTest {
         override fun setComposing(text: String, focus: IntRange?) = Unit
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = text.takeLast(max)
+        override fun selectedText() = ""
         override fun deleteBefore(length: Int) { text = text.dropLast(length) }
         override fun wantsCapital() = false
-        override fun endsWith(text: String) = false
+        override fun endsWith(text: String) = this.text.endsWith(text)
         override fun moveCursor(direction: Direction) = Unit
         override fun performEnter() = Unit
         override fun batch(block: () -> Unit) = block()
@@ -315,6 +329,47 @@ class KeyboardViewTest {
         assertEquals(listOf("か", "き"), actions.map { (it as KeyAction.Kana).text })
     }
 
+    @Test fun `コピーした文の一覧から入れ、定型文にして、消す`() {
+        drive { onCopied("会議は15時から"); onCopied("消す文") }
+        tap("コピーした文と定型文")
+        rule.onNodeWithText("会議は15時から").tap()
+        assertEquals("会議は15時から", sink.text)
+        rule.onAllNodesWithContentDescription("履歴から消す").onFirst().tap()
+        rule.onNodeWithText("消す文").assertDoesNotExist()
+        rule.onNodeWithContentDescription("定型文にする").tap()
+        rule.onNodeWithContentDescription("定型文にする").assertDoesNotExist()
+        rule.onNodeWithText("会議は15時から").assertExists()
+        tap("文字に戻る")
+        rule.onNodeWithContentDescription("あ").assertExists()
+    }
+
+    @Test fun `確定した直後だけ、道具の段に取り消しが出る`() {
+        drive { "きょう".forEach { onAction(KeyAction.Kana(it.toString())) } }
+        rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
+        tap("確定", "確定を取り消す", "確定", "改行")
+        rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
+    }
+
+    @Test fun `単語を足し、直し、消す`() {
+        var data by mutableStateOf(UserData())
+        rule.setContent { DictionaryScreen(data, { data = it }, {}, {}, null) }
+        rule.onNodeWithText("単語を足す").performClick()
+        rule.onNodeWithText("語").performTextInput("Kanae")
+        rule.onNodeWithText("保存").assertIsNotEnabled()
+        rule.onNodeWithText("読み").performTextInput("かなえ")
+        rule.onNodeWithText("品詞: 名詞").performClick()
+        rule.onNodeWithText("人名").performClick()
+        rule.onNodeWithText("保存").performClick()
+        assertEquals(listOf(UserWord("かなえ", "Kanae", "人名")), data.words)
+        rule.onNodeWithText("Kanae").performClick()
+        rule.onNodeWithText("読み").performTextReplacement("かな")
+        rule.onNodeWithText("保存").performClick()
+        assertEquals(listOf(UserWord("かな", "Kanae", "人名")), data.words)
+        rule.onNodeWithText("Kanae").performClick()
+        rule.onNodeWithText("消す").performClick()
+        assertEquals(UserData(), data)
+    }
+
     /** 本物の状態機械から作った画面を画像にする。目で見て確かめるためのもの */
     @Test fun `画面の画像を書き出す`() {
         val out = File(System.getProperty("screenshots")).apply { mkdirs() }
@@ -359,6 +414,28 @@ class KeyboardViewTest {
         shot("phone-one-hand", 360, 272, dark = false, settings = TypingSettings(hand = Hand.RIGHT)) { kana("きょう") }
         shot("phone-tall", 360, 336, dark = false, settings = TypingSettings(heightPercent = 130)) {}
         shot("phone-shift-lock", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.Shift); onAction(KeyAction.Shift) }
+        val clips = KeyAction.ShowPane(Pane.CLIPS)
+        shot("phone-clips-empty", 360, 272, dark = true) { onAction(clips) }
+        shot("phone-clips", 360, 272, dark = false) {
+            onCopied("東京都千代田区丸の内1丁目9番1号"); onCopied("打ち合わせは15時からに変わりました。\n場所は同じ会議室です。資料は前日までに送ってください。")
+            onAction(KeyAction.KeepClip("お世話になっております。")); onAction(clips)
+        }
+        shot("phone-undo", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Enter) }
+        shot("phone-selection", 360, 272, dark = false) { onSelectionChanged(hasSelection = true) }
+        fun page(name: String, data: UserData, initial: Entry? = null) {
+            val scene = ImageComposeScene(720, 1560, Density(2f)) {
+                MaterialTheme(lightColorScheme(), typography = typography) {
+                    Surface(Modifier.fillMaxSize()) { DictionaryScreen(data, {}, {}, {}, null, initial = initial) }
+                }
+            }
+            scene.render()
+            File(out, "$name.png").writeBytes(scene.render(1_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            scene.close()
+        }
+        val words = UserData(listOf(UserWord("かなえ", "Kanae", "固有名詞"), UserWord("けんしゅう", "検収", "名詞サ変")), listOf(Phrase("お世話になっております。", "おせわ")))
+        page("dictionary", words)
+        page("dictionary-empty", UserData())
+        page("dictionary-add", words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変")))
         shot("tablet-emoji", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(symbols) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }

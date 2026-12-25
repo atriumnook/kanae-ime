@@ -14,7 +14,7 @@ dictionary RomajiResult {
 };
 
 // Correction は「もしかして」: 打った読みや綴りの間違いを直した語
-enum CandidateKind { "Dictionary", "Prediction", "Correction", "Hiragana", "Katakana", "Raw" };
+enum CandidateKind { "Dictionary", "Prediction", "Correction", "Hiragana", "Katakana", "Raw", "Phrase" };
 
 dictionary Candidate {
   string surface;
@@ -56,6 +56,19 @@ dictionary LiveSettings {
   u32 min_chars;
 };
 
+// 自分で登録した単語。pos は Mozc の品詞の名前(「名詞」「人名」など)。知らない名前は名詞とみなす
+dictionary UserWord {
+  string reading;
+  string surface;
+  string pos;
+};
+
+// 読みを打つと先頭の候補に出す文。改行を含んでよい
+dictionary Phrase {
+  string reading;
+  string text;
+};
+
 enum ConverterKind { "Builtin", "Mozc" };
 
 [Error]
@@ -95,7 +108,17 @@ interface InputSession {
   // 未確定を捨て、前後の文脈も忘れる(カーソルが動いた、欄が替わった)
   SessionUpdate reset();
 
+  // 漢字かな交じりの文字列を読みに戻し、変換し直す。読みがわからなければ null
+  SessionUpdate? reconvert(string text);
+  // 漢字かな交じりの文字列の読み。わからなければ null
+  string? reading_of(string text);
+  // 直前の操作が確定なら、学習を取り消し、確定する前の状態に戻す。それ以外では null
+  SessionUpdate? undo_commit();
+
   void set_live(LiveSettings settings);
+  // 登録した単語をまるごと入れ替え、受け付けた件数を返す。覚えておくのは呼ぶ側の役目
+  u32 set_words(sequence<UserWord> words);
+  void set_phrases(sequence<Phrase> phrases);
   // 学習の記録も利用もしない欄で true にする
   void set_private(boolean is_private);
   // 直前の操作が確定なら、その確定で学習した内容を取り消して true を返す

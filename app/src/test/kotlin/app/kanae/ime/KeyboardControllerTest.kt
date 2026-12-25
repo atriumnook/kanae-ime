@@ -3,7 +3,9 @@ package app.kanae.ime
 import app.kanae.bridge.EngineState
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.LiveSettings
+import app.kanae.bridge.Phrase
 import app.kanae.bridge.RustInputEngine
+import app.kanae.bridge.UserWord
 import app.kanae.ui.ConversionStatus
 import app.kanae.ui.Direction
 import app.kanae.ui.KeyAction
@@ -16,6 +18,12 @@ import app.kanae.ui.KeyAction.Kana
 import app.kanae.ui.KeyAction.Modifier
 import app.kanae.ui.KeyAction.MoveCursor
 import app.kanae.ui.KeyAction.ResizeSegment
+import app.kanae.ui.KeyAction.Reconvert
+import app.kanae.ui.KeyAction.UndoCommit
+import app.kanae.ui.KeyAction.ShowPane
+import app.kanae.ui.KeyAction.Literal
+import app.kanae.ui.KeyAction.KeepClip
+import app.kanae.ui.KeyAction.ForgetClip
 import app.kanae.ui.KeyAction.Space
 import app.kanae.ui.KeyAction.ToggleLanguage
 import app.kanae.ui.KeyAction.ToggleQwerty
@@ -43,6 +51,8 @@ class KeyboardControllerTest {
         override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = if (hasSelection) null else text.takeLast(max)
+        var selected = ""
+        override fun selectedText() = selected
         override fun deleteBefore(length: Int) { text = text.dropLast(length) }
         /** 英字の欄のまね: 文頭だけ */
         override fun wantsCapital() = capitals && (text.isEmpty() || text.endsWith(". "))
@@ -375,5 +385,69 @@ class KeyboardControllerTest {
         controller.startField(FieldPolicy.of(0x1, 4), restarting = true)
         val state = controller.uiState
         assertEquals(Triple(false, Pane.SYMBOLS, EnterKind.SEND), Triple(state.isJapanese, state.pane, state.enter))
+    }
+
+    @Test fun `確定を取り消すと、確定する前の候補選びに戻る`() {
+        field.text = "前"
+        flick("きょう"); press(Space, Enter)
+        assertTrue(controller.uiState.canUndoCommit)
+        press(UndoCommit)
+        assertEquals("前" to "今日", field.text to field.pending)
+        assertTrue(controller.uiState.isConverting)
+        press(Enter)
+        assertEquals("前今日", field.text)
+    }
+
+    @Test fun `別の操作をしたか、入力先が変わっていたら、確定の取り消しはしない`() {
+        flick("きょう"); press(Space, Enter)
+        field.text = "ちがう"
+        press(UndoCommit)
+        assertEquals("ちがう" to "", field.text to field.pending)
+        flick("きょう"); press(Space, Enter, KeyAction.Symbol("→"))
+        assertTrue(!controller.uiState.canUndoCommit)
+    }
+
+    @Test fun `選んでいる文字を変換し直す`() {
+        controller.onSelectionChanged(hasSelection = true)
+        assertTrue(controller.uiState.hasSelection)
+        field.selected = "今日"
+        press(Reconvert)
+        assertEquals("今日", field.pending)
+        assertTrue(!controller.uiState.hasSelection)
+        press(Backspace)
+        assertEquals("きょう", field.pending)
+    }
+
+    @Test fun `登録した単語と定型文を候補に出す`() {
+        engine.setWords(listOf(UserWord("きょう", "京アニ")))
+        engine.setPhrases(listOf(Phrase("お世話になっております。", "おせわ"), Phrase("読みなし")))
+        flick("きょう")
+        assertEquals("京アニ", controller.uiState.candidates.first().text)
+        press(Enter); flick("おせわ")
+        assertEquals("お世話になっております。", controller.uiState.candidates.first().text)
+        press(ChooseCandidate(0))
+        assertEquals("きょうお世話になっております。", field.text)
+    }
+
+    @Test fun `コピーした文を入れ、定型文にして、消す`() {
+        controller.onCopied("一行目\n二行目"); controller.onCopied("消す文")
+        press(ShowPane(Pane.CLIPS))
+        flick("か"); press(Literal("一行目\n二行目"))
+        assertEquals("か一行目\n二行目", field.text)
+        press(KeepClip("一行目\n二行目"), ForgetClip("消す文"))
+        assertEquals(emptyList<String>(), controller.uiState.clips)
+        assertEquals(listOf(Phrase("一行目\n二行目")), memory.phrases)
+        assertEquals(listOf("一行目\n二行目"), controller.uiState.phrases)
+    }
+
+    @Test fun `パスワード欄では、コピーした文も定型文も取り消しも見せない`() {
+        memory.phrases = listOf(Phrase("定型文"))
+        controller.onCopied("コピーした文")
+        controller.startField(FieldPolicy.of(0x1 or 0x80), hasSelection = true)
+        type("a")
+        with(controller.uiState) {
+            assertEquals(emptyList<String>(), clips + phrases)
+            assertTrue(!canUndoCommit && !hasSelection)
+        }
     }
 }

@@ -10,6 +10,8 @@ interface TextSink {
     fun deleteBackward()
     /** カーソルの直前の、多くて [max] 文字。範囲を選んでいるときや、わからないときは null */
     fun textBefore(max: Int): String?
+    /** 選んでいる範囲の文字。なければ空 */
+    fun selectedText(): String
     fun deleteBefore(length: Int)
     /** 文頭など、入力先が大文字を求めている場所か */
     fun wantsCapital(): Boolean

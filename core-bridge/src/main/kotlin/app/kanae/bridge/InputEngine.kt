@@ -27,6 +27,16 @@ interface InputEngine : AutoCloseable {
     /** 未確定を捨て、前後の文脈も忘れる */
     fun reset(): EngineState
 
+    /** 漢字かな交じりの [text] を読みに戻し、変換し直す。読みがわからなければ null */
+    fun reconvert(text: String): EngineState?
+    fun readingOf(text: String): String?
+    /** 直前の操作が確定なら、学習を取り消し、確定する前の状態に戻す。それ以外では null */
+    fun undoCommit(): EngineState?
+
+    /** 登録した単語をまるごと入れ替え、受け付けた件数を返す。覚えておくのは呼ぶ側の役目 */
+    fun setWords(words: List<UserWord>): Int
+    fun setPhrases(phrases: List<Phrase>)
+
     fun setLive(settings: LiveSettings)
     /** true の間は、学習の記録も利用もしない */
     fun setPrivate(isPrivate: Boolean)
@@ -46,6 +56,12 @@ enum class Phase { TYPING, LIVE, CONVERTING }
 
 /** [isCorrection] は「もしかして」。打った読みや綴りの間違いを直した語 */
 data class Candidate(val text: String, val isCorrection: Boolean = false)
+
+/** 自分で登録した単語。[pos] は Mozc の品詞の名前。知らない名前は名詞とみなされる */
+data class UserWord(val reading: String, val surface: String, val pos: String = "名詞")
+
+/** 定型文。[reading] があれば、その読みを打ったときに先頭の候補になる。改行を含んでよい */
+data class Phrase(val text: String, val reading: String = "")
 
 /** 自動変換の設定。[minChars] は読みの文字数 */
 data class LiveSettings(val enabled: Boolean = true, val delayMs: Int = 250, val minChars: Int = 3)

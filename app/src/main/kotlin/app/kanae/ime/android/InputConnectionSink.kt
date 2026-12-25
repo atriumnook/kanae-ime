@@ -39,6 +39,8 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         return c.getTextBeforeCursor(max, 0)?.toString()
     }
 
+    override fun selectedText() = connection?.getSelectedText(0)?.toString().orEmpty()
+
     override fun deleteBefore(length: Int) {
         connection?.deleteSurroundingText(length, 0)
     }

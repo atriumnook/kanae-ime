@@ -9,12 +9,12 @@ mod romaji;
 mod session;
 mod supplement;
 
-pub use converter::{CandidateKind, ConverterKind};
+pub use converter::{CandidateKind, ConverterKind, UserWord};
 pub use detect::{LanguageGuess, detect_language};
 pub use dictionary::DictionaryError;
 pub use mozc::MozcError;
 pub use romaji::{RomajiResult, convert_romaji};
-pub use session::{Candidate, InputSession, LiveSettings, Phase, SessionUpdate, TextRange};
+pub use session::{Candidate, InputSession, LiveSettings, Phase, Phrase, SessionUpdate, TextRange};
 
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()

@@ -17,7 +17,7 @@ extern "C" {
 typedef struct KanaeMozc KanaeMozc;
 
 // 境界の形を変えたら上げる。呼ぶ側は一致しなければ使わない。
-#define KANAE_MOZC_ABI 1
+#define KANAE_MOZC_ABI 2
 uint32_t kanae_mozc_abi(void);
 
 // 学習した内容は profile_dir だけに置く。失敗したら NULL。
@@ -48,6 +48,12 @@ int kanae_mozc_undo_learning(KanaeMozc* h);
 
 // 前後関係を忘れる(カーソルが動いた、欄が替わったなど)。学習した内容は残る。
 void kanae_mozc_reset_context(KanaeMozc* h);
+// 登録した単語をまるごと入れ替える。単語を 0x1E、「読み、表記、品詞の名前」を 0x1F で区切る。
+// 知らない品詞は名詞として扱う。受け付けた件数を返す。ディスクには書かないので、開くたびに渡すこと。
+int kanae_mozc_set_words(KanaeMozc* h, const char* words);
+// 漢字かな交じりの文字列の読み。わからなければ NULL。返り値は kanae_mozc_free で解放する。
+char* kanae_mozc_reading(KanaeMozc* h, const char* text);
+
 // 学習した内容をディスクへ書く。
 void kanae_mozc_sync(KanaeMozc* h);
 // 学習した内容をすべて消す。

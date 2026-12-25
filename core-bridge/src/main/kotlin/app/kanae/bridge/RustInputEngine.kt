@@ -8,6 +8,8 @@ import app.kanae.bridge.ffi.MozcException
 import app.kanae.bridge.ffi.SessionUpdate
 import app.kanae.bridge.ffi.LiveSettings as FfiLiveSettings
 import app.kanae.bridge.ffi.Phase as FfiPhase
+import app.kanae.bridge.ffi.Phrase as FfiPhrase
+import app.kanae.bridge.ffi.UserWord as FfiUserWord
 
 /** Rust の `kanae-core` を UniFFI 経由で呼ぶ実装。 */
 class RustInputEngine(private val session: InputSession = InputSession()) : InputEngine {
@@ -27,6 +29,15 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun chooseCandidate(index: Int) = session.chooseCandidate(index.toUInt()).toState()
     override fun commit() = session.commit().toState()
     override fun reset() = session.reset().toState()
+
+    override fun reconvert(text: String) = session.reconvert(text)?.toState()
+    override fun readingOf(text: String) = session.readingOf(text)
+    override fun undoCommit() = session.undoCommit()?.toState()
+
+    override fun setWords(words: List<UserWord>) =
+        session.setWords(words.map { FfiUserWord(it.reading, it.surface, it.pos) }).toInt()
+    override fun setPhrases(phrases: List<Phrase>) =
+        session.setPhrases(phrases.filter { it.reading.isNotEmpty() }.map { FfiPhrase(it.reading, it.text) })
 
     override fun setLive(settings: LiveSettings) = session.setLive(
         FfiLiveSettings(settings.enabled, settings.delayMs.toUInt(), settings.minChars.toUInt()),

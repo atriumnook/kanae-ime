@@ -30,14 +30,25 @@ sealed interface KeyAction {
     data class Symbol(val text: String) : KeyAction
     data class SetHand(val hand: Hand) : KeyAction
     data object OpenSettings : KeyAction
+    /** 直前の確定を、確定する前の状態に戻す */
+    data object UndoCommit : KeyAction
+    /** 選んでいる範囲を変換し直す */
+    data object Reconvert : KeyAction
+    /** 選んでいる範囲を単語として登録する画面を開く */
+    data object RegisterWord : KeyAction
+    /** 単語と定型文の画面を開く */
+    data object OpenDictionary : KeyAction
+    /** コピーした文を定型文にする */
+    data class KeepClip(val text: String) : KeyAction
+    data class ForgetClip(val text: String) : KeyAction
 }
 
 enum class Direction { LEFT, UP, RIGHT, DOWN }
 
 enum class KeyboardLayout { FLICK_KANA, FLICK_LATIN, FULL_QWERTY, SPLIT_QWERTY }
 
-/** キーボードの本体に出すもの。[SYMBOLS] は絵文字・顔文字・記号の一覧 */
-enum class Pane { LETTERS, NUMBERS, SYMBOLS }
+/** キーボードの本体に出すもの。[SYMBOLS] は絵文字・顔文字・記号、[CLIPS] はコピーした文と定型文の一覧 */
+enum class Pane { LETTERS, NUMBERS, SYMBOLS, CLIPS }
 
 /** 数字だけを受け取る欄の種類。欄に合う字だけをテンキーに置く */
 enum class Keypad { NUMBER, PHONE }
@@ -89,6 +100,13 @@ data class KeyboardUiState(
     val status: ConversionStatus? = null,
     /** 新しいものが先 */
     val recentSymbols: List<String> = emptyList(),
+    /** 直前の操作が確定で、まだ取り消せる */
+    val canUndoCommit: Boolean = false,
+    /** 入力先で範囲を選んでいて、変換し直しや登録ができる */
+    val hasSelection: Boolean = false,
+    /** 新しいものが先 */
+    val clips: List<String> = emptyList(),
+    val phrases: List<String> = emptyList(),
 ) {
     val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
 }

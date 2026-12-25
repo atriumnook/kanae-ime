@@ -70,16 +70,22 @@ internal fun SymbolPanel(state: KeyboardUiState, book: SymbolBook, place: Symbol
                 if (items.any { it.isWord() }) Words(items, onPick) else Grid(items, onPick)
             }
         }
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            TapKey("文字に戻る", KeyStyle.FUNCTION, { onAction(KeyAction.ShowPane(Pane.LETTERS)) }, Modifier.weight(1f), waits = true) {
-                Text(if (state.isJapanese) "あ" else "ABC", color = it, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-            Row(Modifier.weight(4f), verticalAlignment = Alignment.CenterVertically) {
-                BarButton(KeyIcon.RECENT, "最近使ったもの", isOn = place.kind == null) { place.kind = null; place.group = 0 }
-                book.kinds.forEachIndexed { index, k -> Chip(k.name, index == place.kind) { place.kind = index; place.group = 0 } }
-            }
-            BackspaceKey(onAction, Modifier.weight(1f))
+        PanelKeys(state, onAction) {
+            BarButton(KeyIcon.RECENT, "最近使ったもの", isOn = place.kind == null) { place.kind = null; place.group = 0 }
+            book.kinds.forEachIndexed { index, k -> Chip(k.name, index == place.kind) { place.kind = index; place.group = 0 } }
         }
+    }
+}
+
+/** 一覧の下の段。左端で文字に戻り、右端で消す */
+@Composable
+internal fun PanelKeys(state: KeyboardUiState, onAction: (KeyAction) -> Unit, middle: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        TapKey("文字に戻る", KeyStyle.FUNCTION, { onAction(KeyAction.ShowPane(Pane.LETTERS)) }, Modifier.weight(1f), waits = true) {
+            Text(if (state.isJapanese) "あ" else "ABC", color = it, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Row(Modifier.weight(4f), verticalAlignment = Alignment.CenterVertically) { middle() }
+        BackspaceKey(onAction, Modifier.weight(1f))
     }
 }
 

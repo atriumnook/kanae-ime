@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "base/system_util.h"
@@ -20,9 +21,12 @@
 #include "converter/converter_interface.h"
 #include "converter/segments.h"
 #include "data_manager/oss/oss_data_manager.h"
+#include "dictionary/user_dictionary_util.h"
+#include "dictionary/user_pos.h"
 #include "engine/engine.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "protocol/user_dictionary_storage.pb.h"
 #include "request/conversion_request.h"
 #include "transliteration/transliteration.h"
 
@@ -226,6 +230,37 @@ void kanae_mozc_reset_context(KanaeMozc* h) {
   h->converter->ResetConversion(&h->conversion);
   h->converter->ResetConversion(&h->prediction);
   h->learned.clear();
+}
+
+int kanae_mozc_set_words(KanaeMozc* h, const char* words) {
+  using ::mozc::user_dictionary::UserDictionary;
+  mozc::user_dictionary::UserDictionaryStorage storage;
+  UserDictionary* dictionary = storage.add_dictionaries();
+  for (absl::string_view line : absl::StrSplit(words, '\x1E', absl::SkipEmpty())) {
+    const std::vector<std::string> fields = absl::StrSplit(line, '\x1F');
+    if (fields.size() != 3) continue;
+    UserDictionary::Entry entry;
+    entry.set_key(fields[0]);
+    entry.set_value(fields[1]);
+    const UserDictionary::PosType pos = mozc::dictionary::UserPos::ToPosType(fields[2]);
+    const bool known = UserDictionary::PosType_IsValid(pos) && pos != UserDictionary::NO_POS;
+    entry.set_pos(known ? pos : UserDictionary::NOUN);
+    if (mozc::user_dictionary::ValidateEntry(entry).ok()) *dictionary->add_entries() = std::move(entry);
+  }
+  h->engine->Wait();
+  // ファイルを通さずに渡す口は、試験用と名の付いたここにしかない
+  return h->engine->GetModulesForTesting().GetUserDictionary().Load(storage) ? dictionary->entries_size() : 0;
+}
+
+char* kanae_mozc_reading(KanaeMozc* h, const char* text) {
+  Segments segments;
+  if (!h->converter->StartReverseConversion(&segments, text)) return nullptr;
+  std::string out;
+  for (const Segment& segment : segments) {
+    if (segment.candidates_size() == 0) return nullptr;
+    absl::StrAppend(&out, segment.candidate(0).value);
+  }
+  return ToC(out);
 }
 
 void kanae_mozc_sync(KanaeMozc* h) { h->engine->Sync(); }
