@@ -1,26 +1,17 @@
-name: 署名鍵を作る(一時)
+name: 登録した鍵の確認(一時)
 on: { push: { branches: [tmp-signing-check] } }
 permissions: { contents: read, actions: read }
 jobs:
-  key:
+  sign:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: kanae-test-only-apk, run-id: 51753758907, github-token: "${{ github.token }}" }
-      - run: |
-          mkdir signing
-          K="$JAVA_HOME_21_X64/bin/keytool"; "$K" -version 2>&1 | head -1 || true; java -version 2>&1 | head -1
-          "$K" -genkeypair -storetype PKCS12 -keystore signing/kanae.p12 -storepass:env KANAE_SIGNING_KEY \
-            -alias kanae -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 36500 -dname CN=Kanae
-          "$K" -exportcert -keystore signing/kanae.p12 -storepass:env KANAE_SIGNING_KEY -alias kanae | sha256sum | cut -d' ' -f1 > signing/certificate.sha256
-          cat signing/certificate.sha256
-          openssl pkcs12 -in signing/kanae.p12 -passin env:KANAE_SIGNING_KEY -info -noout
+        with: { name: kanae-test-only-apk, run-id: 51766141258, github-token: "${{ github.token }}" }
+      - env:
+          KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
+        run: |
+          [ ${#KANAE_SIGNING_KEY} -gt 1000 ] && echo "RESULT: 鍵らしい長さ" || echo "RESULT: 短すぎる"
           tools/sign-apk.sh kanae.apk signed.apk
           tools/check-apk.sh signed.apk | tail -1
-          if KANAE_SIGNING_KEY=chigau-pasuwaado tools/sign-apk.sh kanae.apk x.apk 2>/dev/null; then echo "NG: 違うパスワードで開いた"; exit 1; fi
-      - uses: actions/upload-artifact@v4
-        with: { name: signing, path: signing, retention-days: 1 }
