@@ -38,7 +38,7 @@ fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<Q
         listOf(
             row(SYMBOLS[0].keys(), split),
             row(SYMBOLS[1].keys(), split, center = listOf(arrow(Direction.UP))),
-            row(SYMBOLS[2].keys() + backspace, split, center = horizontalArrows()),
+            row(SYMBOLS[2].keys() + backspace, split, center = horizontalArrows(state)),
         )
     } else {
         val shiftKey = KeySpec("", null, 1.5f, if (shift) KeyStyle.ACCENT else KeyStyle.FUNCTION, LocalAction.SHIFT, "シフト", KeyIcon.SHIFT)
@@ -46,7 +46,7 @@ fun qwertyRows(state: KeyboardUiState, shift: Boolean, symbols: Boolean): List<Q
         listOf(
             row(letters[0], split),
             row(listOf(gap()) + letters[1] + gap(), split, center = listOf(arrow(Direction.UP))),
-            row(listOf(shiftKey) + letters[2] + backspace, split, center = horizontalArrows()),
+            row(listOf(shiftKey) + letters[2] + backspace, split, center = horizontalArrows(state)),
         )
     }
     return listOf(digits) + body + bottomRow(state, symbols, split)
@@ -79,7 +79,7 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
     val end = buildList {
         addAll(punctuation)
         if (state.isTablet) {
-            Direction.entries.forEach { add(arrow(it)) }
+            Direction.entries.forEach { add(arrow(it, state.isConverting)) }
             add(function("分割", KeyAction.ToggleSplit, "分割配列に切り替え", 1.2f))
         }
         add(enter)
@@ -100,10 +100,11 @@ private fun String.keys() = map { KeySpec(it.toString(), KeyAction.Character(it.
 private fun gap() = KeySpec("", null, 0.5f)
 private fun function(label: String, action: KeyAction, description: String, weight: Float = 1f, icon: KeyIcon? = null) =
     KeySpec(label, action, weight, KeyStyle.FUNCTION, description = description, icon = icon)
-private fun horizontalArrows() = listOf(arrow(Direction.LEFT), arrow(Direction.RIGHT))
-private fun arrow(d: Direction) = when (d) {
-    Direction.LEFT -> function("←", KeyAction.MoveCursor(d), "カーソルを左へ")
+private fun horizontalArrows(state: KeyboardUiState) =
+    listOf(arrow(Direction.LEFT, state.isConverting), arrow(Direction.RIGHT, state.isConverting))
+private fun arrow(d: Direction, isConverting: Boolean = false) = when (d) {
+    Direction.LEFT -> function("←", horizontalArrow(d, isConverting), horizontalArrowDescription(d, isConverting))
     Direction.UP -> function("↑", KeyAction.MoveCursor(d), "カーソルを上へ")
-    Direction.RIGHT -> function("→", KeyAction.MoveCursor(d), "カーソルを右へ")
+    Direction.RIGHT -> function("→", horizontalArrow(d, isConverting), horizontalArrowDescription(d, isConverting))
     Direction.DOWN -> function("↓", KeyAction.MoveCursor(d), "カーソルを下へ")
 }

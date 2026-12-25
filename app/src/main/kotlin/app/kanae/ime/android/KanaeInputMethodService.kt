@@ -14,24 +14,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.kanae.bridge.InputEngine
-import app.kanae.bridge.RustInputEngine
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.KeyboardController
-import app.kanae.ime.QwertyChoice
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.isTablet
 
 class KanaeInputMethodService : InputMethodService() {
     private val owner = ImeLifecycleOwner()
-    private lateinit var engine: InputEngine
+    private val preferences by lazy { KeyboardPreferences(this) }
     private lateinit var controller: KeyboardController
 
     override fun onCreate() {
         super.onCreate()
         owner.handle(Lifecycle.Event.ON_CREATE)
-        engine = RustInputEngine()
-        controller = KeyboardController(engine, InputConnectionSink(this), loadQwerty(), ::saveQwerty)
+        controller = KeyboardController(
+            SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), preferences.qwerty,
+        ) { preferences.qwerty = it }
         updateScreen(resources.configuration)
     }
 
@@ -57,7 +55,9 @@ class KanaeInputMethodService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        controller.startField(FieldPolicy.of(info.inputType), restarting)
+        // 設定画面で変えた値を、次に開いたときから使う
+        SharedEngine.get(this).setLive(preferences.live)
+        controller.startField(FieldPolicy.of(info.inputType, info.imeOptions), restarting)
         owner.handle(Lifecycle.Event.ON_RESUME)
     }
 
@@ -90,7 +90,6 @@ class KanaeInputMethodService : InputMethodService() {
     override fun onDestroy() {
         super.onDestroy()
         owner.handle(Lifecycle.Event.ON_DESTROY)
-        engine.close()
     }
 
     private fun updateScreen(config: Configuration) = controller.setScreen(
@@ -105,23 +104,5 @@ class KanaeInputMethodService : InputMethodService() {
             orientation == Configuration.ORIENTATION_LANDSCAPE -> 36.dp
             else -> 52.dp
         }
-    }
-
-    /** 配列の好みだけを保存する。打った内容はどこにも保存しない。 */
-    private val preferences by lazy { getSharedPreferences("keyboard", MODE_PRIVATE) }
-
-    private fun loadQwerty() = QwertyChoice(
-        japanese = preferences.getBoolean(QWERTY_JAPANESE, false),
-        latin = preferences.getBoolean(QWERTY_LATIN, false),
-    )
-
-    private fun saveQwerty(choice: QwertyChoice) = preferences.edit()
-        .putBoolean(QWERTY_JAPANESE, choice.japanese)
-        .putBoolean(QWERTY_LATIN, choice.latin)
-        .apply()
-
-    private companion object {
-        const val QWERTY_JAPANESE = "qwerty_japanese"
-        const val QWERTY_LATIN = "qwerty_latin"
     }
 }

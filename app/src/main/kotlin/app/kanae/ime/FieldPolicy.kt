@@ -5,8 +5,9 @@ package app.kanae.ime
  *
  * [isDirect] の欄では打った文字をそのまま送り、変換エンジンに一切渡さない。
  * 候補・予測・学習・クリップボードの表示はどれもエンジンか候補バーを通るので、これで全部止まる。
+ * [isPrivate] の欄では変換はするが、学習の記録も利用もしない(ブラウザのシークレットタブなど)。
  */
-data class FieldPolicy(val isDirect: Boolean, val startsInLatin: Boolean) {
+data class FieldPolicy(val isDirect: Boolean, val startsInLatin: Boolean, val isPrivate: Boolean = false) {
     companion object {
         val DEFAULT = FieldPolicy(isDirect = false, startsInLatin = false)
 
@@ -24,7 +25,13 @@ data class FieldPolicy(val isDirect: Boolean, val startsInLatin: Boolean) {
         private const val TEXT_WEB_EMAIL = 0xd0
         private const val TEXT_WEB_PASSWORD = 0xe0
 
-        fun of(inputType: Int): FieldPolicy {
+        // android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        private const val NO_LEARNING = 0x01000000
+
+        fun of(inputType: Int, imeOptions: Int = 0): FieldPolicy =
+            ofType(inputType).copy(isPrivate = imeOptions and NO_LEARNING != 0)
+
+        private fun ofType(inputType: Int): FieldPolicy {
             val variation = inputType and MASK_VARIATION
             return when (inputType and MASK_CLASS) {
                 CLASS_TEXT -> when (variation) {

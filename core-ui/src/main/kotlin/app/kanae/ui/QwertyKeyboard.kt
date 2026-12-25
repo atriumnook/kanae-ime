@@ -40,11 +40,11 @@ internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Uni
         qwertyRows(state, shift, symbols).forEach { row ->
             Row(Modifier.fillMaxWidth().height(keyHeight)) {
                 if (row.right.isEmpty()) {
-                    Keys(row.left, onKey, onAction)
+                    Keys(row.left, state, onKey, onAction)
                 } else {
-                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.left, onKey, onAction) }
-                    CenterKeys(row.center, onKey, onAction)
-                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.right, onKey, onAction) }
+                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.left, state, onKey, onAction) }
+                    CenterKeys(row.center, state, onKey, onAction)
+                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.right, state, onKey, onAction) }
                 }
             }
         }
@@ -53,17 +53,17 @@ internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Uni
 
 /** 分割した中央。矢印キーを通常のキー幅でまん中に寄せる。 */
 @Composable
-private fun RowScope.CenterKeys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
+private fun RowScope.CenterKeys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
     Row(Modifier.weight(SPLIT_GAP)) {
         val side = (5f - keys.size) / 2
         Spacer(Modifier.weight(side))
-        Keys(keys, onKey, onAction)
+        Keys(keys, state, onKey, onAction)
         Spacer(Modifier.weight(side))
     }
 }
 
 @Composable
-private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
+private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
     keys.forEachIndexed { index, spec ->
         val modifier = Modifier.weight(spec.weight)
         // Shift で文字が変わっても同じキーとして扱い、押している途中の指を落とさない
@@ -73,6 +73,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onActio
                 spec.action == KeyAction.Space -> SpaceKey(
                     { Text(spec.label, color = it, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                     onAction,
+                    state.isConverting,
                     modifier,
                 )
                 else -> TapKey(
@@ -80,7 +81,7 @@ private fun RowScope.Keys(keys: List<KeySpec>, onKey: (KeySpec) -> Unit, onActio
                     spec.style,
                     { onKey(spec) },
                     modifier,
-                    repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor,
+                    repeats = spec.action == KeyAction.Backspace || spec.action is KeyAction.MoveCursor || spec.action is KeyAction.ResizeSegment,
                 ) {
                     val small = spec.label.length > 1
                     if (spec.icon != null) KeyIconImage(spec.icon, it) else Text(

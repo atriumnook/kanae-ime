@@ -7,4 +7,15 @@
     <string name="step_switch">2. Kanae に切り替える</string>
     <string name="try_text">3. ここで試し打ち</string>
     <string name="try_password">パスワード欄での動作を確かめる</string>
+    <string name="live_title">自動変換</string>
+    <string name="live_enabled">打つ手が止まったら自動で変換する</string>
+    <string name="live_delay">待ち時間: %1$dミリ秒</string>
+    <string name="live_min_chars">読みが%1$d文字になったら変換する</string>
+    <string name="learning_title">学習</string>
+    <string name="learning_note">選んだ候補を覚えて、次から上に出します。記録はこの端末のKanaeの中だけに置きます。パスワード欄やシークレットタブでは覚えません。</string>
+    <string name="learning_clear">覚えた内容をすべて消す</string>
+    <string name="learning_confirm">覚えた変換をすべて消します。元には戻せません。</string>
+    <string name="learning_clear_yes">消す</string>
+    <string name="learning_cleared">消しました。</string>
+    <string name="cancel">やめる</string>
 </resources>

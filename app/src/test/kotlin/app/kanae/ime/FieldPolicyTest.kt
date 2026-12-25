@@ -29,4 +29,11 @@ class FieldPolicyTest {
     }
 
     @Test fun `未確定文字列を扱えない欄は直接入力になる`() = assertTrue(FieldPolicy.of(0).isDirect)
+
+    @Test fun `学習しないよう頼まれた欄でも変換は使える`() {
+        val policy = FieldPolicy.of(0x1, imeOptions = 0x01000000 or 0x3)
+        assertTrue(policy.isPrivate)
+        assertFalse(policy.isDirect)
+        assertFalse(FieldPolicy.of(0x1, imeOptions = 0x3).isPrivate)
+    }
 }

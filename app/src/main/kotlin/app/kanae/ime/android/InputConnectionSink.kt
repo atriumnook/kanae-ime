@@ -1,6 +1,10 @@
 package app.kanae.ime.android
 
 import android.inputmethodservice.InputMethodService
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.UnderlineSpan
 import android.view.KeyEvent
 import app.kanae.ime.TextSink
 import app.kanae.ui.Direction
@@ -13,9 +17,17 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         connection?.commitText(text, 1)
     }
 
-    override fun setComposing(text: String) {
-        connection?.setComposingText(text, 1)
+    override fun setComposing(text: String, focus: IntRange?) {
+        connection?.setComposingText(if (focus == null) text else highlight(text, focus), 1)
     }
+
+    /** 選んでいる文節に背景をつける。下線は、何も指定しない場合と同じものを自分で引く */
+    private fun highlight(text: String, focus: IntRange) = SpannableString(text).apply {
+        setSpan(UnderlineSpan(), 0, length, COMPOSING)
+        setSpan(BackgroundColorSpan(FOCUS_COLOR), focus.first, focus.last + 1, COMPOSING)
+    }
+
+    override fun endsWith(text: String) = connection?.getTextBeforeCursor(text.length, 0)?.toString() == text
 
     /** キーイベントなら、範囲選択や絵文字の削除を入力先のアプリに任せられる */
     override fun deleteBackward() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -41,5 +53,11 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         } finally {
             c?.endBatchEdit()
         }
+    }
+
+    private companion object {
+        const val COMPOSING = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING
+        /** 明るい画面でも暗い画面でも字が読める、半透明の紫 */
+        const val FOCUS_COLOR = 0x597F67BE
     }
 }

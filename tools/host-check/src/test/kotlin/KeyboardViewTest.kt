@@ -20,10 +20,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.kanae.bridge.LiveSettings
 import app.kanae.bridge.RustInputEngine
+import app.kanae.ime.Delay
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.KeyboardController
 import app.kanae.ime.TextSink
+import app.kanae.ui.CandidateItem
 import app.kanae.ui.Direction
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
@@ -159,15 +162,39 @@ class KeyboardViewTest {
     }
 
     @Test fun `候補をタップすると番号が返る`() {
-        show(KeyboardUiState(isComposing = true, candidates = listOf("今日", "京")))
+        show(KeyboardUiState(isComposing = true, candidates = listOf("今日", "京").map(::CandidateItem)))
         rule.onNodeWithText("京").performClick()
         assertEquals(listOf<KeyAction>(KeyAction.ChooseCandidate(1)), actions)
     }
 
+    @Test fun `変換中は矢印が区切り、空白のスワイプが文節の移動になる`() {
+        show(KeyboardUiState(isComposing = true, isConverting = true))
+        touch("文節を短く") { down(center); up() }
+        touch("文節を長く") { down(center); up() }
+        flick("空白", 30f, 0f)
+        assertEquals(
+            listOf(KeyAction.ResizeSegment(longer = false), KeyAction.ResizeSegment(longer = true), KeyAction.FocusSegment(forward = true)),
+            actions,
+        )
+    }
+
+    /** すぐに動かす。画像では、待ったあとの画面を見たい */
+    private class NoDelay : Delay {
+        override fun start(ms: Long, block: () -> Unit) = block()
+        override fun cancel() = Unit
+    }
+
+    private fun engine(): RustInputEngine {
+        val mozc = System.getenv("KANAE_MOZC_LIBRARY") ?: return RustInputEngine()
+        val profile = kotlin.io.path.createTempDirectory("kanae").toString()
+        return RustInputEngine.withMozc(mozc, profile) { throw it }
+    }
+
     private class NullSink : TextSink {
         override fun commit(text: String) = Unit
-        override fun setComposing(text: String) = Unit
+        override fun setComposing(text: String, focus: IntRange?) = Unit
         override fun deleteBackward() = Unit
+        override fun endsWith(text: String) = false
         override fun moveCursor(direction: Direction) = Unit
         override fun performEnter() = Unit
         override fun batch(block: () -> Unit) = block()
@@ -183,8 +210,8 @@ class KeyboardViewTest {
                 Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
             ),
         )
-        fun shot(name: String, w: Int, h: Int, dark: Boolean, setup: KeyboardController.() -> Unit) {
-            val controller = KeyboardController(RustInputEngine(), NullSink())
+        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, setup: KeyboardController.() -> Unit) {
+            val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, NullSink(), NoDelay())
             controller.setup()
             val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
                 MaterialTheme(if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
@@ -197,12 +224,15 @@ class KeyboardViewTest {
         }
         fun KeyboardController.kana(s: String) = s.forEach { onAction(KeyAction.Kana(it.toString())) }
         fun KeyboardController.type(s: String) = s.forEach { onAction(KeyAction.Character(it.toString())) }
-        shot("phone-flick", 360, 256, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
-        shot("phone-flick-dark", 360, 256, dark = true) { kana("ぎっとはぶ") }
-        shot("phone-flick-latin", 360, 256, dark = false) { onAction(KeyAction.ToggleLanguage) }
-        shot("phone-qwerty-latin", 360, 308, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
-        shot("phone-password", 360, 308, dark = false) { startField(FieldPolicy.of(0x81)) }
-        shot("tablet-split", 1280, 318, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
-        shot("tablet-full", 800, 318, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
+        shot("phone-flick", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
+        shot("phone-segments", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.FocusSegment(true)) }
+        shot("phone-live", 360, 272, dark = false, live = true) { kana("きょうはいいてんきですね") }
+        shot("phone-correction", 360, 272, dark = true) { kana("しゅみれーしょん") }
+        shot("phone-flick-dark", 360, 272, dark = true) { kana("ぎっとはぶ") }
+        shot("phone-flick-latin", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage) }
+        shot("phone-qwerty-latin", 360, 324, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
+        shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)) }
+        shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
+        shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
     }
 }

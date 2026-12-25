@@ -133,25 +133,31 @@ internal fun FlickKeyCap(
     }
 }
 
-/** タップで空白・変換、左右スワイプでカーソル移動。 */
+/** タップで空白・変換、左右スワイプでカーソル移動。変換中のスワイプは、選ぶ文節を隣へ移す。 */
 @Composable
 internal fun SpaceKey(
     label: @Composable (Color) -> Unit,
     onAction: (KeyAction) -> Unit,
+    isConverting: Boolean,
     modifier: Modifier = Modifier,
     style: KeyStyle = KeyStyle.CHARACTER,
 ) {
     var pressed by remember { mutableStateOf(false) }
     val currentOnAction by rememberUpdatedState(onAction)
+    val currentIsConverting by rememberUpdatedState(isConverting)
     val gesture = Modifier.pointerInput(Unit) {
         val step = CURSOR_STEP.toPx()
         awaitEachGesture {
             val down = awaitFirstDown().also { it.consume() }
-            val swipe = SpaceSwipe(step)
+            val converting = currentIsConverting
+            val swipe = SpaceSwipe(if (converting) step * 2 else step)
             fun move(offset: Offset) {
                 val delta = swipe.update(offset.x)
-                val direction = if (delta < 0) Direction.LEFT else Direction.RIGHT
-                repeat(kotlin.math.abs(delta)) { currentOnAction(KeyAction.MoveCursor(direction)) }
+                val action = when {
+                    converting -> KeyAction.FocusSegment(forward = delta > 0)
+                    else -> KeyAction.MoveCursor(if (delta < 0) Direction.LEFT else Direction.RIGHT)
+                }
+                repeat(kotlin.math.abs(delta)) { currentOnAction(action) }
             }
             pressed = true
             try {

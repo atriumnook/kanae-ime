@@ -41,8 +41,12 @@ internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit
     Row(Modifier.fillMaxWidth().height(keyHeight * 4)) {
         Column(Modifier.weight(0.85f)) {
             FunctionKey(KeyIcon.QWERTY, "QWERTYに切り替え", Modifier.weight(1f)) { onAction(KeyAction.ToggleQwerty) }
-            FunctionKey("←", "カーソルを左へ", Modifier.weight(1f), repeats = true) { onAction(KeyAction.MoveCursor(Direction.LEFT)) }
-            FunctionKey("→", "カーソルを右へ", Modifier.weight(1f), repeats = true) { onAction(KeyAction.MoveCursor(Direction.RIGHT)) }
+            for ((label, direction) in listOf("←" to Direction.LEFT, "→" to Direction.RIGHT)) {
+                val description = horizontalArrowDescription(direction, state.isConverting)
+                FunctionKey(label, description, Modifier.weight(1f), repeats = true) {
+                    onAction(horizontalArrow(direction, state.isConverting))
+                }
+            }
             FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, Modifier.weight(1f)) { onAction(KeyAction.ToggleLanguage) }
         }
         // 言語が変わったら別のキーとして作り直し、押しかけの指で次の言語の文字を打たせない
@@ -66,8 +70,12 @@ internal fun FlickKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit
         Column(Modifier.weight(0.85f)) {
             FunctionKey(KeyIcon.BACKSPACE, "削除", Modifier.weight(1f), repeats = true) { onAction(KeyAction.Backspace) }
             SpaceKey(
-                { Text(if (state.isComposing) "変換" else "空白", color = it, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
+                {
+                    val label = if (state.isConverting) "次候補" else if (state.isComposing) "変換" else "空白"
+                    Text(label, color = it, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                },
                 onAction,
+                state.isConverting,
                 Modifier.weight(1f),
                 KeyStyle.FUNCTION,
             )
