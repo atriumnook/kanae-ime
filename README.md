@@ -1,17 +1,18 @@
 # Kanae
 
-完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.1(試作)。
+完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.2(Mozc による変換)。
 
 ## ビルド
 
 必要なもの: JDK 17 以上、Android SDK 36、NDK 27.3.13750724、Rust(stable)、`cargo install cargo-ndk --version 4.1.2 --locked`
 
 ```sh
+native/mozc-bridge/build.sh   # 変換エンジン。初回だけ、30分以上かかる
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。
+Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。Mozc は時間がかかるので別にしてある([native/mozc-bridge](native/mozc-bridge/README.md))。
 
 ## 試験
 
@@ -24,6 +25,7 @@ tools/device-check.py app/build/outputs/apk/debug/app-debug.apk  # エミュレ�
 ```
 
 `tools/host-check` は、先に `cd rust && cargo build -p kanae-core` が要る。画面の画像を `build/screenshots/` に出す。
+PC 向けにビルドした Mozc の場所を `KANAE_MOZC_LIBRARY` に入れると、`cargo test` と `host-check` が本物の変換でも確かめる。
 
 ## 境界
 
@@ -33,12 +35,23 @@ tools/device-check.py app/build/outputs/apk/debug/app-debug.apk  # エミュレ�
 
 ## v0.1 で決めたこと
 
-- パスワード・数字・電話の欄では、文字を変換エンジンに渡さず直接入力する。学習とクリップボード履歴は、まだ機能自体がない。
+- パスワード・数字・電話の欄では、文字を変換エンジンに渡さず直接入力する。クリップボード履歴は、まだ機能自体がない。
 - 地球儀のキーは日本語と英字の切り替えだけに使う。他のキーボードアプリへ移るキーは置かない(移るときは Android のキーボード切り替えを使う)。
 - スマートフォンの左上のキーで、12キーと QWERTY を切り替える。選択は言語ごとに端末に保存する。パスワードなどの直接入力の欄では、全部の記号が打てるように必ず QWERTY にする。
 - 英字の12キーは、中央・左・上・右の順に英字、下に電話と同じ並びの数字を置く。
 - 記号のキーは文字ではなく単色の線で描く。書体にない字は端末の絵文字で補われ、色が付くことがあるため。
 - 英語と判定した語の後ろの空白キーは、変換せずに語を確定して半角空白を入れる。
 - 文の途中での日英の切り分けはしない。判定は未確定の1かたまりごと(Phase 3 で扱う)。
-- 辞書は自作の約190語。Phase 2 で Mozc に置き換える。
 - 書体は IBM Plex Sans JP 3.0.0(Regular と Medium)。SIL OFL 1.1 で、名前「Plex」が予約されているため、字を間引かず公式の npm パッケージの WOFF2 を TTF に戻しただけで同梱する。ライセンス文は APK の `assets/licenses/` に入る。
+
+## v0.2 で決めたこと
+
+- Mozc は公式のソースをコミットで固定し、変換エンジンと辞書だけを `libkanae_mozc.so` にまとめる。Mozc の画面やサーバーは入れない。
+- Mozc を読み込めなかったときは自作の約190語の辞書で動き、候補バーに「仮辞書」と出す。黙って切り替えない。
+- 変換中の矢印キーは文節を短く・長くする。空白キーを左右に滑らせると文節を移る。候補をタップすると次の文節へ進む。
+- 自動変換は、打つのを止めて250ミリ秒、3文字から。設定で切るか、150〜400ミリ秒と1〜8文字の範囲で変えられる。続けて打つと変換前の読みに戻って続きを打てる。
+- 数字と英字は半角で出す。
+- 学習は端末内の `filesDir/mozc` だけに置く。パスワードの欄と、アプリが学習しないよう求めた欄(シークレットタブなど)では、学習も履歴の利用もしない。
+- 確定した直後に削除キーを押すと、その確定で覚えた内容をまとめて取り消す。Mozkey は、末尾だけ消したときに残った部分の学習を残すが、Kanae はまだ分けない。
+- 「もしかして」は Mozc 自身の表に、外来語19語の表(`rust/kanae-core/data/corrections.tsv`)を足したもの。
+- `libkanae_mozc.so` に入るソフトウェアと辞書のライセンス文は、APK の `assets/licenses/Mozc.txt` にまとめる。
