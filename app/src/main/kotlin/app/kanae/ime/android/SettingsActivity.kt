@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
@@ -34,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +48,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.kanae.bridge.LiveSettings
 import app.kanae.ime.R
+import app.kanae.ime.TrialState
 import app.kanae.ime.ZenzExample
-import app.kanae.ime.ZenzResult
-import app.kanae.ime.ZenzTrial
 import app.kanae.ime.msWithin
 import app.kanae.ui.Hand
 import app.kanae.ui.Shade
@@ -235,50 +234,28 @@ private fun ZenzSection(preferences: KeyboardPreferences) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var enabled by remember { mutableStateOf(preferences.zenz) }
-    var trying by remember { mutableStateOf<Int?>(null) }
-    var results by remember { mutableStateOf(emptyList<ZenzResult>()) }
-    var failed by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf(TrialState()) }
     val examples = remember { context.assets.open("zenz_examples.tsv").bufferedReader().use { ZenzExample.parse(it.readText()) } }
-    val trial = remember { ZenzTrial(SharedEngine.get(context)) }
-
-    fun tryFrom(index: Int, done: List<ZenzResult>) {
-        trying = index.takeIf { it < examples.size }
-        val example = examples.getOrNull(index)
-        if (example == null) {
-            results = done
-            return
-        }
-        val (before, draft) = trial.convert(example)
-        if (draft == null) return tryFrom(index + 1, done + ZenzResult(example.context, before, before, 0))
-        SharedZenz.run(context, {
-            val start = SystemClock.elapsedRealtime()
-            it.refine(draft, example.context, TRY_LIMIT_MS).joinToString("") to SystemClock.elapsedRealtime() - start
-        }) { answer ->
-            if (answer == null) { trying = null; failed = true } else {
-                tryFrom(index + 1, done + ZenzResult(example.context, before, answer.first, answer.second))
-            }
-        }
-    }
+    val trial = remember { SharedZenz.trial(context) }
+    DisposableEffect(Unit) { onDispose { trial.stop() } }
 
     Text(stringResource(R.string.zenz_title), style = MaterialTheme.typography.titleLarge)
     Text(stringResource(R.string.zenz_note))
     SwitchRow(R.string.zenz_enabled, enabled) { enabled = it; preferences.zenz = it }
     Text(stringResource(R.string.zenz_try_note))
     // 変換エンジンはキーボードと共有しているので、打ちかけの文字を先に確定させる
-    OutlinedButton({ focus.clearFocus(); failed = false; tryFrom(0, emptyList()) }, Modifier.fillMaxWidth(), enabled = trying == null) {
+    OutlinedButton({ focus.clearFocus(); trial.start(examples) { state = it } }, Modifier.fillMaxWidth(), enabled = !state.isRunning) {
         Text(stringResource(R.string.zenz_try))
     }
-    trying?.let { Text(stringResource(R.string.zenz_trying, it + 1, examples.size)) }
-    if (failed) Text(stringResource(R.string.zenz_failed))
-    if (results.isEmpty() || trying != null) return
-    Text(stringResource(R.string.zenz_result, results.size, results.count { it.before != it.after }, results.msWithin(50), results.msWithin(95)))
+    val results = state.results
+    if (state.isRunning) Text(stringResource(R.string.zenz_trying, results.size + 1, examples.size))
+    if (state.isFailed) Text(stringResource(R.string.zenz_failed))
+    if (results.isEmpty()) return
+    if (!state.isRunning) Text(stringResource(R.string.zenz_result, results.size, results.count { it.before != it.after }, results.msWithin(50), results.msWithin(95)))
     for (r in results) {
         Text(if (r.before == r.after) stringResource(R.string.zenz_same, r.context, r.after) else stringResource(R.string.zenz_changed, r.context, r.before, r.after))
     }
 }
-
-/** 速さを測るときは、途中でやめさせない */
-private const val TRY_LIMIT_MS = 10_000
 
 @Composable
 private fun DataSection(preferences: KeyboardPreferences, openDictionary: () -> Unit) {

@@ -252,7 +252,11 @@ class KanaeInputMethodService : InputMethodService() {
         controller.suggestsWords = preferences.typing.englishWords
         updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
-        if (preferences.zenz && SharedZenz.isIncluded(this)) SharedZenz.prepare(this)
+        if (SharedZenz.isIncluded(this)) {
+            // 同じ変換エンジンを使うので、打つ方を先にする
+            if (info.inputType != InputType.TYPE_NULL) SharedZenz.trial(this).stop()
+            if (preferences.zenz) SharedZenz.prepare(this)
+        }
         controller.startField(
             FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions).startingIn(preferences.appLanguages[info.packageName]),
             restarting, hasSelection = info.initialSelStart != info.initialSelEnd,

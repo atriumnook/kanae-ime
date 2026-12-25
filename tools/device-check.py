@@ -15,6 +15,7 @@ from pathlib import Path
 PACKAGE = sys.argv[2] if len(sys.argv) > 2 else "app.kanae.ime"
 HAS_ZENZ = PACKAGE.endswith(".zenz")
 # Android は、アプリの名前で始まるときだけ省いた形で返す
+NAME = "Kanae Zenz" if HAS_ZENZ else "Kanae"
 ANDROID = "app.kanae.ime.android" if HAS_ZENZ else ".android"
 IME = f"{PACKAGE}/{ANDROID}.KanaeInputMethodService"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
@@ -235,28 +236,27 @@ def zenz():
     open_app(size, density)
     print("Zenz")
     settings_item(size, "Zenzを試す")
-    wait("結果", lambda ns: any("文が変わりました" in n.text for n in ns), 240)
-    x, y = (int(n) for n in size.split("x"))
-    lines = []
-    for _ in range(6):
-        for n in screen():
-            if n.package == PACKAGE and ("【" in n.text or "文が変わりました" in n.text) and n.text not in lines:
-                lines.append(n.text)
-        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 800")
-        time.sleep(1)
-    print("  " + "\n  ".join(lines))
+    # 仮想端末では1文に何十秒もかかるので、全部は待たない
+    def results(nodes):
+        lines = [n.text for n in nodes if n.package == PACKAGE and "【" in n.text]
+        return lines if any("→" in line for line in lines) else None
+    print("  " + "\n  ".join(wait("選び直した文", results, 300)))
     shoot("zenz-trial")
-    assert any("→" in line for line in lines), "1つも選び直していない"
 
-    open_app(size, density)
-    press_all("このくすりか", density)
-    tap(key("濁点・半濁点・小文字"))
-    expect_text(0, "この薬が")
-    tap(key("確定"))
-    press_all("よくきく", density)
-    expect_text(0, "この薬がよく効く")
-    shown("AI 適用済み")
-    shoot("zenz-refined")
+    print("打っている間の選び直し")
+    shell("settings put global kanae_zenz_patience 60")
+    try:
+        open_app(size, density)
+        press_all("このくすりか", density)
+        tap(key("濁点・半濁点・小文字"))
+        wait("この薬が", lambda ns: fields(ns)[0].text == "この薬が", 90)
+        tap(key("確定"))
+        press_all("よくきく", density)
+        wait("選び直した変換", lambda ns: fields(ns)[0].text == "この薬がよく効く", 90)
+        shown("AI 適用済み")
+        shoot("zenz-refined")
+    finally:
+        shell("settings delete global kanae_zenz_patience")
 
 
 def phone():
@@ -593,10 +593,10 @@ def rules():
         open_app(size, density)
         settings_item(size, "アプリごとの始める言語")
         def find(ns):
-            app = next((n for n in ns if n.text == "Kanae"), None)
+            app = next((n for n in ns if n.text == NAME), None)
             return app and next((n for n in ns if n.text == choice and n.box[1] >= app.box[3]), None)
         shown("おまかせ")
-        tap(scroll_to(size, f"Kanae の{choice}", find))
+        tap(scroll_to(size, f"{NAME} の{choice}", find))
         shoot(f"apps-{first}")
         open_app(size, density)
         key(first)
