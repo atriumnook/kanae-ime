@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 PACKAGE = "app.kanae.ime"
@@ -277,6 +278,7 @@ def daily():
     tap(key("確定"))
     tap(key("絵文字・顔文字・記号"))
     tap(shown("記号"))
+    tap(shown("矢印・番号"))
     tap(candidate("→"))
     tap(shown("絵文字"))
     face = wait("絵文字", lambda ns: next(
@@ -328,24 +330,34 @@ def tablet():
         expect_ime()
 
 
+def dark():
+    print("ダークテーマ")
+    shell("cmd uimode night yes")
+    phone()
+
+
+def passes(check):
+    try:
+        check()
+        return True
+    except Exception:
+        traceback.print_exc()
+        print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
+        print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | grep -v NodeInfoDumper | tail -40", check=False))
+        return False
+
+
 def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
     print(adb("install", "-r", "-t", sys.argv[1]))
     shell("settings put secure show_ime_with_hard_keyboard 1")
     shell("logcat -c")
     try:
-        mozc()
-        phone()
-        daily()
-        tablet()
-        print("ダークテーマ")
-        shell("cmd uimode night yes")
-        phone()
+        # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
+        failed = [check.__name__ for check in (mozc, phone, daily, tablet, dark) if not passes(check)]
+        if failed:
+            sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")
-    except AssertionError:
-        print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
-        print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | tail -60", check=False))
-        raise
     finally:
         crash = shell("logcat -d -b crash", check=False)
         anr = shell(f"logcat -d | grep -E 'ANR in {PACKAGE}' || true", check=False)
