@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// native/mozc-bridge/build.sh が作る。Bazel で30分以上かかるので、Gradle からは作らない
+// native/mozc-bridge/build.sh が作る。Bazel で10分以上かかるので、Gradle からは作らない
 val mozcLibs = rootProject.layout.projectDirectory.dir("native/mozc-bridge/out")
 
 android {

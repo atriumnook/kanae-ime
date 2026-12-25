@@ -7,7 +7,7 @@
 必要なもの: JDK 17 以上、Android SDK 36、NDK 27.3.13750724、Rust(stable)、`cargo install cargo-ndk --version 4.1.2 --locked`
 
 ```sh
-native/mozc-bridge/build.sh   # 変換エンジン。初回だけ、30分以上かかる
+native/mozc-bridge/build.sh   # 変換エンジン。初回だけ、10分以上かかる
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
