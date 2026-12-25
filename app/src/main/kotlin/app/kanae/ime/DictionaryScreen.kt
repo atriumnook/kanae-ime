@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +65,8 @@ fun DictionaryScreen(
     message: String?,
     modifier: Modifier = Modifier,
     initial: Entry? = null,
+    /** 読みの欄に付ける、キーボードへの頼みごと */
+    readingOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     var showsPhrases by remember { mutableStateOf(initial is Entry.Fixed) }
     var query by remember { mutableStateOf("") }
@@ -102,12 +105,12 @@ fun DictionaryScreen(
     when (val entry = editing) {
         null -> Unit
         is Entry.Word -> WordDialog(
-            entry.value, isNew = entry.old == null,
+            entry.value, isNew = entry.old == null, readingOptions,
             save = { close(data.copy(words = data.words.replaced(entry.old, it))) },
             delete = { close(data.copy(words = data.words - it)) }, cancel = { close() },
         )
         is Entry.Fixed -> PhraseDialog(
-            entry.value, isNew = entry.old == null,
+            entry.value, isNew = entry.old == null, readingOptions,
             save = { close(data.copy(phrases = data.phrases.replaced(entry.old, it))) },
             delete = { close(data.copy(phrases = data.phrases - it)) }, cancel = { close() },
         )
@@ -133,19 +136,21 @@ private fun Item(title: String, note: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WordDialog(word: UserWord, isNew: Boolean, save: (UserWord) -> Unit, delete: (UserWord) -> Unit, cancel: () -> Unit) {
+private fun WordDialog(
+    word: UserWord, isNew: Boolean, readingOptions: KeyboardOptions, save: (UserWord) -> Unit, delete: (UserWord) -> Unit, cancel: () -> Unit,
+) {
     var reading by remember { mutableStateOf(word.reading) }
     var surface by remember { mutableStateOf(word.surface) }
     var part by remember { mutableStateOf(word.pos) }
     var choosing by remember { mutableStateOf(false) }
     EntryDialog(
         if (isNew) "単語を足す" else "単語を直す",
-        canSave = reading.isNotBlank() && surface.isNotBlank(),
+        canSave = reading.isNotBlank() && surface.isNotBlank() && !reading.hasKanji(),
         save = { save(UserWord(reading.trim().withoutTabs(), surface.trim().withoutTabs(), part)) },
         delete = if (isNew) null else ({ delete(word) }), cancel = cancel,
     ) {
         OutlinedTextField(surface, { surface = it }, Modifier.fillMaxWidth(), label = { Text("語") }, singleLine = true)
-        OutlinedTextField(reading, { reading = it }, Modifier.fillMaxWidth(), label = { Text("読み") }, singleLine = true)
+        ReadingField(reading, { reading = it }, "読み", readingOptions)
         Box {
             OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text("品詞: $part") }
             DropdownMenu(choosing, { choosing = false }) {
@@ -157,19 +162,31 @@ private fun WordDialog(word: UserWord, isNew: Boolean, save: (UserWord) -> Unit,
 }
 
 @Composable
-private fun PhraseDialog(phrase: Phrase, isNew: Boolean, save: (Phrase) -> Unit, delete: (Phrase) -> Unit, cancel: () -> Unit) {
+private fun PhraseDialog(
+    phrase: Phrase, isNew: Boolean, readingOptions: KeyboardOptions, save: (Phrase) -> Unit, delete: (Phrase) -> Unit, cancel: () -> Unit,
+) {
     var text by remember { mutableStateOf(phrase.text) }
     var reading by remember { mutableStateOf(phrase.reading) }
     EntryDialog(
         if (isNew) "定型文を足す" else "定型文を直す",
-        canSave = text.isNotBlank(),
+        canSave = text.isNotBlank() && !reading.hasKanji(),
         save = { save(Phrase(text, reading.trim().withoutTabs())) },
         delete = if (isNew) null else ({ delete(phrase) }), cancel = cancel,
     ) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("文") }, minLines = 3, maxLines = 6)
-        OutlinedTextField(reading, { reading = it }, Modifier.fillMaxWidth(), label = { Text("読み(なくてもよい)") }, singleLine = true)
+        ReadingField(reading, { reading = it }, "読み(なくてもよい)", readingOptions)
     }
 }
+
+/** 漢字が混ざった読みは打っても引けないので、保存する前に知らせる */
+@Composable
+private fun ReadingField(value: String, change: (String) -> Unit, label: String, options: KeyboardOptions) = OutlinedTextField(
+    value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, keyboardOptions = options,
+    isError = value.hasKanji(),
+    supportingText = if (value.hasKanji()) ({ Text("読みはひらがなで入れてください") }) else null,
+)
+
+private fun String.hasKanji() = codePoints().anyMatch(Character::isIdeographic)
 
 /** 1行に1語の形を崩す文字を除く */
 private fun String.withoutTabs() = replace(Regex("[\\t\\r\\n]+"), " ")

@@ -137,7 +137,7 @@ class KanaeInputMethodService : InputMethodService() {
         controller.autoCapitalize = preferences.typing.autoCapitalize
         if (!preferences.clipHistory) controller.clearClips()
         controller.startField(
-            FieldPolicy.of(info.inputType, info.imeOptions), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
+            FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
         )
         owner.handle(Lifecycle.Event.ON_RESUME)
     }
