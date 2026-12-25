@@ -54,7 +54,7 @@ PC 向けにビルドした Mozc の場所を `KANAE_MOZC_LIBRARY` に入れる�
 - 学習は端末内の `filesDir/mozc` だけに置く。パスワードの欄と、アプリが学習しないよう求めた欄(シークレットタブなど)では、学習も履歴の利用もしない。
 - 確定した直後に削除キーを押すと、その確定で覚えた内容をまとめて取り消す。Mozkey は、末尾だけ消したときに残った部分の学習を残すが、Kanae はまだ分けない。
 - 「もしかして」は Mozc 自身の表に、外来語19語の表(`rust/kanae-core/data/corrections.tsv`)を足したもの。
-- 端末に入れる APK は、CI が GitHub Actions の Secrets(`KANAE_SIGNING_KEY`)の鍵で署名した `kanae-apk`。同じ鍵の間は上書きで更新でき、学習も残る。手元でビルドした APK は署名が違うので、上書きできない。
-- 鍵は `tools/new-signing-key.ps1` を Windows の PowerShell に貼り付けて一度だけ動かして作り、Secrets とパスワード管理アプリの2か所に貼る。Secrets の値は後から読めないので、控えをなくすと上書きで更新できなくなる。
+- 端末に入れる APK は、CI が `signing/kanae.p12` の鍵で署名した `kanae-apk`。同じ鍵の間は上書きで更新でき、学習も残る。手元でビルドした APK は署名が違うので、上書きできない。
+- `signing/kanae.p12` は長いランダムなパスワードで暗号化してあり(PBES2、AES-256)、パスワードは GitHub Actions の Secrets(`KANAE_SIGNING_KEY`)だけに置く。Secrets の値は後から読めないので、パスワードの控えをなくすと、上書きで更新できなくなる。鍵は GitHub 上で作り、暗号化する前のものは残していない。
 - 12月25日に一時リポジトリへ置いた鍵(証明書 `06760e14…`)は Git の履歴に残っているが、使わない。
 - `libkanae_mozc.so` に入るソフトウェアと辞書のライセンス文は、APK の `assets/licenses/Mozc.txt` にまとめる。

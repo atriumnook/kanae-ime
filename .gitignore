@@ -8,6 +8,7 @@ target/
 captures/
 *.keystore
 *.p12
+!signing/kanae.p12
 *.pfx
 *.jks
 .kotlin/

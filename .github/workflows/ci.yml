@@ -56,7 +56,7 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Kotlin の試験、lint、APK
         run: ./gradlew test lintDebug :app:assembleDebug
-      # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
+      # 鍵のパスワードはこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
       - name: 署名
         id: sign
         env:
@@ -67,7 +67,7 @@ jobs:
             tools/sign-apk.sh "$built" kanae.apk
             echo name=kanae-apk >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::KANAE_SIGNING_KEY がないので、その場限りの鍵のまま。この APK は端末に入れない"
+            echo "::warning::KANAE_SIGNING_KEY(鍵のパスワード)がないので、その場限りの鍵のまま。この APK は端末に入れない"
             cp "$built" kanae.apk
             echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
           fi
