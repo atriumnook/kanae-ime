@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 使い方: tools/check-apk.sh <apk>
-# APK がネット権限を持たず、いつもの鍵で署名され、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
+# APK がネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
 set -euo pipefail
 apk=$(realpath "$1")
 sdk=${ANDROID_HOME:?ANDROID_HOME を設定してください}
@@ -10,12 +10,6 @@ fail() { echo "NG: $1" >&2; exit 1; }
 permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
-
-# app/signing/kanae.keystore の証明書。これが変わると、入れてある Kanae に上書きできない
-certificate=06760e1452b89eec91e0e787579fc196ac3c36da20df84d25e9d6e0805b69e02
-signers=$("$tools/apksigner" verify --print-certs "$apk")
-grep 'certificate SHA-256' <<<"$signers"
-grep -q "certificate SHA-256 digest: $certificate" <<<"$signers" || fail "いつもの鍵で署名されていない"
 
 for name in IBM-Plex-Sans-JP Mozc; do
     unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"

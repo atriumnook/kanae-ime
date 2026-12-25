@@ -39,6 +39,8 @@ jobs:
     needs: mozc
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      apk: ${{ steps.sign.outputs.name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -54,11 +56,26 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Kotlin の試験、lint、APK
         run: ./gradlew test lintDebug :app:assembleDebug
-      - run: tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
+      # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
+      - name: 署名
+        id: sign
+        env:
+          KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
+        run: |
+          built=app/build/outputs/apk/debug/app-debug.apk
+          if [ -n "$KANAE_SIGNING_KEY" ]; then
+            tools/sign-apk.sh "$built" kanae.apk
+            echo name=kanae-apk >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::KANAE_SIGNING_KEY がないので、その場限りの鍵のまま。この APK は端末に入れない"
+            cp "$built" kanae.apk
+            echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
+          fi
+      - run: tools/check-apk.sh kanae.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: kanae-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ steps.sign.outputs.name }}
+          path: kanae.apk
           retention-days: 14
 
   device:
@@ -75,7 +92,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: kanae-debug-apk
+          name: ${{ needs.build.outputs.apk }}
       - name: エミュレーターを起動
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
@@ -95,4 +112,4 @@ jobs:
             sleep 5
           done
           tail -50 emulator.log; exit 1
-      - run: python3 -u tools/device-check.py app-debug.apk
+      - run: python3 -u tools/device-check.py kanae.apk
