@@ -63,11 +63,11 @@ jobs:
           KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
         run: |
           built=app/build/outputs/apk/debug/app-debug.apk
-          if [ -n "$KANAE_SIGNING_KEY" ]; then
+          if [ -n "$KANAE_SIGNING_KEY" ] && [ -s signing/kanae.p12 ]; then
             tools/sign-apk.sh "$built" kanae.apk
             echo name=kanae-apk >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::KANAE_SIGNING_KEY(鍵のパスワード)がないので、その場限りの鍵のまま。この APK は端末に入れない"
+            echo "::warning::signing/kanae.p12 か、そのパスワード(KANAE_SIGNING_KEY)がないので、その場限りの鍵のまま。この APK は端末に入れない"
             cp "$built" kanae.apk
             echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
           fi
