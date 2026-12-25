@@ -119,6 +119,25 @@ enum DictionaryError { "InvalidJson" };
 [Error]
 enum MozcError { "LibraryNotFound", "VersionMismatch", "BrokenData" };
 
+[Error]
+enum ZenzError { "LibraryNotFound", "VersionMismatch", "BrokenModel" };
+
+// ある時点の変換の写し。Zenz が選び直している間も、入力は続けられる
+interface Draft {
+  // 計算の途中なら、やめさせる
+  void stop();
+};
+
+// 文脈に合う表記を選び直す言語モデル。読み込みにも計算にも時間がかかるので、画面とは別のスレッドで使う
+interface Zenz {
+  // fast_library は、新しい CPU の命令を使う版。この端末で動くなら、そちらを使う
+  [Throws=ZenzError]
+  constructor(string library, string fast_library, string model);
+  // draft の文節ごとの表記。context は、入力先でカーソルの前にある文。
+  // limit_ms が過ぎるか、draft を止めると、そこまでに選んだ分だけを替えて返す
+  sequence<string> refine(Draft draft, string context, u32 limit_ms);
+};
+
 interface InputSession {
   // 組み込みの小さな辞書を使う。試験と、Mozc を読めなかったときの代わり
   constructor();
@@ -148,6 +167,11 @@ interface InputSession {
   // 変換中に、選んでいる文節の区切りを1文字動かす
   SessionUpdate resize_segment(boolean longer);
   SessionUpdate convert_live();
+
+  // いまの変換の写し。自分で候補を選んだあとや、もう選び直したものなど、直さなくてよければ null
+  Draft? draft();
+  // 選び直した表記に替える。写したあとで何かが変わっていたら、何もせず null
+  SessionUpdate? apply(Draft draft, sequence<string> surfaces);
 
   // 変換中は、選んでいる文節をその候補に決めて次の文節へ進む。最後の文節なら全体を確定する
   SessionUpdate choose_candidate(u32 index);

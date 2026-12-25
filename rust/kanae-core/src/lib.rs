@@ -11,6 +11,7 @@ mod romaji;
 mod session;
 mod supplement;
 mod tables;
+mod zenz;
 
 pub use converter::{CandidateKind, ConverterKind, UserWord};
 pub use detect::{LanguageGuess, detect_language};
@@ -25,6 +26,7 @@ pub use tables::{
     LetterLayout, TableError, letter_layout_to_json, parse_letter_layout, parse_romaji_rules,
     romaji_rules_to_json,
 };
+pub use zenz::{Draft, Zenz, ZenzError};
 
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()

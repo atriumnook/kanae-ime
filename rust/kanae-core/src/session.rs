@@ -10,11 +10,14 @@ use crate::forms::{Form, spelling};
 use crate::mozc::{Mozc, MozcError};
 use crate::romaji::{RomajiResult, RomajiRule, Table, convert, parse};
 use crate::supplement::Supplement;
+use crate::zenz::{Draft, DraftSegment};
 
 /// これより長い読みは、予測、学習、自動変換に渡さない。打鍵を待たせないため
 const MAX_LIVE_CHARS: usize = 60;
 /// 予測がたくさん出ても、ひらがなをこの位置より後ろへは下げない
 const HIRAGANA_POSITION: usize = 3;
+/// 1つの文節で、文脈に合うかを比べる候補の数
+const MAX_COMPARED: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
@@ -91,8 +94,14 @@ struct Core {
     origin: Option<String>,
     phrases: Vec<Phrase>,
     pins: Vec<Pin>,
+    /// 登録した単語の、読みと表記
+    own_words: Vec<(String, String)>,
     /// 登録した単語のうち、英字のもの
     own_english: Vec<String>,
+    /// 操作のたびに増える。写しを取ったときから変わっていないかを見分ける
+    generation: u64,
+    /// いま打っている分について、文脈から選び直した文節の読みと表記
+    refined: Vec<(String, String)>,
 }
 
 /// 確定する前の状態。候補はエンジンが確定を境に忘れるので、読みと選んでいた表記だけを残す
@@ -131,6 +140,8 @@ enum View {
 struct Conversion {
     reading: String,
     segments: Vec<Choice>,
+    /// 自分で選んだか、もう選び直したので、あとから替えない
+    is_settled: bool,
 }
 
 struct Choice {
@@ -173,7 +184,10 @@ impl InputSession {
                 origin: None,
                 phrases: Vec::new(),
                 pins: Vec::new(),
+                own_words: Vec::new(),
                 own_english: Vec::new(),
+                generation: 0,
+                refined: Vec::new(),
             }),
         }
     }
@@ -220,6 +234,7 @@ impl InputSession {
         let mut core = self.lock();
         match &mut core.view {
             View::Converting { conversion, focus } => {
+                conversion.is_settled = true;
                 let choice = &mut conversion.segments[*focus];
                 choice.selected = (choice.selected + 1) % choice.segment.entries.len();
             }
@@ -231,6 +246,7 @@ impl InputSession {
     pub fn previous_candidate(&self) -> SessionUpdate {
         let mut core = self.lock();
         if let View::Converting { conversion, focus } = &mut core.view {
+            conversion.is_settled = true;
             let choice = &mut conversion.segments[*focus];
             let count = choice.segment.entries.len();
             choice.selected = (choice.selected + count - 1) % count;
@@ -262,6 +278,7 @@ impl InputSession {
     pub fn focus_segment(&self, forward: bool) -> SessionUpdate {
         let mut core = self.lock();
         if let View::Converting { conversion, focus } = &mut core.view {
+            conversion.is_settled = true;
             *focus = if forward {
                 (*focus + 1).min(conversion.segments.len() - 1)
             } else {
@@ -282,13 +299,52 @@ impl InputSession {
         if core.wants_live() {
             let reading = core.text.settled();
             core.view = match core.convert(&reading, &[]) {
-                Some(segments) => View::Live(Conversion::new(reading, segments)),
+                Some(segments) => View::Live(core.keep_refined(Conversion::new(reading, segments))),
                 None => View::Typing,
             };
             // 変換できなくても、同じ読みで呼び続けない
             core.live_held = true;
         }
         core.update(String::new())
+    }
+
+    pub fn draft(&self) -> Option<Arc<Draft>> {
+        let core = self.lock();
+        let conversion = match &core.view {
+            View::Converting { conversion, .. } => conversion,
+            // 続きを打っている間は、変換し直すまで待つ
+            View::Live(conversion) if core.live_tail().is_some_and(|t| t.is_empty()) => conversion,
+            _ => return None,
+        };
+        if conversion.is_settled || core.text.is_english() {
+            return None;
+        }
+        let segments: Vec<_> = conversion
+            .segments
+            .iter()
+            .map(|c| core.draft_segment(&c.segment))
+            .collect();
+        segments.iter().any(|s| !s.others.is_empty()).then(|| {
+            let reading = conversion.reading.clone();
+            Arc::new(Draft::new(core.generation, reading, segments))
+        })
+    }
+
+    pub fn apply(&self, draft: Arc<Draft>, surfaces: Vec<String>) -> Option<SessionUpdate> {
+        let mut core = self.lock();
+        if draft.generation != core.generation {
+            return None;
+        }
+        let (View::Live(conversion) | View::Converting { conversion, .. }) = &mut core.view else {
+            return None;
+        };
+        for (choice, surface) in conversion.segments.iter_mut().zip(&surfaces) {
+            choice.promote(surface);
+        }
+        conversion.is_settled = true;
+        let chosen = |c: &Choice| (c.segment.reading.clone(), c.entry().surface.clone());
+        core.refined = conversion.segments.iter().map(chosen).collect();
+        Some(core.update(String::new()))
     }
 
     pub fn choose_candidate(&self, index: u32) -> SessionUpdate {
@@ -301,6 +357,7 @@ impl InputSession {
                 return core.update(String::new());
             }
             choice.selected = index;
+            conversion.is_settled = true;
             if *focus < last {
                 *focus += 1;
                 return core.update(String::new());
@@ -355,6 +412,7 @@ impl InputSession {
             && let [only] = conversion.segments.as_mut_slice()
         {
             only.select(&text);
+            conversion.is_settled = true;
         }
         core.origin = Some(text);
         Some(core.update(String::new()))
@@ -376,6 +434,10 @@ impl InputSession {
 
     pub fn set_words(&self, words: Vec<UserWord>) -> u32 {
         let mut core = self.lock();
+        core.own_words = words
+            .iter()
+            .map(|w| (w.reading.clone(), w.surface.clone()))
+            .collect();
         core.own_english = words
             .iter()
             .map(|w| w.surface.clone())
@@ -487,6 +549,7 @@ impl Core {
         self.offers.clear();
         self.live_held = false;
         self.origin = None;
+        self.refined.clear();
     }
 
     /// 見えているとおりに確定し、確定した文字列を返す
@@ -581,12 +644,15 @@ impl Core {
         for (choice, surface) in conversion.segments.iter_mut().zip(surfaces) {
             choice.select(surface);
         }
+        // 区切りか表記を自分で決めたあとに通る
+        conversion.is_settled = true;
         Some(conversion)
     }
 
     /// 候補の出どころが変わったので、いまの入力のまま候補を作り直す。`gone` は、選び直さない表記
     fn rebuild(&mut self, gone: Option<&str>) {
         let was = self.snapshot().conversion;
+        self.refined.clear();
         self.offers = self.build_offers();
         let Some(was) = was else {
             return;
@@ -664,9 +730,61 @@ impl Core {
             self.convert_fully(&reading, &[])
         };
         self.view = View::Converting {
-            conversion: Conversion::new(reading, segments),
+            conversion: self.keep_refined(Conversion::new(reading, segments)),
             focus: 0,
         };
+    }
+
+    /// 先頭から、前に選び直したときと同じ文節には、同じ表記を使う。打つたびに表記が行き来しないようにする
+    fn keep_refined(&self, mut conversion: Conversion) -> Conversion {
+        let mut same = 0;
+        for (choice, (reading, surface)) in conversion.segments.iter_mut().zip(&self.refined) {
+            if choice.segment.reading != *reading {
+                break;
+            }
+            if !self.is_fixed(&choice.segment) {
+                choice.promote(surface);
+            }
+            same += 1;
+        }
+        conversion.is_settled = same == conversion.segments.len() && same == self.refined.len();
+        conversion
+    }
+
+    /// 先頭の候補が、自分で決めて登録したものか
+    fn is_fixed(&self, segment: &Segment) -> bool {
+        let Some(first) = segment.entries.first() else {
+            return true;
+        };
+        let surface = first.surface.as_str();
+        let is_own = |(r, s): &(String, String)| *r == segment.reading && s == surface;
+        first.kind == CandidateKind::Phrase
+            || self.pinned(&segment.reading).contains(&surface)
+            || self.own_words.iter().any(is_own)
+    }
+
+    fn draft_segment(&self, segment: &Segment) -> DraftSegment {
+        let first = &segment.entries[0];
+        let is_kana = segment
+            .reading
+            .chars()
+            .all(|c| matches!(c, 'ぁ'..='ゖ' | 'ー'));
+        let is_word = |e: &&Entry| {
+            use CandidateKind::{Dictionary, Hiragana, Katakana};
+            matches!(e.kind, Dictionary | Hiragana | Katakana)
+        };
+        let others = if is_kana && !self.is_fixed(segment) {
+            let others = segment.entries[1..].iter().filter(is_word);
+            let others = others.take(MAX_COMPARED - 1);
+            others.map(|e| e.surface.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        DraftSegment {
+            surface: first.surface.clone(),
+            others,
+            is_learned: first.is_learned,
+        }
     }
 
     /// 変換エンジンの結果に、自前の候補と固定した候補を加える
@@ -743,6 +861,7 @@ impl Core {
                 Err(_) => vec![kana_segment(&reading)],
             };
             let mut conversion = Conversion::new(reading.clone(), segments);
+            conversion.is_settled = true;
             for choice in &mut conversion.segments {
                 // 打ったままの形から始める
                 let typed = choice.segment.reading.clone();
@@ -758,6 +877,7 @@ impl Core {
         };
         let size = |c: &Choice| c.segment.reading.chars().count();
         let start = conversion.segments[..*focus].iter().map(size).sum();
+        conversion.is_settled = true;
         let choice = &mut conversion.segments[*focus];
         let typed = spelling(
             &self.text.table,
@@ -867,7 +987,8 @@ impl Core {
         pins.map(|p| p.surface.as_str()).collect()
     }
 
-    fn update(&self, committed: String) -> SessionUpdate {
+    fn update(&mut self, committed: String) -> SessionUpdate {
+        self.generation += 1;
         let mut update = SessionUpdate {
             committed,
             composing: self.text.unconverted(),
@@ -914,6 +1035,7 @@ impl Conversion {
         Self {
             reading,
             segments: segments.into_iter().map(choice).collect(),
+            is_settled: false,
         }
     }
 
@@ -928,6 +1050,15 @@ impl Conversion {
 impl Choice {
     fn entry(&self) -> &Entry {
         &self.segment.entries[self.selected]
+    }
+
+    /// 候補にあれば、先頭に移して選ぶ
+    fn promote(&mut self, surface: &str) {
+        let entries = &mut self.segment.entries;
+        if let Some(at) = entries.iter().position(|e| e.surface == surface) {
+            entries[..=at].rotate_right(1);
+            self.selected = 0;
+        }
     }
 
     /// 候補になければ足して選ぶ
