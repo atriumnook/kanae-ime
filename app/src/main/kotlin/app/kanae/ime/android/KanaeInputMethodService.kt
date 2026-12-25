@@ -251,7 +251,8 @@ class KanaeInputMethodService : InputMethodService() {
         updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
         controller.startField(
-            FieldPolicy.of(info.inputType, info.imeOptions).startingIn(preferences.appLanguages[info.packageName]), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
+            FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions).startingIn(preferences.appLanguages[info.packageName]),
+            restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
         )
     }
 

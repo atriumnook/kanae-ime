@@ -10,6 +10,7 @@ import app.kanae.ui.Keypad
  * [isDirect] の欄では打った文字をそのまま送り、変換エンジンに一切渡さない。
  * 候補・予測・学習・クリップボードの表示はどれもエンジンか候補バーを通るので、これで全部止まる。
  * [isPrivate] の欄では変換はするが、学習の記録も利用もしない(ブラウザのシークレットタブなど)。
+ * [isReading] の欄は単語の読みを入れるところで、打った仮名を勝手に変換しない。
  */
 data class FieldPolicy(
     val isDirect: Boolean,
@@ -20,14 +21,19 @@ data class FieldPolicy(
     /** 数字だけの欄なら、出すテンキーの種類 */
     val keypad: Keypad? = null,
     val enter: EnterKind = EnterKind.NEWLINE,
+    val isReading: Boolean = false,
 ) {
     /** アプリごとに決めた [language] で始める。決めていなければ null */
-    fun startingIn(language: Language?) = if (isDirect || language == null) this else copy(startsInLatin = language == Language.ENGLISH)
+    fun startingIn(language: Language?) =
+        if (isDirect || isReading || language == null) this else copy(startsInLatin = language == Language.ENGLISH)
 
     /** 打っている途中で改行キーの動作だけを変えるアプリがあるので、それは別の欄とみなさない */
     fun isSameField(other: FieldPolicy) = copy(enter = other.enter) == other
 
     companion object {
+        /** 読みの欄が EditorInfo.privateImeOptions で送ってくる目印 */
+        const val READING = "app.kanae.ime.reading"
+
         val DEFAULT = FieldPolicy(isDirect = false, startsInLatin = false, suggestsWords = true)
 
         // android.text.InputType と同じ値。端末なしで試験できるよう、ここに写している
@@ -51,8 +57,11 @@ data class FieldPolicy(
         private const val NO_ENTER_ACTION = 0x40000000
         private const val MASK_ACTION = 0x000000ff
 
-        fun of(inputType: Int, imeOptions: Int = 0): FieldPolicy =
-            ofType(inputType).copy(isPrivate = imeOptions and NO_LEARNING != 0, enter = enterOf(imeOptions))
+        /** [privateOptions] は EditorInfo.privateImeOptions。目印をコンマで区切って並べたもの */
+        fun of(inputType: Int, imeOptions: Int = 0, privateOptions: String? = null): FieldPolicy = ofType(inputType).copy(
+            isPrivate = imeOptions and NO_LEARNING != 0, enter = enterOf(imeOptions),
+            isReading = privateOptions?.split(",").orEmpty().any { it.trim() == READING },
+        )
 
         /** EditorInfo.IME_ACTION_* の値 */
         private fun enterOf(imeOptions: Int): EnterKind =

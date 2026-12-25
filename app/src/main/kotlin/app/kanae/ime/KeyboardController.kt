@@ -402,7 +402,7 @@ class KeyboardController(
             val shown = if (next.committed.isEmpty()) before.composing to before.focus else "" to null
             if (next.composing to next.focus != shown) sink.setComposing(next.composing, next.focus)
         }
-        next.liveAfterMs?.let { ms -> delay.start(ms) { apply(engine.convertLive()) } }
+        next.liveAfterMs?.takeUnless { policy.isReading }?.let { ms -> delay.start(ms) { apply(engine.convertLive()) } }
         render()
     }
 

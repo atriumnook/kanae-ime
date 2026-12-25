@@ -245,6 +245,17 @@ class KeyboardControllerTest {
         assertEquals("" to "は", field.text to field.focused)
     }
 
+    @Test fun `読みの欄では、手を止めても仮名のままで、前の欄が英字でも日本語で始まる`() {
+        engine.setLive(LiveSettings(enabled = true, delayMs = 250, minChars = 3))
+        controller.startField(FieldPolicy.DEFAULT)
+        press(ToggleLanguage)
+        controller.startField(FieldPolicy.DEFAULT.copy(isReading = true), restarting = true)
+        flick("きょう")
+        assertEquals(null, delay.ms)
+        press(Enter)
+        assertEquals("きょう", field.text)
+    }
+
     @Test fun `手を止めると自動で変換し、続きを打っても消えない`() {
         engine.setLive(LiveSettings(enabled = true, delayMs = 250, minChars = 3))
         flick("きょ")
