@@ -3,6 +3,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
@@ -11,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -38,17 +41,22 @@ import app.kanae.ime.Delay
 import app.kanae.ime.DictionaryScreen
 import app.kanae.ime.Entry
 import app.kanae.ime.FieldPolicy
+import app.kanae.ime.HardCode
+import app.kanae.ime.HardKey
 import app.kanae.ime.KeyboardController
 import app.kanae.ime.TextSink
 import app.kanae.ime.UserData
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.Direction
+import app.kanae.ui.FloatPlace
+import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.Hand
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.Pane
+import app.kanae.ui.SplitCenter
 import app.kanae.ui.SymbolBook
 import app.kanae.ui.TypingSettings
 import app.kanae.ui.kanaeTypography
@@ -371,6 +379,36 @@ class KeyboardViewTest {
     }
 
     /** 本物の状態機械から作った画面を画像にする。目で見て確かめるためのもの */
+    private fun float(density: Float, screen: Pair<Int, Int>, onMoved: (FloatPlace) -> Unit = {}, onBounds: (Rect) -> Unit = {}, typography: Typography = Typography(), setup: KeyboardController.() -> Unit = {}): ImageComposeScene {
+        val controller = KeyboardController(engine(), FakeSink(), NoDelay())
+        controller.setScreen(tablet = true, landscape = true, floating = true)
+        controller.setup()
+        return ImageComposeScene((screen.first * density).toInt(), (screen.second * density).toInt(), Density(density)) {
+            MaterialTheme(lightColorScheme(), typography = typography) {
+                FloatingKeyboard(FloatPlace(0.5f, 1f), onMoved, onBounds) { KeyboardView(controller.uiState, controller::onAction, keyHeight = 48.dp) }
+            }
+        }
+    }
+
+    @Test fun `浮かせたキーボードをつまみで動かすと、場所と範囲が伝わる`() {
+        var place: FloatPlace? = null
+        var bounds = Rect.Zero
+        val scene = float(1f, 1280 to 800, { place = it }, { bounds = it })
+        scene.render()
+        assertEquals(380f, bounds.width)
+        assertEquals(800f, bounds.bottom)
+        val from = Offset(bounds.center.x, bounds.bottom - 14)
+        scene.sendPointerEvent(PointerEventType.Press, from)
+        for (step in 1..10) scene.sendPointerEvent(PointerEventType.Move, from + Offset(-60f, -20f) * step.toFloat())
+        scene.sendPointerEvent(PointerEventType.Release, from + Offset(-600f, -200f))
+        scene.render(16_000_000)
+        // 左の端より外へは出ない
+        assertEquals(0f, place!!.x)
+        assertEquals(0f, bounds.left)
+        assertTrue("${bounds.bottom}", bounds.bottom in 590f..640f)
+        scene.close()
+    }
+
     @Test fun `画面の画像を書き出す`() {
         val out = File(System.getProperty("screenshots")).apply { mkdirs() }
         val fonts = File(System.getProperty("fonts"))
@@ -436,6 +474,19 @@ class KeyboardViewTest {
         page("dictionary", words)
         page("dictionary-empty", UserData())
         page("dictionary-add", words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変")))
+        float(2f, 800 to 330, typography = typography) { kana("きょう"); onAction(KeyAction.Space) }.apply {
+            render()
+            File(out, "tablet-floating.png").writeBytes(render(16_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            close()
+        }
+        shot("tablet-bar", 800, 50, dark = false) { setScreen(tablet = true, landscape = false); setHardware(true) }
+        shot("tablet-bar-numbers", 800, 50, dark = false) {
+            setScreen(tablet = true, landscape = false); setHardware(true); type("kyou"); repeat(3) { onHardKey(HardKey(HardCode.SPACE)) }
+        }
+        shot("tablet-split-numbers", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.SetCenter(SplitCenter.NUMBERS)) }
+        shot("tablet-split-clips", 1280, 334, dark = true) {
+            setScreen(tablet = true, landscape = true); onCopied("東京都千代田区丸の内1丁目9番1号"); onAction(KeyAction.KeepClip("お世話になっております。")); onAction(KeyAction.SetCenter(SplitCenter.CLIPS))
+        }
         shot("tablet-emoji", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(symbols) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }

@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 use crate::detect::{LanguageGuess, guess};
 use crate::dictionary::{Dictionary, DictionaryError, to_katakana};
+use crate::forms::{Form, spelling};
 use crate::mozc::{Mozc, MozcError};
 use crate::romaji::{convert_romaji, parse};
 use crate::supplement::Supplement;
@@ -77,6 +78,8 @@ struct Core {
     just_committed: bool,
     /// 直前の操作が確定なら、その前の状態
     before_commit: Option<Before>,
+    /// 変換し直しているなら、元の文字列
+    origin: Option<String>,
     phrases: Vec<Phrase>,
 }
 
@@ -154,6 +157,7 @@ impl InputSession {
                 live_held: false,
                 just_committed: false,
                 before_commit: None,
+                origin: None,
                 phrases: Vec::new(),
             }),
         }
@@ -207,6 +211,37 @@ impl InputSession {
             _ => core.start_conversion(),
         }
         core.update(String::new())
+    }
+
+    pub fn previous_candidate(&self) -> SessionUpdate {
+        let mut core = self.lock();
+        if let View::Converting { conversion, focus } = &mut core.view {
+            let choice = &mut conversion.segments[*focus];
+            let count = choice.segment.entries.len();
+            choice.selected = (choice.selected + count - 1) % count;
+        }
+        core.update(String::new())
+    }
+
+    pub fn transliterate(&self, form: Form) -> SessionUpdate {
+        let mut core = self.lock();
+        core.transliterate(form);
+        core.update(String::new())
+    }
+
+    pub fn cancel(&self) -> SessionUpdate {
+        let mut core = self.lock();
+        if !matches!(core.view, View::Typing) && core.origin.is_none() {
+            core.view = View::Typing;
+            // 取りやめた変換を、すぐ自動でやり直さない
+            core.live_held = true;
+            return core.update(String::new());
+        }
+        let origin = core.origin.take().unwrap_or_default();
+        core.clear();
+        core.just_committed = false;
+        core.before_commit = None;
+        core.update(origin)
     }
 
     pub fn focus_segment(&self, forward: bool) -> SessionUpdate {
@@ -309,6 +344,7 @@ impl InputSession {
         {
             only.select(&text);
         }
+        core.origin = Some(text);
         Some(core.update(String::new()))
     }
 
@@ -391,6 +427,7 @@ impl Core {
         self.view = View::Typing;
         self.offers.clear();
         self.live_held = false;
+        self.origin = None;
     }
 
     /// 見えているとおりに確定し、確定した文字列を返す
@@ -541,15 +578,9 @@ impl Core {
 
     /// 変換できなくても、かなでは確定できるようにする
     fn convert(&mut self, reading: &str, sizes: &[u8]) -> Vec<Segment> {
-        self.converter.convert(reading, sizes).unwrap_or_else(|| {
-            let mut entries = Vec::new();
-            push_new(&mut entries, reading.to_string(), CandidateKind::Hiragana);
-            push_new(&mut entries, to_katakana(reading), CandidateKind::Katakana);
-            vec![Segment {
-                reading: reading.to_string(),
-                entries,
-            }]
-        })
+        self.converter
+            .convert(reading, sizes)
+            .unwrap_or_else(|| vec![kana_segment(reading)])
     }
 
     fn resize(&mut self, longer: bool) {
@@ -585,6 +616,40 @@ impl Core {
             focus: focus.min(conversion.segments.len() - 1),
             conversion,
         };
+    }
+
+    fn transliterate(&mut self, form: Form) {
+        let reading = self.text.reading();
+        let chars = reading.chars().count();
+        if chars == 0 {
+            return;
+        }
+        // 変換する前なら、全体を1つの文節にする
+        if !matches!(self.view, View::Converting { .. }) {
+            let segments = match u8::try_from(chars) {
+                Ok(size) => self.convert(&reading, &[size]),
+                Err(_) => vec![kana_segment(&reading)],
+            };
+            let mut conversion = Conversion::new(reading.clone(), segments);
+            for choice in &mut conversion.segments {
+                // 打ったままの形から始める
+                let typed = choice.segment.reading.clone();
+                choice.select(&typed);
+            }
+            self.view = View::Converting {
+                conversion,
+                focus: 0,
+            };
+        }
+        let View::Converting { conversion, focus } = &mut self.view else {
+            return;
+        };
+        let size = |c: &Choice| c.segment.reading.chars().count();
+        let start = conversion.segments[..*focus].iter().map(size).sum();
+        let choice = &mut conversion.segments[*focus];
+        let typed = spelling(&self.text.kana, &self.text.ascii, start, size(choice));
+        let next = form.apply(&choice.segment.reading, &typed, &choice.entry().surface);
+        choice.select(&next);
     }
 
     /// 自動で変換した範囲の後ろに、読みのまま続いている部分
@@ -790,6 +855,16 @@ impl Text {
         } else {
             self.settled() + &convert_romaji(self.ascii.clone(), false).pending
         }
+    }
+}
+
+fn kana_segment(reading: &str) -> Segment {
+    let mut entries = Vec::new();
+    push_new(&mut entries, reading.to_string(), CandidateKind::Hiragana);
+    push_new(&mut entries, to_katakana(reading), CandidateKind::Katakana);
+    Segment {
+        reading: reading.to_string(),
+        entries,
     }
 }
 

@@ -13,6 +13,7 @@ import app.kanae.ui.CandidateItem
 import app.kanae.ui.ConversionStatus
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
+import app.kanae.ui.NUMBERED_CANDIDATES
 import app.kanae.ui.Pane
 import app.kanae.ui.Shift
 import app.kanae.ui.chooseLayout
@@ -28,6 +29,8 @@ class KeyboardController(
 ) {
     /** 英字で、文頭などを自動で大文字にする */
     var autoCapitalize = true
+    /** 外付けキーボードの Shift+空白で、日本語と英字を切り替える */
+    var shiftSpace = false
     var uiState by mutableStateOf(KeyboardUiState())
         private set
 
@@ -45,16 +48,79 @@ class KeyboardController(
     private var shiftIsAuto = false
     private var shiftedAtMs = 0L
     private var hasSelection = false
+    private var canFloat = false
+    private var floating = false
+    private var hardware = false
+    /** 外付けキーボードをつないでいても、画面のキーを出す */
+    private var keysWanted = false
+    /** 外付けキーボードで候補を送り始めた。ここから数字で選べる */
+    private var numbered = false
     private val clips = ClipHistory(nowMs)
 
     init { render() }
 
-    fun setScreen(tablet: Boolean, landscape: Boolean) {
-        this.tablet = tablet
+    /** 浮かせている間は幅が狭いので、タブレットでもスマートフォンの配列にする */
+    fun setScreen(tablet: Boolean, landscape: Boolean, floating: Boolean = false) {
+        this.tablet = tablet && !floating
+        canFloat = tablet
+        this.floating = tablet && floating
         this.landscape = landscape
-        if (tablet && pane == Pane.NUMBERS) pane = Pane.LETTERS
+        if (this.tablet && pane == Pane.NUMBERS) pane = Pane.LETTERS
         render()
     }
+
+    /** 外付けキーボードがつながっていて、画面のキーは要らない */
+    fun setHardware(hardware: Boolean) {
+        if (this.hardware == hardware) return
+        this.hardware = hardware
+        keysWanted = false
+        render()
+    }
+
+    /** 外付けキーボードのキーが押された */
+    fun onHardKey(key: HardKey): HardKeyResult {
+        val command = commandFor(
+            key,
+            HardKeyContext(
+                isJapanese = japanese,
+                isDirect = policy.isDirect,
+                isComposing = isComposing,
+                isConverting = isConverting,
+                isNumbered = numbered,
+                canUndoCommit = lastCommitted.isNotEmpty(),
+                hasSelection = hasSelection,
+                shiftSpace = shiftSpace,
+            ),
+        )
+        val wasConverting = isConverting
+        var result = HardKeyResult.HANDLED
+        when (command) {
+            is HardCommand.Press -> handle(command.action)
+            HardCommand.Next -> apply(engine.nextCandidate())
+            HardCommand.Previous -> if (isConverting) apply(engine.previousCandidate())
+            is HardCommand.Pick -> {
+                val index = numberedFrom() + command.number - 1
+                if (index in current.candidates.indices) apply(engine.chooseCandidate(index))
+            }
+            is HardCommand.Rewrite -> apply(engine.transliterate(command.form))
+            HardCommand.Cancel -> apply(engine.cancel())
+            is HardCommand.UseLanguage -> useLanguage(command.japanese)
+            HardCommand.CommitThenPass -> { commit(); forget(); result = HardKeyResult.RESEND }
+            HardCommand.Pass -> {
+                // 入力先が文を変えるので、直前の確定とのつながりは切れる
+                if (!policy.isDirect && lastCommitted.isNotEmpty()) forget()
+                result = HardKeyResult.PASS
+            }
+        }
+        numbered = isConverting && when (command) {
+            HardCommand.Next, HardCommand.Previous -> wasConverting
+            else -> false
+        }
+        render()
+        return result
+    }
+
+    private fun numberedFrom() = (current.selected ?: 0) / NUMBERED_CANDIDATES * NUMBERED_CANDIDATES
 
     /** [restarting] は、入力先が同じ欄のまま入力をやり直したとき。選んでいた日本語・英字は保つ。 */
     fun startField(policy: FieldPolicy, restarting: Boolean = false, hasSelection: Boolean = false) {
@@ -153,13 +219,7 @@ class KeyboardController(
             is KeyAction.MoveCursor -> { commit(); outside { sink.moveCursor(action.direction) } }
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
-            KeyAction.ToggleLanguage -> if (!policy.isDirect) {
-                commit()
-                japanese = !japanese
-                pane = Pane.LETTERS
-                shift = Shift.OFF
-                updateCapital()
-            }
+            KeyAction.ToggleLanguage -> useLanguage(!japanese)
             KeyAction.ToggleSplit -> split = !(split ?: landscape)
             KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); pane = Pane.LETTERS }
             KeyAction.UndoCommit -> undoCommit()
@@ -169,9 +229,20 @@ class KeyboardController(
                 clips.remove(action.text)
             }
             is KeyAction.ForgetClip -> clips.remove(action.text)
+            KeyAction.ToggleKeys -> keysWanted = !keysWanted
+            is KeyAction.SetCenter -> memory.splitCenter = action.center
             // キーボードの外のこと。サービスが受け持つ
-            is KeyAction.SetHand, KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
+            is KeyAction.SetHand, KeyAction.ToggleFloating, KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
         }
+    }
+
+    private fun useLanguage(japanese: Boolean) {
+        if (policy.isDirect || this.japanese == japanese) return
+        commit()
+        this.japanese = japanese
+        pane = Pane.LETTERS
+        shift = Shift.OFF
+        updateCapital()
     }
 
     private val isComposing get() = current.composing.isNotEmpty()
@@ -286,6 +357,12 @@ class KeyboardController(
             hasSelection = hasSelection && !policy.isDirect && !isComposing,
             clips = if (policy.isDirect) emptyList() else clips.texts,
             phrases = if (policy.isDirect) emptyList() else memory.phrases.map { it.text },
+            center = memory.splitCenter,
+            canFloat = canFloat,
+            isFloating = floating,
+            hasHardware = hardware,
+            isBarOnly = hardware && !keysWanted,
+            numberedFrom = if (numbered) numberedFrom() else null,
         )
     }
 

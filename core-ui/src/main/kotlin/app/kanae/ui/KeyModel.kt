@@ -41,6 +41,11 @@ sealed interface KeyAction {
     /** コピーした文を定型文にする */
     data class KeepClip(val text: String) : KeyAction
     data class ForgetClip(val text: String) : KeyAction
+    /** タブレットで、キーボードを浮かせて動かせるようにするか、下に戻す */
+    data object ToggleFloating : KeyAction
+    /** 外付けキーボードをつないでいる間も、画面のキーを出すか */
+    data object ToggleKeys : KeyAction
+    data class SetCenter(val center: SplitCenter) : KeyAction
 }
 
 enum class Direction { LEFT, UP, RIGHT, DOWN }
@@ -49,6 +54,9 @@ enum class KeyboardLayout { FLICK_KANA, FLICK_LATIN, FULL_QWERTY, SPLIT_QWERTY }
 
 /** キーボードの本体に出すもの。[SYMBOLS] は絵文字・顔文字・記号、[CLIPS] はコピーした文と定型文の一覧 */
 enum class Pane { LETTERS, NUMBERS, SYMBOLS, CLIPS }
+
+/** 分割配列の中央に置くもの */
+enum class SplitCenter { ARROWS, NUMBERS, CLIPS }
 
 /** 数字だけを受け取る欄の種類。欄に合う字だけをテンキーに置く */
 enum class Keypad { NUMBER, PHONE }
@@ -107,6 +115,16 @@ data class KeyboardUiState(
     /** 新しいものが先 */
     val clips: List<String> = emptyList(),
     val phrases: List<String> = emptyList(),
+    val center: SplitCenter = SplitCenter.ARROWS,
+    /** タブレットなら、浮かせられる。浮かせている間は [isTablet] が false で、スマートフォンの配列になる */
+    val canFloat: Boolean = false,
+    val isFloating: Boolean = false,
+    /** 外付けキーボードで打っていて、画面のキーは要らない */
+    val hasHardware: Boolean = false,
+    /** キーを出さず、候補バーだけにする */
+    val isBarOnly: Boolean = false,
+    /** この番号の候補から、数字キーで選べる印を付ける */
+    val numberedFrom: Int? = null,
 ) {
     val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
 }

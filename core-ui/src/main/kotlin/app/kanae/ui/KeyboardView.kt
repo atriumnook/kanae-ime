@@ -32,7 +32,7 @@ fun KeyboardView(
     suggestions: (@Composable () -> Unit)? = null,
 ) {
     val height = keyHeight * settings.heightPercent / 100
-    val hand = if (state.isTablet) Hand.BOTH else settings.hand
+    val hand = if (state.canFloat || state.isBarOnly) Hand.BOTH else settings.hand
     CompositionLocalProvider(
         LocalPressOrder provides remember { PressOrder() },
         LocalKeyFeedback provides feedback,
@@ -83,6 +83,7 @@ private fun Keyboard(
         expanded -> CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, height)
         state.pane == Pane.CLIPS && !state.isComposing -> ClipPanel(state, onAction, height)
         showsSymbols -> SymbolPanel(state, symbols, place, onAction, height)
+        state.isBarOnly -> Unit
         state.isFlick || state.pane == Pane.NUMBERS -> FlickKeyboard(state, onAction, keyHeight)
         else -> QwertyKeyboard(state, onAction, keyHeight)
     }

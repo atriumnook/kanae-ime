@@ -33,20 +33,21 @@ fun qwertyRows(state: KeyboardUiState, symbols: Boolean): List<QwertyRow> {
     val split = state.layout == KeyboardLayout.SPLIT_QWERTY
     val backspace = function("", KeyAction.Backspace, DELETE_KEY, 1.5f, KeyIcon.BACKSPACE)
 
+    val center = centerRows(state)
     val digits = row(DIGITS.keys(), split)
     val body = if (symbols) {
         listOf(
-            row(SYMBOLS[0].keys(), split),
-            row(SYMBOLS[1].keys(), split, center = listOf(arrow(Direction.UP))),
-            row(SYMBOLS[2].keys() + backspace, split, center = horizontalArrows(state)),
+            row(SYMBOLS[0].keys(), split, center[0]),
+            row(SYMBOLS[1].keys(), split, center[1]),
+            row(SYMBOLS[2].keys() + backspace, split, center[2]),
         )
     } else {
         val shiftKey = KeySpec("", KeyAction.Shift, 1.5f, state.shift.style, description = state.shift.description, icon = state.shift.icon)
         val letters = LETTERS.map { r -> (if (state.shift == Shift.OFF) r else r.uppercase()).keys() }
         listOf(
-            row(letters[0], split),
-            row(listOf(gap()) + letters[1] + gap(), split, center = listOf(arrow(Direction.UP))),
-            row(listOf(shiftKey) + letters[2] + backspace, split, center = horizontalArrows(state)),
+            row(letters[0], split, center[0]),
+            row(listOf(gap()) + letters[1] + gap(), split, center[1]),
+            row(listOf(shiftKey) + letters[2] + backspace, split, center[2]),
         )
     }
     return listOf(digits) + body + bottomRow(state, symbols, split)
@@ -79,7 +80,7 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
     val punctuation = ",.".keys()
     if (split) {
         val toFull = function("全面", KeyAction.ToggleSplit, "フル配列に切り替え", 1.2f)
-        return QwertyRow(start + space, listOf(arrow(Direction.DOWN)), listOf(space) + punctuation + toFull + enter)
+        return QwertyRow(start + space, centerRows(state).last(), listOf(space) + punctuation + toFull + enter)
     }
     val end = buildList {
         addAll(punctuation)
@@ -112,6 +113,16 @@ internal val Shift.description get() = if (this == Shift.LOCKED) "シフトの�
 
 /** 改行キーに書く字。ただの改行なら絵にするので null */
 internal val KeyboardUiState.enterLabel get() = enterDescription.takeIf { isComposing || enter != EnterKind.NEWLINE }
+
+/** 分割した中央の、数字の行を除く4行。一覧はキーではないので空 */
+private fun centerRows(state: KeyboardUiState): List<List<KeySpec>> = when (state.shownCenter) {
+    SplitCenter.ARROWS -> listOf(emptyList(), listOf(arrow(Direction.UP)), horizontalArrows(state), listOf(arrow(Direction.DOWN)))
+    SplitCenter.NUMBERS -> listOf("789", "456", "123", "0.-").map { it.keys() }
+    SplitCenter.CLIPS -> List(4) { emptyList() }
+}
+
+/** パスワード欄などでは、コピーした文を見せない */
+internal val KeyboardUiState.shownCenter get() = if (isDirectInput && center == SplitCenter.CLIPS) SplitCenter.ARROWS else center
 
 private fun horizontalArrows(state: KeyboardUiState) =
     listOf(arrow(Direction.LEFT, state.isConverting), arrow(Direction.RIGHT, state.isConverting))

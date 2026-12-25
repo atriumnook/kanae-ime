@@ -60,6 +60,7 @@ class SettingsActivity : ComponentActivity() {
                         showPicker = { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() },
                     ) {
                         TypingSection(preferences.typing) { preferences.typing = it }
+                        HardwareSection(preferences.typing) { preferences.typing = it }
                         LiveSettingsSection(preferences.live) {
                             preferences.live = it
                             // 試し打ちの欄で、すぐ違いがわかるようにする
@@ -122,6 +123,13 @@ private fun TypingSection(typing: TypingSettings, change: (TypingSettings) -> Un
             FilterChip(typing.hand == hand, { change(typing.copy(hand = hand)) }, { Text(stringResource(label)) })
         }
     }
+}
+
+@Composable
+private fun HardwareSection(typing: TypingSettings, change: (TypingSettings) -> Unit) {
+    Text(stringResource(R.string.hardware_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.hardware_note))
+    SwitchRow(R.string.hardware_shift_space, typing.shiftSpace) { change(typing.copy(shiftSpace = it)) }
 }
 
 @Composable

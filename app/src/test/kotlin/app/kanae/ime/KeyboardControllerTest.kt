@@ -450,4 +450,93 @@ class KeyboardControllerTest {
             assertTrue(!canUndoCommit && !hasSelection)
         }
     }
+
+    private fun hard(code: HardCode, shift: Boolean = false, ctrl: Boolean = false) = controller.onHardKey(HardKey(code, shift = shift, ctrl = ctrl))
+    private fun hardType(text: String) = text.forEach { assertEquals(HardKeyResult.HANDLED, controller.onHardKey(HardKey(HardCode.CHARACTER, it))) }
+
+    @Test fun `外付けキーボードで打って、変換して、前の候補に戻して確定する`() {
+        hardType("kyou"); hard(HardCode.SPACE)
+        val first = field.pending
+        assertEquals("今日", first)
+        assertEquals(null, controller.uiState.numberedFrom)
+        hard(HardCode.SPACE)
+        assertTrue(field.pending != first)
+        assertEquals(0, controller.uiState.numberedFrom)
+        hard(HardCode.SPACE, shift = true)
+        assertEquals(first, field.pending)
+        assertEquals(HardKeyResult.HANDLED, hard(HardCode.ENTER))
+        assertEquals("今日" to "", field.text to field.pending)
+        // 打っていなければ、改行も削除もアプリに任せる
+        assertEquals(HardKeyResult.PASS, hard(HardCode.ENTER))
+        assertEquals(HardKeyResult.PASS, hard(HardCode.BACKSPACE))
+    }
+
+    @Test fun `候補を送ってから、番号で選ぶ`() {
+        hardType("kyou"); hard(HardCode.SPACE); hard(HardCode.DOWN)
+        val third = controller.uiState.candidates[2].text
+        controller.onHardKey(HardKey(HardCode.CHARACTER, '3'))
+        assertTrue("$third: ${field.text}${field.pending}", field.text + field.pending == third)
+        assertEquals(null, controller.uiState.numberedFrom)
+    }
+
+    @Test fun `Escで読みに戻し、もう一度で捨てる`() {
+        hardType("kyou"); hard(HardCode.SPACE); hard(HardCode.ESCAPE)
+        assertEquals("きょう", field.pending)
+        hard(HardCode.ESCAPE)
+        assertEquals("" to "", field.text to field.pending)
+        assertEquals(HardKeyResult.PASS, hard(HardCode.ESCAPE))
+    }
+
+    @Test fun `F6からF10で字の種類を変える`() {
+        hardType("kanae")
+        val forms = listOf(HardCode.F7 to "カナエ", HardCode.F8 to "ｶﾅｴ", HardCode.F9 to "ｋａｎａｅ", HardCode.F10 to "kanae", HardCode.F10 to "KANAE", HardCode.F6 to "かなえ")
+        for ((code, text) in forms) { hard(code); assertEquals(text, field.pending) }
+    }
+
+    @Test fun `矢印やCtrlの組み合わせは、確定してからアプリに送り直す`() {
+        hardType("a")
+        assertEquals(HardKeyResult.RESEND, hard(HardCode.LEFT))
+        assertEquals("あ" to "", field.text to field.pending)
+        hardType("i")
+        assertEquals(HardKeyResult.RESEND, controller.onHardKey(HardKey(HardCode.CHARACTER, 's', ctrl = true)))
+        assertEquals("あい", field.text)
+    }
+
+    @Test fun `確定した直後のCtrl+Backspaceで打ち直せる。ほかのキーをアプリに渡したら終わり`() {
+        hardType("kyou"); hard(HardCode.SPACE); hard(HardCode.ENTER)
+        assertTrue(controller.uiState.canUndoCommit)
+        assertEquals(HardKeyResult.HANDLED, hard(HardCode.BACKSPACE, ctrl = true))
+        assertEquals("" to "今日", field.text to field.pending)
+        hard(HardCode.ENTER); hard(HardCode.LEFT)
+        assertEquals(false, controller.uiState.canUndoCommit)
+        assertEquals(HardKeyResult.PASS, hard(HardCode.BACKSPACE, ctrl = true))
+    }
+
+    @Test fun `英字にすると、文字はアプリに任せる`() {
+        hardType("a"); hard(HardCode.LANGUAGE)
+        assertEquals("あ", field.text)
+        assertEquals(false, controller.uiState.isJapanese)
+        assertEquals(HardKeyResult.PASS, controller.onHardKey(HardKey(HardCode.CHARACTER, 'a')))
+        hard(HardCode.HENKAN)
+        assertTrue(controller.uiState.isJapanese)
+    }
+
+    @Test fun `外付けキーボードの間は候補バーだけ。画面のキーも出せる`() {
+        controller.setHardware(true)
+        assertTrue(controller.uiState.isBarOnly)
+        press(KeyAction.ToggleKeys)
+        assertEquals(false, controller.uiState.isBarOnly)
+        controller.setHardware(false); controller.setHardware(true)
+        assertTrue(controller.uiState.isBarOnly)
+    }
+
+    @Test fun `浮かせている間は、タブレットでもスマートフォンの配列`() {
+        controller.setScreen(tablet = true, landscape = true)
+        assertEquals(KeyboardLayout.SPLIT_QWERTY, controller.uiState.layout)
+        controller.setScreen(tablet = true, landscape = true, floating = true)
+        assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
+        assertTrue(controller.uiState.isFloating && controller.uiState.canFloat)
+        controller.setScreen(tablet = false, landscape = false, floating = true)
+        assertEquals(false, controller.uiState.isFloating || controller.uiState.canFloat)
+    }
 }

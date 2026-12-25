@@ -15,6 +15,12 @@ interface InputEngine : AutoCloseable {
 
     /** 変換を始める。変換中なら、選んでいる文節の次の候補へ */
     fun nextCandidate(): EngineState
+    /** 変換中に、選んでいる文節の前の候補へ */
+    fun previousCandidate(): EngineState
+    /** 変換中なら選んでいる文節を、そうでなければ全体を [form] にする */
+    fun transliterate(form: Form): EngineState
+    /** 変換をやめて読みに戻す。読みだけなら全部捨てる。変換し直していたのなら、元の文字列に戻す */
+    fun cancel(): EngineState
     /** 変換中に、選ぶ文節を隣へ移す */
     fun focusSegment(forward: Boolean): EngineState
     /** 変換中に、選んでいる文節の区切りを1文字動かす */
@@ -48,6 +54,12 @@ interface InputEngine : AutoCloseable {
 }
 
 enum class Converter { BUILTIN, MOZC }
+
+/**
+ * 読みを書き換える形。英字は、続けて選ぶたびに小文字、大文字、先頭だけ大文字と替わる。
+ * [NEXT_KANA] は、ひらがな、カタカナ、半角カタカナの順に進む。
+ */
+enum class Form { HIRAGANA, KATAKANA, HALF_KATAKANA, FULL_ALPHABET, HALF_ALPHABET, NEXT_KANA }
 
 enum class Language { JAPANESE, ENGLISH, UNDECIDED }
 

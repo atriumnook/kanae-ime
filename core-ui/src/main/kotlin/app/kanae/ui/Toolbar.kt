@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal const val SYMBOLS_KEY = "絵文字・顔文字・記号"
 internal const val CLIPS_KEY = "コピーした文と定型文"
@@ -17,14 +20,28 @@ internal const val CLIPS_KEY = "コピーした文と定型文"
 @Composable
 internal fun Toolbar(state: KeyboardUiState, hand: Hand, onAction: (KeyAction) -> Unit) {
     Row(Modifier.fillMaxWidth()) {
+        // キーがないと、いまの言語も切り替え方も見えない
+        if (state.isBarOnly && !state.isDirectInput) {
+            BarButton(LANGUAGE_KEY, { onAction(KeyAction.ToggleLanguage) }) {
+                Text(if (state.isJapanese) "あ" else "A", color = it, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         if (!state.isDirectInput) {
             BarButton(KeyIcon.EMOJI, SYMBOLS_KEY) { onAction(KeyAction.ShowPane(Pane.SYMBOLS)) }
             BarButton(KeyIcon.CLIP, CLIPS_KEY) { onAction(KeyAction.ShowPane(Pane.CLIPS)) }
             // QWERTY には12キーへ戻るキーがあるので、ここには行きだけを置く
-            if (state.isFlick) BarButton(KeyIcon.QWERTY, "QWERTYに切り替え") { onAction(KeyAction.ToggleQwerty) }
+            if (state.isFlick && !state.isBarOnly) BarButton(KeyIcon.QWERTY, "QWERTYに切り替え") { onAction(KeyAction.ToggleQwerty) }
         }
-        if (!state.isTablet && hand == Hand.BOTH) {
+        if (!state.canFloat && !state.isBarOnly && hand == Hand.BOTH) {
             BarButton(KeyIcon.ONE_HAND, "片手で使う") { onAction(KeyAction.SetHand(Hand.RIGHT)) }
+        }
+        if (state.canFloat && !state.isBarOnly) {
+            BarButton(KeyIcon.FLOAT, if (state.isFloating) "キーボードを下に戻す" else "キーボードを浮かせる", state.isFloating) {
+                onAction(KeyAction.ToggleFloating)
+            }
+        }
+        if (state.hasHardware) {
+            BarButton(KeyIcon.QWERTY, if (state.isBarOnly) "画面のキーを出す" else "画面のキーをしまう", !state.isBarOnly) { onAction(KeyAction.ToggleKeys) }
         }
         BarButton(KeyIcon.SETTINGS, "Kanaeの設定") { onAction(KeyAction.OpenSettings) }
         // そのときだけ使えるもの。ほかのボタンの位置を動かさないよう、反対の端に出す

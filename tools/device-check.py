@@ -9,11 +9,13 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PACKAGE = "app.kanae.ime"
 IME = f"{PACKAGE}/.android.KanaeInputMethodService"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
 TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
+SHOTS = Path("shots")
 
 
 def adb(*args, check=True):
@@ -329,7 +331,8 @@ def words():
         return wait("語と読みの欄", find)
 
     tap(dialog_fields()[0])
-    key("あ")
+    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
+    tap(key("日本語と英字の切り替え"))
     shell("input text Kanae")
     tap(dialog_fields()[1])
     time.sleep(1)
@@ -387,6 +390,90 @@ def words():
     print("  仮想端末での", result)
 
 
+def press(*names):
+    for name in names:
+        shell(f"input keyevent KEYCODE_{name}")
+
+
+def gone(what, name):
+    wait(what, lambda ns: not any(n.description == name and n.package == PACKAGE for n in ns))
+
+
+def hardware():
+    """外付けキーボード: 候補バーだけの表示、変換、字の種類、言語の切り替え、確定してからの矢印"""
+    size, density = TABLET
+    assert "qwerty" in shell("am get-config"), "仮想端末に外付けキーボードがない"
+    shell("settings put secure show_ime_with_hard_keyboard 0")
+    open_app(size, density)
+    print("外付けキーボード")
+    key("画面のキーを出す")
+    gone("画面のキーがないこと", "q")
+    shoot("bar")
+    shell("input text kyou")
+    expect_text(0, "今日")  # 自動変換
+    press("SPACE", "SPACE")
+    shoot("bar-candidates")
+    press("ESCAPE")
+    expect_text(0, "きょう")
+    press("F7")
+    expect_text(0, "キョウ")
+    press("ENTER", "DPAD_LEFT", "DEL")
+    expect_text(0, "キウ")
+    shell("input text a")
+    press("DPAD_LEFT")
+    shell("input text i")
+    press("ENTER")
+    expect_text(0, "キいあウ")
+    press("ZENKAKU_HANKAKU")
+    shown("A")
+    shell("input text ok")
+    expect_text(0, "キいokあウ")
+    tap(key("画面のキーを出す"))
+    key("q")
+    tap(key("画面のキーをしまう"))
+    gone("画面のキーがないこと", "q")
+    # 閉じていても、打ち始めれば出る
+    press("BACK")
+    gone("候補バーがないこと", "画面のキーを出す")
+    press("ZENKAKU_HANKAKU")
+    shell("input text ka")
+    shown("か")
+    press("ENTER")
+    expect_text(0, "キいokかあウ")
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    expect_ime()
+
+
+def floating():
+    """タブレットで浮かせ、つまみで動かし、外のタップがアプリに届くことを見る"""
+    size, density = TABLET
+    open_app(size, density, landscape=True)
+    print("フローティング")
+    tap(key("キーボードを浮かせる"))
+    before = key("あ").box
+    x, y = key("動かすつまみ").center
+    shell(f"input swipe {x} {y} {x - 1000} {y - 150} 600")
+    after = wait("動いたキー", lambda ns: next((n for n in ns if n.description == "あ" and n.box[0] < before[0] - 500), None)).box
+    print(f"  「あ」の場所: {before[:2]} から {after[:2]}")
+    shoot("floating")
+    tap(key("か"))
+    expect_text(0, "か")
+    tap(key("確定"))
+    tap(fields(screen())[1])
+    key("q")
+    print("  外のタップで、パスワード欄に移れた")
+    tap(fields(screen())[0])
+    tap(key("キーボードを下に戻す"))
+    gone("つまみがないこと", "動かすつまみ")
+
+
+def shoot(name):
+    """あとで目で見るための画像"""
+    SHOTS.mkdir(exist_ok=True)
+    with open(SHOTS / f"{name}.png", "wb") as file:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=file, timeout=60, check=True)
+
+
 def tablet():
     size, density = TABLET
     for landscape, name in ((True, "横"), (False, "縦")):
@@ -419,11 +506,14 @@ def main():
         daily()
         words()
         tablet()
+        floating()
+        hardware()
         print("ダークテーマ")
         shell("cmd uimode night yes")
         phone()
         print("OK")
     except AssertionError:
+        shoot("failure")
         print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
         print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | tail -60", check=False))
         raise

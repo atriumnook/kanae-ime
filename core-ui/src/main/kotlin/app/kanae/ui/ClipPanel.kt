@@ -27,23 +27,26 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ClipPanel(state: KeyboardUiState, onAction: (KeyAction) -> Unit, height: Dp) {
     Column(Modifier.fillMaxWidth().height(height)) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            item { Heading("コピーした文") }
-            if (state.clips.isEmpty()) item { Note("ここには、コピーした文が1時間だけ残ります。") }
-            items(state.clips) { text ->
-                TextRow(text, onAction) {
-                    BarButton(KeyIcon.PIN, "定型文にする") { onAction(KeyAction.KeepClip(text)) }
-                    BarButton(KeyIcon.CLOSE, "履歴から消す") { onAction(KeyAction.ForgetClip(text)) }
-                }
-            }
-            item { Heading("定型文") }
-            if (state.phrases.isEmpty()) item { Note("よく使う文を登録しておくと、ここから入れられます。") }
-            items(state.phrases) { TextRow(it, onAction) {} }
-        }
+        ClipList(state, onAction, Modifier.weight(1f).fillMaxWidth())
         PanelKeys(state, onAction) {
             BarButton(KeyIcon.ADD_WORD, "単語と定型文を編集") { onAction(KeyAction.OpenDictionary) }
         }
     }
+}
+
+@Composable
+internal fun ClipList(state: KeyboardUiState, onAction: (KeyAction) -> Unit, modifier: Modifier) = LazyColumn(modifier) {
+    item { Heading("コピーした文") }
+    if (state.clips.isEmpty()) item { Note("ここには、コピーした文が1時間だけ残ります。") }
+    items(state.clips) { text ->
+        TextRow(text, onAction) {
+            BarButton(KeyIcon.PIN, "定型文にする") { onAction(KeyAction.KeepClip(text)) }
+            BarButton(KeyIcon.CLOSE, "履歴から消す") { onAction(KeyAction.ForgetClip(text)) }
+        }
+    }
+    item { Heading("定型文") }
+    if (state.phrases.isEmpty()) item { Note("よく使う文を登録しておくと、ここから入れられます。") }
+    items(state.phrases) { TextRow(it, onAction) {} }
 }
 
 @Composable

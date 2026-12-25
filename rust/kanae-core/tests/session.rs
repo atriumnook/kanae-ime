@@ -1,5 +1,5 @@
 use kanae_core::{
-    CandidateKind, InputSession, LanguageGuess, Phase, Phrase, SessionUpdate, UserWord,
+    CandidateKind, Form, InputSession, LanguageGuess, Phase, Phrase, SessionUpdate, UserWord,
 };
 
 const DICT: &str = r#"{"entries":[
@@ -411,4 +411,84 @@ fn reconverting_starts_from_the_text_as_it_is() {
     assert_eq!(s.reconvert("今日\n".into()), None);
     kana(&s, "あ");
     assert_eq!(s.reconvert("今日".into()), None);
+}
+
+#[test]
+fn previous_candidate_goes_back_and_wraps() {
+    let s = session();
+    kana(&s, "きょう");
+    assert_eq!(s.previous_candidate().phase, Phase::Typing);
+    s.next_candidate();
+    s.next_candidate();
+    assert_eq!(s.previous_candidate().selected, Some(0));
+    let u = s.previous_candidate();
+    assert_eq!(u.selected, Some(u.candidates.len() as u32 - 1));
+}
+
+#[test]
+fn cancel_steps_back_from_conversion_to_reading_to_nothing() {
+    let s = session();
+    kana(&s, "きょう");
+    s.next_candidate();
+    let u = s.cancel();
+    assert_eq!((u.phase, u.composing.as_str()), (Phase::Typing, "きょう"));
+    let u = s.cancel();
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("", ""));
+    assert!(u.candidates.is_empty());
+}
+
+#[test]
+fn cancelling_a_reconversion_keeps_the_original_text() {
+    let s = session();
+    s.reconvert("今日".into()).unwrap();
+    s.next_candidate();
+    let u = s.cancel();
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("", "今日"));
+    // 確定ではないので、取り消す対象にもしない
+    assert!(s.undo_commit().is_none());
+}
+
+#[test]
+fn function_keys_rewrite_the_whole_reading() {
+    let s = session();
+    ascii(&s, "gakkou");
+    for (form, expected) in [
+        (Form::Katakana, "ガッコウ"),
+        (Form::HalfKatakana, "ｶﾞｯｺｳ"),
+        (Form::HalfAlphabet, "gakkou"),
+        (Form::HalfAlphabet, "GAKKOU"),
+        (Form::FullAlphabet, "ｇａｋｋｏｕ"),
+        (Form::Hiragana, "がっこう"),
+        (Form::NextKana, "ガッコウ"),
+        (Form::NextKana, "ｶﾞｯｺｳ"),
+        (Form::NextKana, "がっこう"),
+    ] {
+        let u = s.transliterate(form);
+        assert_eq!(
+            (u.phase, u.composing.as_str()),
+            (Phase::Converting, expected)
+        );
+    }
+    s.transliterate(Form::Katakana);
+    assert_eq!(s.commit().committed, "ガッコウ");
+    assert_eq!(s.transliterate(Form::Katakana).composing, "");
+}
+
+#[test]
+fn function_keys_rewrite_only_the_focused_segment() {
+    let s = session();
+    ascii(&s, "kyouha");
+    let u = s.next_candidate();
+    assert_eq!(u.composing, "今日は");
+    if u.focus.unwrap().end == 3 {
+        s.resize_segment(false);
+    }
+    let first = s.transliterate(Form::HalfAlphabet);
+    assert!(first.composing.starts_with("kyou"), "{}", first.composing);
+    let u = s.focus_segment(true);
+    assert!(u.composing.starts_with("kyou"));
+    assert_eq!(
+        s.transliterate(Form::Katakana).composing.chars().last(),
+        Some('ハ')
+    );
 }

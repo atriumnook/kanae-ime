@@ -8,7 +8,9 @@ import app.kanae.bridge.LiveSettings
 import app.kanae.bridge.Phrase
 import app.kanae.ime.KeyboardMemory
 import app.kanae.ime.QwertyChoice
+import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
+import app.kanae.ui.SplitCenter
 import app.kanae.ui.TypingSettings
 
 /** 端末に残す設定。打った内容は、最近使った絵文字などのほかは保存しない。 */
@@ -29,6 +31,15 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     override var phrases: List<Phrase>
         get() = SharedEngine.userStore(context).data.phrases
         set(value) = with(SharedEngine.userStore(context)) { data = data.copy(phrases = value) }
+
+    override var splitCenter: SplitCenter
+        get() = SplitCenter.entries.find { it.name == store.getString("split_center", null) } ?: SplitCenter.ARROWS
+        set(value) = store.edit().putString("split_center", value.name).apply()
+
+    /** 浮かせたキーボードの場所。画面の大きさは端末ごとに違うので、書き出しには含めない */
+    var floatPlace: FloatPlace
+        get() = FloatPlace(store.getFloat("float_x", 1f).coerceIn(0f, 1f), store.getFloat("float_y", 1f).coerceIn(0f, 1f))
+        set(value) = store.edit().putFloat("float_x", value.x).putFloat("float_y", value.y).apply()
 
     /** コピーした文を、しばらく覚えておく */
     var clipHistory: Boolean
@@ -63,6 +74,8 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
                 .putInt("flick_dp", value.flickDp)
                 .putString("hand", value.hand.name)
                 .putBoolean("auto_capitalize", value.autoCapitalize)
+                .putBoolean("shift_space", value.shiftSpace)
+                .putBoolean("floating", value.floating)
                 .apply()
         }
 
@@ -75,6 +88,8 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             flickDp = store.getInt("flick_dp", default.flickDp).coerceIn(TypingSettings.FLICK_RANGE),
             hand = Hand.entries.find { it.name == store.getString("hand", null) } ?: default.hand,
             autoCapitalize = store.getBoolean("auto_capitalize", default.autoCapitalize),
+            shiftSpace = store.getBoolean("shift_space", default.shiftSpace),
+            floating = store.getBoolean("floating", default.floating),
         )
     }
 
@@ -94,7 +109,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             .apply()
 
     private companion object {
-        val SWITCHES = setOf("qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "live_enabled")
+        val SWITCHES = setOf("qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled")
         val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars")
 
         /** キーボードと設定画面は同じプロセスで動くので、1つを共有する */

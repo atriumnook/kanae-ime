@@ -10,6 +10,8 @@ struct Table {
     map: HashMap<&'static str, &'static str>,
     /// 表の綴りの途中まで(例: "ky")。まだ打ち終わっていないかの判断に使う
     prefixes: HashSet<&'static str>,
+    /// かなから綴り。同じかなに綴りがいくつもあれば、表で先にあるもの
+    spellings: HashMap<&'static str, &'static str>,
 }
 
 fn table() -> &'static Table {
@@ -17,6 +19,7 @@ fn table() -> &'static Table {
     T.get_or_init(|| {
         let mut map = HashMap::new();
         let mut prefixes = HashSet::new();
+        let mut spellings = HashMap::new();
         for line in TABLE
             .lines()
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -24,11 +27,16 @@ fn table() -> &'static Table {
             let (key, kana) = line.split_once('\t').expect("romaji.tsv はタブ区切り");
             debug_assert!(key.is_ascii() && key.len() <= MAX_KEY);
             map.insert(key, kana);
+            spellings.entry(kana).or_insert(key);
             for i in 1..key.len() {
                 prefixes.insert(&key[..i]);
             }
         }
-        Table { map, prefixes }
+        Table {
+            map,
+            prefixes,
+            spellings,
+        }
     })
 }
 
@@ -116,4 +124,39 @@ pub fn convert_romaji(input: String, finalize: bool) -> RomajiResult {
         kana.push_str(if tail == "n" { "ん" } else { &tail });
     }
     RomajiResult { kana, pending }
+}
+
+/// かなを綴りに戻す。綴りのない字はそのまま残す
+pub(crate) fn to_romaji(kana: &str) -> String {
+    let spellings = &table().spellings;
+    let mut out = String::new();
+    let mut doubles = false;
+    let mut rest = kana;
+    while let Some(c) = rest.chars().next() {
+        let one = c.len_utf8();
+        let two = rest.chars().take(2).map(char::len_utf8).sum::<usize>();
+        let hit = [two, one]
+            .into_iter()
+            .find_map(|len| Some((len, *spellings.get(&rest[..len])?)));
+        let after = rest[one..].chars().next();
+        if c == 'っ' && !doubles && after.is_some_and(|c| !"っあいうえおん".contains(c)) {
+            doubles = true;
+            rest = &rest[one..];
+            continue;
+        }
+        let (len, spelling) = match hit {
+            _ if c == 'ん' => {
+                let splits = after.is_some_and(|c| "あいうえおやゆよなにぬねのん".contains(c));
+                (one, if splits { "n'" } else { "n" })
+            }
+            Some(hit) => hit,
+            None => (one, &rest[..one]),
+        };
+        if std::mem::take(&mut doubles) {
+            out.push_str(&spelling[..spelling.chars().next().map_or(0, char::len_utf8)]);
+        }
+        out.push_str(spelling);
+        rest = &rest[len..];
+    }
+    out
 }

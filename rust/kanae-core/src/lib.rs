@@ -4,6 +4,7 @@
 mod converter;
 mod detect;
 mod dictionary;
+mod forms;
 mod mozc;
 mod romaji;
 mod session;
@@ -12,6 +13,7 @@ mod supplement;
 pub use converter::{CandidateKind, ConverterKind, UserWord};
 pub use detect::{LanguageGuess, detect_language};
 pub use dictionary::DictionaryError;
+pub use forms::Form;
 pub use mozc::MozcError;
 pub use romaji::{RomajiResult, convert_romaji};
 pub use session::{Candidate, InputSession, LiveSettings, Phase, Phrase, SessionUpdate, TextRange};

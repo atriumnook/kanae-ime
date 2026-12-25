@@ -1,5 +1,6 @@
 package app.kanae.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -13,6 +14,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -31,30 +33,51 @@ internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Uni
         }
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        qwertyRows(state, symbols).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(keyHeight)) {
-                if (row.right.isEmpty()) {
-                    Keys(row.left, state, onKey, onAction)
-                } else {
-                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.left, state, onKey, onAction) }
-                    CenterKeys(row.center, state, onKey, onAction)
-                    Row(Modifier.weight((1 - SPLIT_GAP) / 2)) { Keys(row.right, state, onKey, onAction) }
+    val rows = qwertyRows(state, symbols)
+    if (state.layout != KeyboardLayout.SPLIT_QWERTY) return KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth()) {
+        KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.weight((1 - SPLIT_GAP) / 2))
+        Column(Modifier.weight(SPLIT_GAP)) {
+            Row(Modifier.fillMaxWidth().height(keyHeight), Arrangement.Center, Alignment.CenterVertically) { CenterChoice(state, onAction) }
+            if (state.shownCenter == SplitCenter.CLIPS) {
+                ClipList(state, onAction, Modifier.fillMaxWidth().height(keyHeight * 4))
+            } else {
+                // 矢印も数字も、通常のキー幅でまん中に寄せる
+                rows.drop(1).forEach { row ->
+                    Row(Modifier.fillMaxWidth().height(keyHeight)) {
+                        val side = (5f - row.center.size) / 2
+                        Spacer(Modifier.weight(side))
+                        Keys(row.center, state, onKey, onAction)
+                        Spacer(Modifier.weight(side))
+                    }
                 }
             }
         }
+        KeyRows(rows.map { it.right }, state, onKey, onAction, keyHeight, Modifier.weight((1 - SPLIT_GAP) / 2))
     }
 }
 
-/** 分割した中央。矢印キーを通常のキー幅でまん中に寄せる。 */
+/** 分割した中央に何を置くかを選ぶ */
 @Composable
-private fun RowScope.CenterKeys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (KeySpec) -> Unit, onAction: (KeyAction) -> Unit) {
-    Row(Modifier.weight(SPLIT_GAP)) {
-        val side = (5f - keys.size) / 2
-        Spacer(Modifier.weight(side))
-        Keys(keys, state, onKey, onAction)
-        Spacer(Modifier.weight(side))
-    }
+private fun CenterChoice(state: KeyboardUiState, onAction: (KeyAction) -> Unit) {
+    @Composable
+    fun choice(icon: KeyIcon, description: String, center: SplitCenter) =
+        BarButton(icon, description, isOn = state.shownCenter == center) { onAction(KeyAction.SetCenter(center)) }
+    choice(KeyIcon.ARROWS, "中央に矢印", SplitCenter.ARROWS)
+    choice(KeyIcon.TWELVE_KEYS, "中央に数字", SplitCenter.NUMBERS)
+    if (!state.isDirectInput) choice(KeyIcon.CLIP, "中央にコピーした文と定型文", SplitCenter.CLIPS)
+}
+
+@Composable
+private fun KeyRows(
+    rows: List<List<KeySpec>>,
+    state: KeyboardUiState,
+    onKey: (KeySpec) -> Unit,
+    onAction: (KeyAction) -> Unit,
+    keyHeight: Dp,
+    modifier: Modifier,
+) = Column(modifier) {
+    rows.forEach { keys -> Row(Modifier.fillMaxWidth().height(keyHeight)) { Keys(keys, state, onKey, onAction) } }
 }
 
 @Composable

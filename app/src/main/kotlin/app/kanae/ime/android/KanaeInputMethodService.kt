@@ -4,22 +4,28 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Paint
+import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
@@ -27,9 +33,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.kanae.ime.FieldPolicy
+import app.kanae.ime.HardKeyResult
 import app.kanae.ime.KeyTimer
 import app.kanae.ime.KeyboardController
+import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.KeyAction
+import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.SymbolBook
 import app.kanae.ui.isTablet
@@ -43,6 +52,12 @@ class KanaeInputMethodService : InputMethodService() {
     private var view: View? = null
     private val inline by lazy { InlineSuggestions(this) }
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    /** いまの入力欄を、[controller] に知らせたか */
+    private var begun = false
+    /** 外付けキーボードから受け取ったキー。離したときも、押したときと同じ相手に渡す */
+    private val taken = mutableMapOf<Int, HardKeyResult>()
+    /** 浮かせたキーボードが占めている範囲。ここだけがタップを受ける */
+    private val floatingBounds = Rect()
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener(::onCopied)
 
     override fun onCreate() {
@@ -70,24 +85,63 @@ class KanaeInputMethodService : InputMethodService() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 KanaeTheme {
-                    KeyboardView(
+                    @Composable
+                    fun Keyboard(modifier: Modifier) = KeyboardView(
                         state = controller.uiState,
                         onAction = ::onAction,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                        modifier = modifier,
                         keyHeight = keyHeight(),
                         settings = preferences.typing,
                         symbols = symbols,
                         feedback = feedback,
                         suggestions = inline.content,
                     )
+                    if (floats(controller.uiState)) {
+                        FloatingKeyboard(
+                            place = preferences.floatPlace,
+                            onMoved = { preferences.floatPlace = it },
+                            onBounds = ::onFloatingBounds,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                        ) { Keyboard(Modifier) }
+                    } else {
+                        Keyboard(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+                    }
                 }
             }
         }
     }
 
+    /** 外付けキーボードで打っている間は、候補バーだけを下に出す */
+    private fun floats(state: KeyboardUiState) = state.isFloating && !state.isBarOnly
+
+    private fun onFloatingBounds(bounds: ComposeRect) {
+        val root = view ?: return
+        val origin = IntArray(2).also(root::getLocationInWindow)
+        val next = Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt()).apply { offset(origin[0], origin[1]) }
+        if (next == floatingBounds) return
+        floatingBounds.set(next)
+        // onComputeInsets は、画面を並べ直すときにだけ呼ばれる
+        root.requestLayout()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        if (!isInputViewShown || !floats(controller.uiState)) return
+        // 入力先のアプリは画面全体を使い、キーボードの外のタップもアプリに届く
+        val height = window?.window?.decorView?.height ?: return
+        outInsets.contentTopInsets = height
+        outInsets.visibleTopInsets = height
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(floatingBounds)
+    }
+
     private fun onAction(action: KeyAction) {
         when (action) {
             is KeyAction.SetHand -> preferences.typing = preferences.typing.copy(hand = action.hand)
+            KeyAction.ToggleFloating -> {
+                preferences.typing = preferences.typing.copy(floating = !preferences.typing.floating)
+                updateScreen(resources.configuration)
+            }
             KeyAction.OpenSettings -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             KeyAction.OpenDictionary -> open(DictionaryActivity.intent(this))
             KeyAction.RegisterWord -> {
@@ -105,7 +159,7 @@ class KanaeInputMethodService : InputMethodService() {
         val start = SystemClock.uptimeMillis()
         val before = controller.uiState
         work()
-        if (controller.uiState == before) return
+        if (controller.uiState == before || !isInputViewShown) return
         view?.viewTreeObserver?.registerFrameCommitCallback { keyTimer.add(SystemClock.uptimeMillis() - start) }
     }
 
@@ -118,6 +172,10 @@ class KanaeInputMethodService : InputMethodService() {
 
     override fun onFinishInput() {
         super.onFinishInput()
+        // 画面に出さずに打っていたときは、onFinishInputView が呼ばれない
+        if (begun) controller.finishField()
+        begun = false
+        taken.clear()
         inline.clear()
     }
 
@@ -130,21 +188,36 @@ class KanaeInputMethodService : InputMethodService() {
         clip.getItemAt(0)?.text?.let { controller.onCopied(it.toString()) }
     }
 
+    /** 外付けキーボードなら、画面に何も出ていなくても打ち始められる */
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        begin(info, restarting)
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // 打ち始めてから画面に出たときは、打ちかけの文字を残す
+        if (!begun) begin(info, restarting)
+        owner.handle(Lifecycle.Event.ON_RESUME)
+    }
+
+    private fun begin(info: EditorInfo, restarting: Boolean) {
+        begun = true
         // 設定画面で変えた値を、次に開いたときから使う
         SharedEngine.get(this).setLive(preferences.live)
         controller.autoCapitalize = preferences.typing.autoCapitalize
+        controller.shiftSpace = preferences.typing.shiftSpace
+        updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
         controller.startField(
             FieldPolicy.of(info.inputType, info.imeOptions), restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
         )
-        owner.handle(Lifecycle.Event.ON_RESUME)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.finishField()
+        begun = false
         owner.handle(Lifecycle.Event.ON_STOP)
     }
 
@@ -159,6 +232,44 @@ class KanaeInputMethodService : InputMethodService() {
             controller.onCursorLeftComposition()
         }
         controller.onSelectionChanged(hasSelection = newSelStart != newSelEnd)
+    }
+
+    /** Android は、外付けキーボードをつなぐと画面のキーボードを出さない。代わりに候補バーを出す */
+    override fun onEvaluateInputViewShown(): Boolean {
+        val showsKeys = super.onEvaluateInputViewShown()
+        if (::controller.isInitialized) controller.setHardware(!showsKeys)
+        return true
+    }
+
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean =
+        super.onShowInputRequested(flags, configChange) || controller.uiState.hasHardware
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val info = currentInputEditorInfo
+        val connection = currentInputConnection
+        // ゲームや端末エミュレーターのように、キーをそのまま使うアプリには手を出さない
+        val key = hardKeyOf(event).takeIf { info != null && connection != null && info.inputType != InputType.TYPE_NULL }
+            ?: return super.onKeyDown(keyCode, event)
+        // 候補バーを閉じただけなら、日本語と英字の別はそのまま
+        if (!begun) begin(info, restarting = true)
+        var result = HardKeyResult.PASS
+        timed { result = controller.onHardKey(key) }
+        when (result) {
+            HardKeyResult.PASS -> {
+                taken.remove(keyCode)
+                return super.onKeyDown(keyCode, event)
+            }
+            HardKeyResult.RESEND -> connection.sendKeyEvent(event)
+            HardKeyResult.HANDLED -> if (controller.uiState.isComposing && !isInputViewShown) requestShowSelf(0)
+        }
+        taken[keyCode] = result
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val result = taken.remove(keyCode) ?: return super.onKeyUp(keyCode, event)
+        if (result == HardKeyResult.RESEND) currentInputConnection?.sendKeyEvent(event)
+        return true
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -178,11 +289,13 @@ class KanaeInputMethodService : InputMethodService() {
     private fun updateScreen(config: Configuration) = controller.setScreen(
         tablet = isTablet(config.smallestScreenWidthDp),
         landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        floating = preferences.typing.floating,
     )
 
     /** スマートフォンの横画面では、入力欄が見えるように低くする */
     private fun keyHeight() = with(resources.configuration) {
         when {
+            floats(controller.uiState) -> 48.dp
             isTablet(smallestScreenWidthDp) -> 54.dp
             orientation == Configuration.ORIENTATION_LANDSCAPE -> 36.dp
             else -> 52.dp

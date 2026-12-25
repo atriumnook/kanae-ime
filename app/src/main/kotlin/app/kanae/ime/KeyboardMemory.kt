@@ -1,6 +1,7 @@
 package app.kanae.ime
 
 import app.kanae.bridge.Phrase
+import app.kanae.ui.SplitCenter
 
 /** キーボードを閉じても覚えておくこと。本番では端末の設定、試験では変数に置く。 */
 interface KeyboardMemory {
@@ -10,10 +11,13 @@ interface KeyboardMemory {
     /** 変えると、変換エンジンにも伝わる */
     var phrases: List<Phrase>
 
+    var splitCenter: SplitCenter
+
     class Volatile : KeyboardMemory {
         override var qwerty = QwertyChoice()
         override var recentSymbols = emptyList<String>()
         override var phrases = emptyList<Phrase>()
+        override var splitCenter = SplitCenter.ARROWS
     }
 }
 

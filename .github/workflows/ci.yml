@@ -102,6 +102,8 @@ jobs:
           df -h /
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
+          sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
             -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
@@ -113,3 +115,10 @@ jobs:
           done
           tail -50 emulator.log; exit 1
       - run: python3 -u tools/device-check.py kanae.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14

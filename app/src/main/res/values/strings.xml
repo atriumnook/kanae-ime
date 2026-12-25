@@ -17,6 +17,9 @@
     <string name="hand_left">左に寄せる</string>
     <string name="hand_both">両手</string>
     <string name="hand_right">右に寄せる</string>
+    <string name="hardware_title">外付けキーボード</string>
+    <string name="hardware_note">半角/全角、Ctrl+空白、Alt+` のどれでも、日本語と英字を切り替えられます。F6からF10で、ひらがな、カタカナ、半角、全角英字、半角英字に変わります。</string>
+    <string name="hardware_shift_space">Shift+空白でも切り替える</string>
     <string name="live_title">自動変換</string>
     <string name="live_enabled">打つ手が止まったら自動で変換する</string>
     <string name="live_delay">待ち時間: %1$dミリ秒</string>

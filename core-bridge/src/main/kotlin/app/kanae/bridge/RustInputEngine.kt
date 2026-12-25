@@ -6,6 +6,7 @@ import app.kanae.bridge.ffi.InputSession
 import app.kanae.bridge.ffi.LanguageGuess
 import app.kanae.bridge.ffi.MozcException
 import app.kanae.bridge.ffi.SessionUpdate
+import app.kanae.bridge.ffi.Form as FfiForm
 import app.kanae.bridge.ffi.LiveSettings as FfiLiveSettings
 import app.kanae.bridge.ffi.Phase as FfiPhase
 import app.kanae.bridge.ffi.Phrase as FfiPhrase
@@ -23,6 +24,9 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun toggleModifier() = session.toggleModifier().toState()
     override fun backspace() = session.backspace().toState()
     override fun nextCandidate() = session.nextCandidate().toState()
+    override fun previousCandidate() = session.previousCandidate().toState()
+    override fun transliterate(form: Form) = session.transliterate(FfiForm.valueOf(form.name)).toState()
+    override fun cancel() = session.cancel().toState()
     override fun focusSegment(forward: Boolean) = session.focusSegment(forward).toState()
     override fun resizeSegment(longer: Boolean) = session.resizeSegment(longer).toState()
     override fun convertLive() = session.convertLive().toState()

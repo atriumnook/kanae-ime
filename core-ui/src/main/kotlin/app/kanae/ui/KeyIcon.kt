@@ -69,6 +69,23 @@ enum class KeyIcon(internal val image: ImageVector) {
             moveTo(7f, 20.5f); horizontalLineTo(17f)
         },
     ),
+    /** 浮かせる */
+    FLOAT(
+        icon {
+            moveTo(3f, 9f); verticalLineTo(4f); horizontalLineTo(21f); verticalLineTo(20f); horizontalLineTo(16f)
+            moveTo(3f, 12f); horizontalLineTo(13f); verticalLineTo(20f); horizontalLineTo(3f); close()
+        },
+    ),
+    ARROWS(
+        icon {
+            moveTo(12f, 3f); verticalLineTo(21f)
+            moveTo(3f, 12f); horizontalLineTo(21f)
+            moveTo(9.5f, 5.5f); lineTo(12f, 3f); lineTo(14.5f, 5.5f)
+            moveTo(9.5f, 18.5f); lineTo(12f, 21f); lineTo(14.5f, 18.5f)
+            moveTo(5.5f, 9.5f); lineTo(3f, 12f); lineTo(5.5f, 14.5f)
+            moveTo(18.5f, 9.5f); lineTo(21f, 12f); lineTo(18.5f, 14.5f)
+        },
+    ),
     EMOJI(
         icon {
             circle(12f, 12f, 8.5f)

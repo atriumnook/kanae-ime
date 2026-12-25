@@ -16,6 +16,9 @@ data class TypingSettings(
     val flickDp: Int = 16,
     val hand: Hand = Hand.BOTH,
     val autoCapitalize: Boolean = true,
+    /** 外付けキーボードの Shift+空白で、日本語と英字を切り替える */
+    val shiftSpace: Boolean = false,
+    val floating: Boolean = false,
 ) {
     companion object {
         val HEIGHT_RANGE = 80..130
