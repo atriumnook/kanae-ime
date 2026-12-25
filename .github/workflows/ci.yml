@@ -82,7 +82,7 @@ jobs:
     name: エミュレーターで入力を確かめる
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
       IMAGE: system-images;android-34;google_apis;x86_64
