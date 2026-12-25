@@ -11,12 +11,15 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
-unzip -l "$apk" 'assets/licenses/IBM-Plex-Sans-JP.txt' >/dev/null || fail "フォントのライセンス文がない"
+for name in IBM-Plex-Sans-JP Mozc; do
+    unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
+done
 
 work=$(mktemp -d)
 unzip -q "$apk" 'lib/*' -d "$work"
 [ "$(ls "$work/lib")" = arm64-v8a ] || fail "arm64-v8a 以外の ABI がある"
 [ -f "$work/lib/arm64-v8a/libkanae_core.so" ] || fail "libkanae_core.so がない"
+[ -f "$work/lib/arm64-v8a/libkanae_mozc.so" ] || fail "libkanae_mozc.so がない"
 [ -f "$work/lib/arm64-v8a/libjnidispatch.so" ] || fail "JNA のネイティブ部分がない"
 for so in "$work"/lib/arm64-v8a/*.so; do
     align=$(readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u)
@@ -24,4 +27,5 @@ for so in "$work"/lib/arm64-v8a/*.so; do
     for a in $align; do (( a >= 0x4000 )) || fail "$(basename "$so") が 16KB に揃っていない"; done
 done
 "$tools/zipalign" -c -P 16 4 "$apk" || fail "APK 内の .so が 16KB に揃っていない"
+ls -l "$apk"
 echo OK

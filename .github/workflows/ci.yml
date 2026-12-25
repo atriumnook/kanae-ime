@@ -23,7 +23,7 @@ jobs:
         id: cache
         with:
           path: native/mozc-bridge/out
-          key: mozc-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md') }}
+          key: mozc-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: native/mozc-bridge/build.sh
       - run: |

@@ -90,6 +90,25 @@ def flick(name, dx, dy, density):
     shell(f"input swipe {x} {y} {x + dx * step} {y + dy * step} 120")
 
 
+def press_all(kana, density):
+    """かなを1文字ずつフリックで打つ"""
+    rows = {"あ": "あいうえお", "か": "かきくけこ", "さ": "さしすせそ", "た": "たちつてと", "な": "なにぬねの",
+            "は": "はひふへほ", "ま": "まみむめも", "ら": "らりるれろ", "や": "や ゆ よ", "わ": "わをんー"}
+    # 中央、左、上、右、下の順
+    moves = [(0, 0), (-1, 0), (0, -1), (1, 0), (0, 1)]
+    for c in kana:
+        name, index = next((k, row.index(c)) for k, row in rows.items() if c in row)
+        dx, dy = moves[index]
+        if index:
+            flick(name, dx, dy, density)
+        else:
+            tap(key(name))
+
+
+def shown(text):
+    return wait(f"「{text}」の表示", lambda ns: next((n for n in ns if n.text == text and n.package == PACKAGE), None))
+
+
 def candidate(text):
     # 入力欄と同じ文字のことがあるので、欄は除く
     return wait(f"候補 {text}", lambda ns: next(
@@ -122,6 +141,77 @@ def open_app(size, density, landscape=False):
     tap(wait("試し打ちの欄", lambda ns: fields(ns))[0])
 
 
+def mozc():
+    """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動後の学習"""
+    size, density = PHONE
+    open_app(size, density)
+    print("Mozc の変換")
+    press_all("ここて", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("はきものをぬく", density)
+    tap(key("濁点・半濁点・小文字"))
+    # 手を止めると自動で変換される
+    expect_text(0, "ここでは着物を脱ぐ")
+    shown("Mozc 変換")
+    shown("ここではきものをぬぐ")
+    tap(key("空白"))
+    x, y = key("空白").center
+    shell(f"input swipe {x} {y} {x + 34 * density // 160} {y} 150")  # 次の文節へ
+    tap(candidate("きものを"))
+    expect_text(0, "ここではきものを脱ぐ")
+    tap(key("文節を短く"))
+    tap(key("文節を長く"))
+    tap(key("改行・確定"))
+
+    print("もしかして")
+    open_app(size, density)
+    press_all("ふいんき", density)
+    shown("もしかして")
+    tap(candidate("雰囲気"))
+    expect_text(0, "雰囲気")
+
+    print("学習と取り消し")
+    open_app(size, density)
+
+    def choose(text):
+        press_all("こうえん", density)
+        tap(key("空白"))
+        tap(candidate(text))
+
+    def first():
+        # 欄を空にしてから変換し、先頭の候補を見る
+        open_app(size, density)
+        press_all("こうえん", density)
+        time.sleep(1)
+        tap(key("空白"))
+        time.sleep(1)
+        return fields(screen())[0].text
+
+    before = first()
+    other = "講演" if before != "講演" else "公園"
+    print(f"  はじめ: {before}")
+    open_app(size, density)
+    choose(other)
+    tap(key("削除"))
+    after = first()
+    assert after == before, f"確定直後に消したのに学習が残っている: {after}"
+    print(f"  選んで消したあと: {after}")
+    open_app(size, density)
+    choose(other)
+    after = first()
+    assert after == other, f"学習していない: {after}"
+    print(f"  選んだあと: {after}")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    pid = shell(f"pidof {PACKAGE}")
+    shell(f"am force-stop {PACKAGE}")
+    time.sleep(2)
+    after = first()
+    assert shell(f"pidof {PACKAGE}") != pid, "再起動していない"
+    assert after == other, f"再起動したら学習が消えた: {after}"
+    print(f"  再起動したあと: {after}")
+
+
 def phone():
     size, density = PHONE
     open_app(size, density)
@@ -130,12 +220,11 @@ def phone():
     flick("や", 0, 1, density)  # よ
     tap(key("濁点・半濁点・小文字"))  # ょ
     flick("あ", 0, -1, density)  # う
-    expect_text(0, "きょう")
     tap(candidate("今日"))
     expect_text(0, "今日")
     tap(key("は"))
-    tap(key("改行・確定"))
     expect_text(0, "今日は")
+    tap(key("改行・確定"))
     x, y = key("空白").center
     shell(f"input swipe {x} {y} {x - 24 * density // 160} {y} 150")  # 1文字ぶん左へ
     tap(key("削除"))
@@ -178,7 +267,7 @@ def tablet():
         assert (gap > width) == landscape, "横は分割、縦は全面のはず"
         for c in "kyou":
             tap(key(c))
-        expect_text(0, "きょう")
+        expect_text(0, "今日")  # 自動変換
         tap(candidate("今日"))
         expect_text(0, "今日")
         tap(key("日本語と英字の切り替え"))
@@ -194,6 +283,7 @@ def main():
     shell("settings put secure show_ime_with_hard_keyboard 1")
     shell("logcat -c")
     try:
+        mozc()
         phone()
         tablet()
         print("ダークテーマ")
