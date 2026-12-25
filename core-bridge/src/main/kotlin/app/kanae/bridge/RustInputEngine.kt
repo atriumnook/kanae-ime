@@ -1,30 +1,72 @@
 package app.kanae.bridge
 
+import app.kanae.bridge.ffi.CandidateKind
+import app.kanae.bridge.ffi.ConverterKind
 import app.kanae.bridge.ffi.InputSession
 import app.kanae.bridge.ffi.LanguageGuess
+import app.kanae.bridge.ffi.MozcException
 import app.kanae.bridge.ffi.SessionUpdate
+import app.kanae.bridge.ffi.LiveSettings as FfiLiveSettings
+import app.kanae.bridge.ffi.Phase as FfiPhase
 
 /** Rust の `kanae-core` を UniFFI 経由で呼ぶ実装。 */
 class RustInputEngine(private val session: InputSession = InputSession()) : InputEngine {
+    override val converter = when (session.converter()) {
+        ConverterKind.BUILTIN -> Converter.BUILTIN
+        ConverterKind.MOZC -> Converter.MOZC
+    }
+
     override fun inputKana(kana: String) = session.inputKana(kana).toState()
     override fun inputAscii(text: String) = session.inputAscii(text).toState()
     override fun toggleModifier() = session.toggleModifier().toState()
     override fun backspace() = session.backspace().toState()
     override fun nextCandidate() = session.nextCandidate().toState()
-    override fun commitCandidate(index: Int) = session.commitCandidate(index.toUInt()).toState()
+    override fun focusSegment(forward: Boolean) = session.focusSegment(forward).toState()
+    override fun resizeSegment(longer: Boolean) = session.resizeSegment(longer).toState()
+    override fun convertLive() = session.convertLive().toState()
+    override fun chooseCandidate(index: Int) = session.chooseCandidate(index.toUInt()).toState()
     override fun commit() = session.commit().toState()
     override fun reset() = session.reset().toState()
+
+    override fun setLive(settings: LiveSettings) = session.setLive(
+        FfiLiveSettings(settings.enabled, settings.delayMs.toUInt(), settings.minChars.toUInt()),
+    )
+    override fun setPrivate(isPrivate: Boolean) = session.setPrivate(isPrivate)
+    override fun undoLearning() = session.undoLearning()
+    override fun save() = session.save()
+    override fun clearLearning() = session.clearLearning()
     override fun close() = session.destroy()
+
+    companion object {
+        /**
+         * Mozc を使う。読めなければ [onFailure] に理由を渡し、組み込みの小さな辞書で続ける。
+         * 文字を打てなくなるのを防ぐための代わりなので、使っていることは [converter] で画面に出す。
+         */
+        fun withMozc(library: String, profileDir: String, onFailure: (Exception) -> Unit): RustInputEngine = try {
+            RustInputEngine(InputSession.withMozc(library, profileDir))
+        } catch (e: MozcException) {
+            onFailure(e)
+            RustInputEngine()
+        }
+    }
 }
 
 private fun SessionUpdate.toState() = EngineState(
     committed = committed,
     composing = composing,
-    candidates = candidates.map { it.surface },
+    phase = when (phase) {
+        FfiPhase.TYPING -> Phase.TYPING
+        FfiPhase.LIVE -> Phase.LIVE
+        FfiPhase.CONVERTING -> Phase.CONVERTING
+    },
+    focus = focus?.let { it.start.toInt() until it.end.toInt() },
+    reading = reading,
+    candidates = candidates.map { Candidate(it.surface, it.kind == CandidateKind.CORRECTION) },
     selected = selected?.toInt(),
     language = when (language) {
         LanguageGuess.JAPANESE -> Language.JAPANESE
         LanguageGuess.ENGLISH -> Language.ENGLISH
         LanguageGuess.UNDECIDED -> Language.UNDECIDED
     },
+    liveAfterMs = liveAfterMs?.toLong(),
 )

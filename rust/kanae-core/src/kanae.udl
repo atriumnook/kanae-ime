@@ -13,11 +13,21 @@ dictionary RomajiResult {
   string pending;
 };
 
-enum CandidateKind { "Dictionary", "Prediction", "Hiragana", "Katakana", "Raw" };
+// Correction は「もしかして」: 打った読みや綴りの間違いを直した語
+enum CandidateKind { "Dictionary", "Prediction", "Correction", "Hiragana", "Katakana", "Raw" };
 
 dictionary Candidate {
   string surface;
   CandidateKind kind;
+};
+
+// Typing: 打ったまま、Live: 自動で変換して見せている、Converting: 空白キーで変換し、文節ごとに選んでいる
+enum Phase { "Typing", "Live", "Converting" };
+
+// UTF-16 の単位で数えた範囲。Android の文字位置と同じ
+dictionary TextRange {
+  u32 start;
+  u32 end;
 };
 
 dictionary SessionUpdate {
@@ -25,27 +35,72 @@ dictionary SessionUpdate {
   string committed;
   // 未確定文字列。なければ空
   string composing;
+  Phase phase;
+  // Converting のとき、選んでいる文節の composing の中での範囲
+  TextRange? focus;
+  // 変換して見せているときの元の読み。Typing では空
+  string reading;
+  // Converting では選んでいる文節の候補、それ以外では全体の候補
   sequence<Candidate> candidates;
   // 選択中の候補の番号
   u32? selected;
   LanguageGuess language;
+  // この時間だけ次の操作がなければ convert_live を呼ぶ。呼ばなくてよければ null
+  u32? live_after_ms;
 };
+
+dictionary LiveSettings {
+  boolean enabled;
+  u32 delay_ms;
+  // 読みがこの文字数になるまでは自動で変換しない
+  u32 min_chars;
+};
+
+enum ConverterKind { "Builtin", "Mozc" };
 
 [Error]
 enum DictionaryError { "InvalidJson" };
 
+[Error]
+enum MozcError { "LibraryNotFound", "VersionMismatch", "BrokenData" };
+
 interface InputSession {
-  // 組み込みの仮辞書を使う
+  // 組み込みの小さな辞書を使う。試験と、Mozc を読めなかったときの代わり
   constructor();
   [Name=from_json, Throws=DictionaryError]
   constructor(string dictionary_json);
+  // 学習した内容は profile_dir だけに置く
+  [Name=with_mozc, Throws=MozcError]
+  constructor(string library, string profile_dir);
+
+  ConverterKind converter();
 
   SessionUpdate input_kana(string kana);
   SessionUpdate input_ascii(string text);
   SessionUpdate toggle_modifier();
   SessionUpdate backspace();
+
+  // 変換を始める。変換中なら、選んでいる文節の次の候補へ
   SessionUpdate next_candidate();
-  SessionUpdate commit_candidate(u32 index);
+  // 変換中に、選ぶ文節を隣へ移す
+  SessionUpdate focus_segment(boolean forward);
+  // 変換中に、選んでいる文節の区切りを1文字動かす
+  SessionUpdate resize_segment(boolean longer);
+  SessionUpdate convert_live();
+
+  // 変換中は、選んでいる文節をその候補に決めて次の文節へ進む。最後の文節なら全体を確定する
+  SessionUpdate choose_candidate(u32 index);
   SessionUpdate commit();
+
+  // 未確定を捨て、前後の文脈も忘れる(カーソルが動いた、欄が替わった)
   SessionUpdate reset();
+
+  void set_live(LiveSettings settings);
+  // 学習の記録も利用もしない欄で true にする
+  void set_private(boolean is_private);
+  // 直前の操作が確定なら、その確定で学習した内容を取り消して true を返す
+  boolean undo_learning();
+  // 学習した内容をディスクへ書く
+  void save();
+  void clear_learning();
 };

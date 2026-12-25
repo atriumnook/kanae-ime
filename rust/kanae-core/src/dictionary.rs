@@ -1,23 +1,12 @@
-//! 仮のローカル辞書(v0.1)。Phase 2 で Mozc に置き換える。
+//! 組み込みの小さな辞書。試験と、Mozc を読めなかったときの代わりに使う。学習はしない。
 
 use serde::Deserialize;
 
+use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment};
+
+const MAX_PREDICTIONS: usize = 8;
+
 const BUILTIN: &str = include_str!("../data/dictionary.json");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CandidateKind {
-    Dictionary,
-    Prediction,
-    Hiragana,
-    Katakana,
-    Raw,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Candidate {
-    pub surface: String,
-    pub kind: CandidateKind,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DictionaryError {
@@ -33,18 +22,18 @@ impl std::error::Error for DictionaryError {}
 
 #[derive(Deserialize)]
 struct File {
-    entries: Vec<Entry>,
+    entries: Vec<Word>,
 }
 
 #[derive(Deserialize)]
-struct Entry {
+struct Word {
     reading: String,
     surfaces: Vec<String>,
 }
 
 /// 読みの順に並べ、二分探索で完全一致と前方一致を引く
 pub(crate) struct Dictionary {
-    entries: Vec<Entry>,
+    entries: Vec<Word>,
 }
 
 impl Dictionary {
@@ -89,7 +78,37 @@ impl Dictionary {
         })
     }
 
-    fn starting_with<'a>(&'a self, prefix: &str) -> impl Iterator<Item = &'a Entry> {
+    /// 辞書にある語とない部分に、前から順に分ける
+    fn split<'a>(&'a self, mut rest: &'a str) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        let mut unknown = "";
+        let whole = rest;
+        while let Some(c) = rest.chars().next() {
+            let known = if self.exact(rest).next().is_some() {
+                Some("")
+            } else {
+                self.longest_prefix(rest).map(|(_, tail)| tail)
+            };
+            if let Some(tail) = known {
+                if !unknown.is_empty() {
+                    out.push(unknown);
+                    unknown = "";
+                }
+                out.push(&rest[..rest.len() - tail.len()]);
+                rest = tail;
+            } else {
+                let from = whole.len() - rest.len() - unknown.len();
+                rest = &rest[c.len_utf8()..];
+                unknown = &whole[from..whole.len() - rest.len()];
+            }
+        }
+        if !unknown.is_empty() {
+            out.push(unknown);
+        }
+        out
+    }
+
+    fn starting_with<'a>(&'a self, prefix: &str) -> impl Iterator<Item = &'a Word> {
         let from = self
             .entries
             .partition_point(|e| e.reading.as_str() < prefix);
@@ -98,6 +117,81 @@ impl Dictionary {
             .iter()
             .take_while(move |e| e.reading.starts_with(&prefix))
     }
+}
+
+impl Converter for Dictionary {
+    fn kind(&self) -> ConverterKind {
+        ConverterKind::Builtin
+    }
+
+    fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+        let mut rest = reading;
+        let mut parts = Vec::new();
+        for &size in sizes {
+            let end = rest
+                .char_indices()
+                .nth(size.into())
+                .map_or(rest.len(), |(i, _)| i);
+            parts.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+        parts.extend(self.split(rest));
+        let segment = |part: &str| Segment {
+            reading: part.to_string(),
+            entries: numbered(
+                self.exact(part)
+                    .map(|s| (s.to_string(), CandidateKind::Dictionary))
+                    .chain([
+                        (part.to_string(), CandidateKind::Hiragana),
+                        (to_katakana(part), CandidateKind::Katakana),
+                    ]),
+            ),
+        };
+        (!parts.is_empty()).then(|| parts.into_iter().map(segment).collect())
+    }
+
+    fn predict(&mut self, reading: &str) -> Vec<Entry> {
+        // 1文字では候補が広がりすぎるので、2文字目から予測する
+        let predictions = if reading.chars().nth(1).is_some() {
+            MAX_PREDICTIONS
+        } else {
+            0
+        };
+        let joined = self
+            .longest_prefix(reading)
+            .map(|(surface, rest)| format!("{surface}{rest}"));
+        numbered(
+            self.exact(reading)
+                .map(str::to_string)
+                .chain(joined)
+                .map(|s| (s, CandidateKind::Dictionary))
+                .chain(
+                    self.predictions(reading)
+                        .take(predictions)
+                        .map(|s| (s.to_string(), CandidateKind::Prediction)),
+                ),
+        )
+    }
+
+    fn commit_conversion(&mut self, _: &[i32]) {}
+    fn commit_prediction(&mut self, _: i32) {}
+    fn commit_text(&mut self, _: &str, _: &str, _: bool) {}
+    fn undo_learning(&mut self) {}
+    fn reset_context(&mut self) {}
+    fn set_private(&mut self, _: bool) {}
+    fn save(&mut self) {}
+    fn clear_learning(&mut self) {}
+}
+
+fn numbered(items: impl Iterator<Item = (String, CandidateKind)>) -> Vec<Entry> {
+    items
+        .zip(0..)
+        .map(|((surface, kind), id)| Entry {
+            id: Some(id),
+            surface,
+            kind,
+        })
+        .collect()
 }
 
 pub(crate) fn to_katakana(kana: &str) -> String {

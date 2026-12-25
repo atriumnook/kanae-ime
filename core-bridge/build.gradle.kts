@@ -3,7 +3,21 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-android { namespace = "app.kanae.bridge" }
+// native/mozc-bridge/build.sh が作る。Bazel で30分以上かかるので、Gradle からは作らない
+val mozcLibs = rootProject.layout.projectDirectory.dir("native/mozc-bridge/out")
+
+android {
+    namespace = "app.kanae.bridge"
+    sourceSets["main"].jniLibs.srcDir(mozcLibs)
+}
+
+val checkMozc by tasks.registering {
+    val library = mozcLibs.file("arm64-v8a/libkanae_mozc.so").asFile
+    doLast {
+        check(library.exists()) { "$library がない。先に native/mozc-bridge/build.sh を動かす" }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkMozc) }
 
 /** cargo を呼び、出力をディレクトリ1つに置く。 */
 abstract class CargoTask @Inject constructor(private val exec: ExecOperations) : DefaultTask() {

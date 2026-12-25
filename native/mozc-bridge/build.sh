@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mozc の変換エンジンと辞書を libkanae_mozc.so にまとめる。
 #   native/mozc-bridge/build.sh          Android arm64-v8a 用 → out/arm64-v8a/
-#   native/mozc-bridge/build.sh linux    手元の Linux での試験用 → out/linux/
+#   native/mozc-bridge/build.sh linux    手元の Linux での試験用 → out-linux/
 # 必要なもの: git、python3、bazelisk(または bazel)。Mozc のソースと NDK は自動で取ってくる。
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +32,7 @@ android)
 linux)
     "$bazel" build //kanae:libkanae_mozc.so --config oss_linux "${flags[@]}"
     built=bazel-bin/kanae/libkanae_mozc.so
-    out=$here/out/linux
+    out=$here/out-linux
     ;;
 *) echo "使い方: $0 [android|linux]" >&2; exit 2 ;;
 esac
