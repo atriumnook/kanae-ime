@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 使い方: KANAE_SIGNING_KEY=... tools/sign-apk.sh <元のapk> <署名したapk>
-# GitHub の Secrets にある鍵で APK を署名し直す。鍵の作り方は tools/new-signing-key.ps1。
+# GitHub の Secrets にある鍵で APK を署名し直す。鍵の作り方は README の「署名の鍵」。
 set -euo pipefail
 sdk=${ANDROID_HOME:?ANDROID_HOME を設定してください}
 tools=$(ls -d "$sdk"/build-tools/3[5-9]* | sort -V | tail -1)
