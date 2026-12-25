@@ -1,25 +1,26 @@
-name: 登録した鍵の確認(一時)
+name: 署名鍵を作る(一時)
 on: { push: { branches: [tmp-signing-check] } }
 permissions: { contents: read, actions: read }
 jobs:
-  sign:
+  key:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: kanae-test-only-apk, run-id: 51753758907, github-token: "${{ github.token }}" }
-      - env:
-          KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
-        run: |
-          # 中身は出さず、あるかどうかと形だけを見る
-          python3 - <<'P'
-          import os, base64, collections, math
-          k = os.environ["KANAE_SIGNING_KEY"]
-          say = lambda n, v: print("RESULT:", n, v)
-          say("長さ", "40未満" if len(k) < 40 else "40-99" if len(k) < 100 else "100-999" if len(k) < 1000 else "1000以上")
-          say("空白や改行を含む", any(c.isspace() for c in k))
-          say("コードの文字列", "New-Object" in k or "Clipboard" in k)
-          say("英数字以外を含む", not k.strip().isalnum())
-          say("文字の種類が20以上", len(set(k)) >= 20)
-          P
+      - run: |
+          mkdir signing
+          K="$JAVA_HOME_21_X64/bin/keytool"; "$K" -version 2>&1 | head -1 || true; java -version 2>&1 | head -1
+          "$K" -genkeypair -storetype PKCS12 -keystore signing/kanae.p12 -storepass:env KANAE_SIGNING_KEY \
+            -alias kanae -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 36500 -dname CN=Kanae
+          "$K" -exportcert -keystore signing/kanae.p12 -storepass:env KANAE_SIGNING_KEY -alias kanae | sha256sum | cut -d' ' -f1 > signing/certificate.sha256
+          cat signing/certificate.sha256
+          openssl pkcs12 -in signing/kanae.p12 -passin env:KANAE_SIGNING_KEY -info -noout
+          tools/sign-apk.sh kanae.apk signed.apk
+          tools/check-apk.sh signed.apk | tail -1
+          if KANAE_SIGNING_KEY=chigau-pasuwaado tools/sign-apk.sh kanae.apk x.apk 2>/dev/null; then echo "NG: 違うパスワードで開いた"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: signing, path: signing, retention-days: 1 }
