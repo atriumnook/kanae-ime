@@ -236,11 +236,12 @@ def zenz():
     open_app(size, density)
     print("Zenz")
     settings_item(size, "Zenzを試す")
-    # 仮想端末では1文に何十秒もかかるので、全部は待たない
-    def results(nodes):
-        lines = [n.text for n in nodes if n.package == PACKAGE and "【" in n.text]
-        return lines if any("→" in line for line in lines) else None
-    print("  " + "\n  ".join(wait("選び直した文", results, 300)))
+    # 仮想端末では1文に何十秒もかかる。結果は画面の下にはみ出すことがあるので、出始めてから送って探す
+    def texts(nodes):
+        return [n for n in nodes if n.package == PACKAGE and ("【" in n.text or "文のうち" in n.text)]
+    wait("Zenzを試した結果", texts, 300)
+    line = scroll_to(size, "選び直した文", lambda ns: next((n for n in texts(ns) if "→" in n.text), None))
+    print(f"  {line.text}")
     shoot("zenz-trial")
 
     print("打っている間の選び直し")
