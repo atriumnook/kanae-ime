@@ -1,7 +1,5 @@
 package app.kanae.ime
 
-import java.text.BreakIterator
-
 /**
  * 削除キーの左スワイプで一度に消す、[text] の末尾の長さ。
  *
@@ -38,6 +36,7 @@ private fun kindAt(text: String, index: Int): Kind = when (val c = text[index]) 
     else -> if (c.isLetterOrDigit()) Kind.LATIN else Kind.OTHER
 }
 
-/** 絵文字は、肌の色や結合文字でつながっている分までで1つ */
-private fun lastBoundary(text: String): Int =
-    BreakIterator.getCharacterInstance().apply { setText(text) }.preceding(text.length)
+/** 絵文字は、肌の色や結合文字でつながっている分までで1つ。[java.text.BreakIterator] は、JDK 19 までつながりを見ない */
+private fun lastBoundary(text: String): Int = GRAPHEME.findAll(text).last().range.first
+
+private val GRAPHEME = Regex("\\X")
