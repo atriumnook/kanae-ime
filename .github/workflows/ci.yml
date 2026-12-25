@@ -1,34 +1,19 @@
-name: 鍵の作り方の確認(一時)
+name: 登録した鍵の確認(一時)
 on: { push: { branches: [tmp-signing-check] } }
 permissions: { contents: read, actions: read }
 jobs:
-  key:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - shell: powershell
-        run: |
-          $PSVersionTable.PSVersion.ToString()
-          & ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 tools/new-signing-key.ps1)))
-          $k = Get-Clipboard
-          "length $($k.Length), lines $(@($k).Count)"
-          Set-Content -NoNewline -Encoding Ascii throwaway.txt $k
-      - uses: actions/upload-artifact@v4
-        with: { name: throwaway, path: throwaway.txt, retention-days: 1 }
   sign:
-    needs: key
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: throwaway }
-      - uses: actions/download-artifact@v4
-        with: { name: kanae-debug-apk, run-id: 51746222805, github-token: "${{ github.token }}" }
-      - run: |
-          KANAE_SIGNING_KEY=$(cat throwaway.txt) tools/sign-apk.sh app-debug.apk kanae.apk
-          tools/check-apk.sh kanae.apk
-          "$(ls -d $ANDROID_HOME/build-tools/3[5-9]* | sort -V | tail -1)/apksigner" verify --verbose --print-certs kanae.apk
-          echo 0000 > tools/signing-certificate.sha256
-          if KANAE_SIGNING_KEY=$(cat throwaway.txt) tools/sign-apk.sh app-debug.apk k2.apk; then echo 違う鍵を通した; exit 1; fi
+        with: { name: kanae-test-only-apk, run-id: 51753758907, github-token: "${{ github.token }}" }
+      - env:
+          KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
+        run: |
+          # 中身は出さず、あるかどうかと形だけを見る
+          [ -n "$KANAE_SIGNING_KEY" ] || { echo "RESULT: secret なし"; exit 1; }
+          if base64 -di <<<"$KANAE_SIGNING_KEY" 2>/dev/null | openssl asn1parse -inform DER -noout 2>/dev/null; then echo "RESULT: 鍵の形"; else echo "RESULT: 鍵の形ではない"; exit 1; fi
+          tools/sign-apk.sh kanae.apk signed.apk
+          tools/check-apk.sh signed.apk | tail -1
