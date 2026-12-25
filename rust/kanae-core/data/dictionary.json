@@ -167,26 +167,6 @@
     {"reading": "だいじょうぶ", "surfaces": ["大丈夫"]},
     {"reading": "いっしょ", "surfaces": ["一緒"]},
     {"reading": "ほんとう", "surfaces": ["本当"]},
-    {"reading": "さいきん", "surfaces": ["最近"]},
-    {"reading": "かなえ", "surfaces": ["Kanae", "叶え"]},
-    {"reading": "ぎっとはぶ", "surfaces": ["GitHub"]},
-    {"reading": "ぎっと", "surfaces": ["Git"]},
-    {"reading": "ことりん", "surfaces": ["Kotlin"]},
-    {"reading": "らすと", "surfaces": ["Rust", "ラスト"]},
-    {"reading": "あんどろいど", "surfaces": ["Android"]},
-    {"reading": "ぎゃらくしー", "surfaces": ["Galaxy"]},
-    {"reading": "ぐーぐる", "surfaces": ["Google"]},
-    {"reading": "ゆーちゅーぶ", "surfaces": ["YouTube"]},
-    {"reading": "くろーむ", "surfaces": ["Chrome"]},
-    {"reading": "わいふぁい", "surfaces": ["Wi-Fi"]},
-    {"reading": "ぱいそん", "surfaces": ["Python"]},
-    {"reading": "りなっくす", "surfaces": ["Linux"]},
-    {"reading": "うぃんどうず", "surfaces": ["Windows"]},
-    {"reading": "まっく", "surfaces": ["Mac", "マック"]},
-    {"reading": "すらっく", "surfaces": ["Slack"]},
-    {"reading": "えーぴーあい", "surfaces": ["API"]},
-    {"reading": "ゆーあーるえる", "surfaces": ["URL"]},
-    {"reading": "えーあい", "surfaces": ["AI"]},
-    {"reading": "ゆーえすびー", "surfaces": ["USB"]}
+    {"reading": "さいきん", "surfaces": ["最近"]}
   ]
 }

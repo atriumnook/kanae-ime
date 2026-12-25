@@ -1,0 +1,409 @@
+# かなの読み → 英字の表記。3列目が 2 のものは、カタカナで書くことも多いので1番目の候補の次に出す
+かなえ	Kanae
+ぎっとはぶ	GitHub
+ぎっとらぼ	GitLab
+ぎっと	Git
+ことりん	Kotlin
+らすと	Rust
+あんどろいど	Android
+ぎゃらくしー	Galaxy
+ぐーぐる	Google
+ゆーちゅーぶ	YouTube
+ゆーちゅーばー	YouTuber
+くろーむ	Chrome
+わいふぁい	Wi-Fi
+ぱいそん	Python
+りなっくす	Linux
+うぃんどうず	Windows
+まっく	Mac
+すらっく	Slack
+えーぴーあい	API
+ゆーあーるえる	URL
+えーあい	AI
+ゆーえすびー	USB
+じーめーる	Gmail
+ぐーぐるまっぷ	Google マップ
+ぐーぐるどらいぶ	Google ドライブ
+まいくろそふと	Microsoft
+あまぞん	Amazon
+いんすたぐらむ	Instagram
+いんすた	Instagram
+ふぇいすぶっく	Facebook
+ついったー	Twitter
+てぃっくとっく	TikTok
+でぃすこーど	Discord
+ねっとふりっくす	Netflix
+すぽてぃふぁい	Spotify
+うぃきぺでぃあ	Wikipedia
+りんくといん	LinkedIn
+わっつあっぷ	WhatsApp
+てれぐらむ	Telegram
+すかいぷ	Skype
+どろっぷぼっくす	Dropbox
+えばーのーと	Evernote
+おぶしでぃあん	Obsidian
+ふぃぐま	Figma
+きゃんば	Canva
+ふぉとしょっぷ	Photoshop
+いらすとれーたー	Illustrator
+あどび	Adobe
+ぺいぱる	PayPal
+ぺいぺい	PayPay
+あいふぉん	iPhone
+あいふぉーん	iPhone
+あいぱっど	iPad
+あいぽっど	iPod
+あいくらうど	iCloud
+あいおーえす	iOS
+まっくおーえす	macOS
+まっくぶっく	MacBook
+えあぽっず	AirPods
+あっぷるうぉっち	Apple Watch
+ふぁいやーふぉっくす	Firefox
+さふぁり	Safari
+ぴくせる	Pixel
+くろーむぶっく	Chromebook
+ぶるーとぅーす	Bluetooth
+ぷれいすてーしょん	PlayStation
+にんてんどーすいっち	Nintendo Switch
+にんてんどうすいっち	Nintendo Switch
+えっくすぼっくす	Xbox
+すちーむでっく	Steam Deck
+ちゃっとじーぴーてぃー	ChatGPT
+じーぴーてぃー	GPT
+おーぷんえーあい	OpenAI
+くろーど	Claude
+くろーどこーど	Claude Code
+あんそろぴっく	Anthropic
+じぇみに	Gemini
+こぱいろっと	Copilot
+えるえるえむ	LLM
+でぃーぷしーく	DeepSeek
+はぎんぐふぇいす	Hugging Face
+ぱいとーち	PyTorch
+てんそるふろー	TensorFlow
+くーだ	CUDA
+えぬびでぃあ	NVIDIA
+じゃばすくりぷと	JavaScript
+たいぷすくりぷと	TypeScript
+じゃば	Java
+えいちてぃーえむえる	HTML
+しーえすえす	CSS
+じぇいそん	JSON
+やむる	YAML
+とむる	TOML
+えっくすえむえる	XML
+まーくだうん	Markdown
+えすきゅーえる	SQL
+ぴーえいちぴー	PHP
+しーぷらぷら	C++
+しーしゃーぷ	C#
+ごーらんぐ	Golang
+はすける	Haskell
+えりくさー	Elixir
+ばっしゅ	Bash
+ぱわーしぇる	PowerShell
+ずぃーしぇる	zsh
+りあくと	React
+ねくすとじぇーえす	Next.js
+のーどじぇーえす	Node.js
+びゅーじぇーえす	Vue.js
+すべると	Svelte
+あんぎゅらー	Angular
+ているうぃんど	Tailwind
+じゃんご	Django
+ふらすく	Flask
+ふぁすとえーぴーあい	FastAPI
+れいるず	Rails
+ららべる	Laravel
+えぬぴーえむ	npm
+どっかー	Docker
+くーばねてぃす	Kubernetes
+くばねてぃす	Kubernetes
+てらふぉーむ	Terraform
+えーだぶりゅーえす	AWS
+あじゅーる	Azure
+じーしーぴー	GCP
+くらうどふれあ	Cloudflare
+ばーせる	Vercel
+ふぁいあべーす	Firebase
+えんじんえっくす	Nginx
+あぱっち	Apache
+ぽすとぐれす	PostgreSQL
+ぽすとぐれすきゅーえる	PostgreSQL
+まいえすきゅーえる	MySQL
+えすきゅーらいと	SQLite
+れでぃす	Redis
+もんごでぃーびー	MongoDB
+ぐらふきゅーえる	GraphQL
+えらすてぃっくさーち	Elasticsearch
+かふか	Kafka
+うぶんつ	Ubuntu
+でびあん	Debian
+ふぇどら	Fedora
+あーちりなっくす	Arch Linux
+おまーきー	Omarchy
+はいぷらんど	Hyprland
+うぇいらんど	Wayland
+びむ	Vim
+ねおびむ	Neovim
+いーまっくす	Emacs
+てぃーまっくす	tmux
+ぶいえすこーど	VS Code
+びじゅあるすたじおこーど	Visual Studio Code
+あんどろいどすたじお	Android Studio
+えっくすこーど	Xcode
+いんてりじぇい	IntelliJ
+じぇっとぶれいんず	JetBrains
+ほーむぶりゅー	Homebrew
+ぐれいどる	Gradle
+じぇっとぱっくこんぽーず	Jetpack Compose
+こんふるえんす	Confluence
+じら	Jira
+ばっくろぐ	Backlog
+とれろ	Trello
+えすえすえいち	SSH
+えいちてぃーてぃーぴー	HTTP
+えいちてぃーてぃーぴーえす	HTTPS
+てぃーしーぴー	TCP
+ゆーでぃーぴー	UDP
+でぃーえぬえす	DNS
+ぶいぴーえぬ	VPN
+えすえすえる	SSL
+てぃーえるえす	TLS
+おーおーす	OAuth
+じぇいだぶりゅーてぃー	JWT
+えすでぃーけー	SDK
+しーえるあい	CLI
+じーゆーあい	GUI
+ゆーあい	UI
+ゆーえっくす	UX
+おーえす	OS
+おーえすえす	OSS
+しーぴーゆー	CPU
+じーぴーゆー	GPU
+えすえすでぃー	SSD
+えいちでぃーえむあい	HDMI
+えぬえふしー	NFC
+じーぴーえす	GPS
+えすえぬえす	SNS
+えーてぃーえむ	ATM
+きゅーあーるこーど	QRコード
+ぴーでぃーえふ	PDF
+ぴーえぬじー	PNG
+じぇいぺぐ	JPEG
+じふ	GIF
+えすぶいじー	SVG
+えむぴーすりー	MP3
+えむぴーふぉー	MP4
+じっぷ	ZIP
+しーえすぶい	CSV
+あすきー	ASCII
+ゆーてぃーえふえいと	UTF-8
+ゆーゆーあいでぃー	UUID
+あいでぃー	ID
+あいぴー	IP
+ぴーあーる	PR
+ぴーしー	PC
+でぃーえむ	DM
+えぬじー	NG
+おーけー	OK
+けーぴーあい	KPI
+おーけーあーる	OKR
+ぴーえむ	PM
+きゅーえー	QA
+しーあい	CI
+さーす	SaaS
+びーつーびー	B2B
+びーつーしー	B2C
+えふえーきゅー	FAQ
+びーじーえむ	BGM
+しーでぃー	CD
+でぃーぶいでぃー	DVD
+てぃーびー	TV
+えるいーでぃー	LED
+わーど	Word
+えくせる	Excel
+ぱわーぽいんと	PowerPoint
+あうとるっく	Outlook
+おふぃすさんろくご	Office 365
+わんどらいぶ	OneDrive
+すいふと	Swift	2
+るびー	Ruby	2
+ぱーる	Perl	2
+ずーむ	Zoom	2
+のーしょん	Notion	2
+らいん	LINE	2
+しぐなる	Signal	2
+えっくす	X	2
+あっぷる	Apple	2
+てすら	Tesla	2
+ちーむず	Teams	2
+えっじ	Edge	2
+おぺら	Opera	2
+ぶれいぶ	Brave	2
+かーそる	Cursor	2
+すぷりんぐ	Spring	2
+らむだ	Lambda	2
+すとらいぷ	Stripe	2
+たぶれっと	tablet	2
+すいっち	Switch	2
+すちーむ	Steam	2
+あぷり	app	2
+あっぷでーと	update	2
+あっぷろーど	upload	2
+だうんろーど	download	2
+いんすとーる	install	2
+あんいんすとーる	uninstall	2
+ろぐいん	login	2
+ろぐあうと	logout	2
+ぱすわーど	password	2
+あかうんと	account	2
+ゆーざー	user	2
+さーばー	server	2
+さーば	server	2
+くらいあんと	client	2
+ねっとわーく	network	2
+でーたべーす	database	2
+でーた	data	2
+ふぁいる	file	2
+ふぉるだ	folder	2
+ふぉるだー	folder	2
+でぃれくとり	directory	2
+りぽじとり	repository	2
+ぶらんち	branch	2
+こみっと	commit	2
+ぷっしゅ	push	2
+ぷる	pull	2
+ぷるりくえすと	pull request	2
+まーじ	merge	2
+りべーす	rebase	2
+ちぇっくあうと	checkout	2
+くろーん	clone	2
+ふぉーく	fork	2
+いしゅー	issue	2
+りりーす	release	2
+でぷろい	deploy	2
+びるど	build	2
+こんぱいる	compile	2
+てすと	test	2
+でばっぐ	debug	2
+ばぐ	bug	2
+えらー	error	2
+わーにんぐ	warning	2
+ろぐ	log	2
+こーど	code	2
+そーすこーど	source code	2
+りふぁくたりんぐ	refactoring	2
+れびゅー	review	2
+ばーじょん	version	2
+らいぶらり	library	2
+ふれーむわーく	framework	2
+ぱっけーじ	package	2
+もじゅーる	module	2
+ぷらぐいん	plugin	2
+くらす	class	2
+おぶじぇくと	object	2
+いんすたんす	instance	2
+めそっど	method	2
+いんたーふぇーす	interface	2
+いんたーふぇいす	interface	2
+ぱらめーた	parameter	2
+ぱらめーたー	parameter	2
+ぷろぱてぃ	property	2
+れすぽんす	response	2
+りくえすと	request	2
+へっだー	header	2
+ふったー	footer	2
+ぼでぃ	body	2
+ぼたん	button	2
+めにゅー	menu	2
+りんく	link	2
+ぺーじ	page	2
+さいと	site	2
+ぶらうざ	browser	2
+ぶらうざー	browser	2
+めーる	mail	2
+めっせーじ	message	2
+ちゃっと	chat	2
+すれっど	thread	2
+ちゃんねる	channel	2
+ぷろじぇくと	project	2
+たすく	task	2
+すけじゅーる	schedule	2
+かれんだー	calendar	2
+みーてぃんぐ	meeting	2
+めも	memo	2
+のーと	note	2
+どきゅめんと	document	2
+れぽーと	report	2
+ぷろんぷと	prompt	2
+とーくん	token	2
+もでる	model	2
+えーじぇんと	agent	2
+わーくふろー	workflow	2
+おーぷんそーす	open source	2
+らいせんす	license	2
+せきゅりてぃ	security	2
+ぷらいばしー	privacy	2
+ばっくあっぷ	backup	2
+くらうど	cloud	2
+こんてな	container	2
+すくりぷと	script	2
+こまんど	command	2
+たーみなる	terminal	2
+しぇる	shell	2
+かーねる	kernel	2
+えみゅれーた	emulator	2
+えみゅれーたー	emulator	2
+きーぼーど	keyboard	2
+まうす	mouse	2
+もにたー	monitor	2
+でぃすぷれい	display	2
+すまーとふぉん	smartphone	2
+げーむ	game	2
+みゅーじっく	music	2
+びでお	video	2
+ふぉと	photo	2
+でざいん	design	2
+すたいる	style	2
+てーま	theme	2
+ふぉんと	font	2
+れいあうと	layout	2
+あにめーしょん	animation	2
+びじねす	business	2
+まーけてぃんぐ	marketing	2
+さーびす	service	2
+ぷろだくと	product	2
+ちーむ	team	2
+ふぃーどばっく	feedback	2
+あいであ	idea	2
+いべんと	event	2
+にゅーす	news	2
+ぶろぐ	blog	2
+はろー	hello	2
+さんきゅー	thank you	2
+おんらいん	online	2
+おふらいん	offline	2
+べーた	beta	2
+おぷしょん	option	2
+せってぃんぐ	setting	2
+でふぉると	default	2
+きゃっしゅ	cache	2
+くえり	query	2
+てーぶる	table	2
+いんでっくす	index	2
+かうんと	count	2
+えんどぽいんと	endpoint	2
+ばっくえんど	backend	2
+ふろんとえんど	frontend	2
+ふるすたっく	full-stack	2
+いんふら	infra	2
+えんじにあ	engineer	2
+でべろっぱー	developer	2
+ぷろぐらむ	program	2
+ぷろぐらみんぐ	programming	2
+あるごりずむ	algorithm	2
+そふとうぇあ	software	2
+はーどうぇあ	hardware	2
+すたーとあっぷ	startup	2

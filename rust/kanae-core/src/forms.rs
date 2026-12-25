@@ -1,7 +1,7 @@
 //! 読みを、かな・カナ・英字の形に書き換える。物理キーボードの F6 から F10 の中身。
 
 use crate::dictionary::to_katakana;
-use crate::romaji::{convert_romaji, to_romaji};
+use crate::romaji::{Table, convert, to_romaji};
 
 /// [`NextKana`](Form::NextKana) は、いまの形を見て ひらがな → カタカナ → 半角カタカナ と進む(無変換キー)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,26 +108,29 @@ fn split_mark(c: char) -> (char, Option<char>) {
 
 /// 打った綴りのうち、読みの `start` 文字目から `len` 文字分にあたる所。
 /// `kana` は綴りの残っていない読みで、`ascii` がその後ろに続く。綴りがわからない分は、かなから作る。
-pub(crate) fn spelling(kana: &str, ascii: &str, start: usize, len: usize) -> String {
+pub(crate) fn spelling(table: &Table, kana: &str, ascii: &str, start: usize, len: usize) -> String {
     let known = kana.chars().count();
     let end = start + len;
     let part: String = kana.chars().skip(start).take(len).collect();
     let from = start.max(known) - known;
     let to = end.max(known) - known;
-    let typed = match (cut(ascii, from), cut(ascii, to)) {
+    let typed = match (cut(table, ascii, from), cut(table, ascii, to)) {
         (Some(a), Some(b)) => ascii[a..b].to_string(),
         // 1つの綴りの途中で文節が切れている
         _ => {
-            let all = convert_romaji(ascii.to_string(), true).kana;
-            to_romaji(&all.chars().skip(from).take(to - from).collect::<String>())
+            let all = convert(table, ascii, true).kana;
+            to_romaji(
+                table,
+                &all.chars().skip(from).take(to - from).collect::<String>(),
+            )
         }
     };
-    to_romaji(&part) + &typed
+    to_romaji(table, &part) + &typed
 }
 
 /// 読みの `chars` 文字目が、綴りの何バイト目から始まるか
-fn cut(ascii: &str, chars: usize) -> Option<usize> {
-    let read = |s: &str| convert_romaji(s.to_string(), true).kana;
+fn cut(table: &Table, ascii: &str, chars: usize) -> Option<usize> {
+    let read = |s: &str| convert(table, s, true).kana;
     let all = read(ascii);
     (0..=ascii.len())
         .filter(|&i| ascii.is_char_boundary(i))
@@ -140,6 +143,10 @@ fn cut(ascii: &str, chars: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn typed(kana: &str, ascii: &str, start: usize, len: usize) -> String {
+        spelling(&Table::builtin(), kana, ascii, start, len)
+    }
 
     #[test]
     fn half_width_kana_splits_the_marks() {
@@ -163,17 +170,17 @@ mod tests {
     #[test]
     fn finds_the_typed_spelling_of_a_segment() {
         // しゃしんを|とった
-        let typed = "syasinwototta";
-        assert_eq!(spelling("", typed, 0, 5), "syasinwo");
-        assert_eq!(spelling("", typed, 5, 3), "totta");
-        assert_eq!(spelling("", "konnna", 0, 2), "konn");
+        let ascii = "syasinwototta";
+        assert_eq!(typed("", ascii, 0, 5), "syasinwo");
+        assert_eq!(typed("", ascii, 5, 3), "totta");
+        assert_eq!(typed("", "konnna", 0, 2), "konn");
         // 綴りの途中(し|ゃ)で切れていたら、かなから作る
-        assert_eq!(spelling("", "syasin", 0, 1), "si");
+        assert_eq!(typed("", "syasin", 0, 1), "si");
     }
 
     #[test]
     fn makes_up_the_spelling_of_kana() {
-        assert_eq!(spelling("かって", "kita", 0, 5), "kattekita");
-        assert_eq!(spelling("きゃんあ", "", 0, 4), "kyan'a");
+        assert_eq!(typed("かって", "kita", 0, 5), "kattekita");
+        assert_eq!(typed("きゃんあ", "", 0, 4), "kyan'a");
     }
 }

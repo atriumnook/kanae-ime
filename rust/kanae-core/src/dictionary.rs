@@ -180,6 +180,7 @@ impl Converter for Dictionary {
     fn commit_prediction(&mut self, _: i32) {}
     fn commit_text(&mut self, _: &str, _: &str, _: bool) {}
     fn undo_learning(&mut self) {}
+    fn forget(&mut self, _: &str, _: &str) {}
     fn set_words(&mut self, words: &[UserWord]) -> usize {
         self.entries.retain(|e| !e.is_user);
         let word = |w: &UserWord| Word {
@@ -209,8 +210,7 @@ fn numbered(items: impl Iterator<Item = (String, CandidateKind)>) -> Vec<Entry> 
         .zip(0..)
         .map(|((surface, kind), id)| Entry {
             id: Some(id),
-            surface,
-            kind,
+            ..Entry::own(surface, kind)
         })
         .collect()
 }

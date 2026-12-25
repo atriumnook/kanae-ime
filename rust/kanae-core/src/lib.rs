@@ -4,19 +4,27 @@
 mod converter;
 mod detect;
 mod dictionary;
+mod english;
 mod forms;
 mod mozc;
 mod romaji;
 mod session;
 mod supplement;
+mod tables;
 
 pub use converter::{CandidateKind, ConverterKind, UserWord};
 pub use detect::{LanguageGuess, detect_language};
 pub use dictionary::DictionaryError;
 pub use forms::Form;
 pub use mozc::MozcError;
-pub use romaji::{RomajiResult, convert_romaji};
-pub use session::{Candidate, InputSession, LiveSettings, Phase, Phrase, SessionUpdate, TextRange};
+pub use romaji::{RomajiResult, RomajiRule, convert_romaji};
+pub use session::{
+    Candidate, InputSession, LiveSettings, Phase, Phrase, Pin, SessionUpdate, TextRange,
+};
+pub use tables::{
+    LetterLayout, TableError, letter_layout_to_json, parse_letter_layout, parse_romaji_rules,
+    romaji_rules_to_json,
+};
 
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()

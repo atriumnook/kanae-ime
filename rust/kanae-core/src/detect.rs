@@ -1,9 +1,9 @@
-//! 簡易な日英判定。規則と語の一覧だけで決める(v0.1)。
+//! 簡易な日英判定。規則と語の一覧だけで決める。
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use crate::romaji::parse;
+use crate::romaji::{Table, parse};
 
 /// ローマ字としても読めてしまうが、英語として打つことが多い語
 const ENGLISH_WORDS: &str = include_str!("../data/english_words.txt");
@@ -27,10 +27,10 @@ fn english_words() -> &'static HashSet<&'static str> {
 }
 
 pub fn detect_language(input: String) -> LanguageGuess {
-    guess(&input)
+    guess(&Table::builtin(), &input)
 }
 
-pub(crate) fn guess(input: &str) -> LanguageGuess {
+pub(crate) fn guess(table: &Table, input: &str) -> LanguageGuess {
     if !input.chars().any(|c| c.is_ascii_alphabetic()) {
         return LanguageGuess::Undecided;
     }
@@ -41,7 +41,7 @@ pub(crate) fn guess(input: &str) -> LanguageGuess {
     {
         return LanguageGuess::English;
     }
-    let parsed = parse(input);
+    let parsed = parse(table, input);
     if parsed.unreadable {
         LanguageGuess::English
     } else if parsed.kana.is_empty() {

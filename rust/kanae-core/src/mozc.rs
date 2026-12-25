@@ -8,7 +8,7 @@ use libloading::Library;
 use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 
 /// `kanae_mozc.h` の KANAE_MOZC_ABI と同じ値
-const ABI: u32 = 2;
+const ABI: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MozcError {
@@ -40,7 +40,8 @@ struct Api {
     commit_conversion: unsafe extern "C" fn(Handle, *const i32, usize) -> c_int,
     commit_prediction: unsafe extern "C" fn(Handle, i32) -> c_int,
     commit_text: unsafe extern "C" fn(Handle, *const c_char, *const c_char, c_int),
-    undo_learning: unsafe extern "C" fn(Handle),
+    undo_learning: unsafe extern "C" fn(Handle) -> c_int,
+    forget: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     reset_context: unsafe extern "C" fn(Handle),
     set_words: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     reading: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
@@ -86,6 +87,7 @@ impl Mozc {
                 commit_prediction: get!("commit_prediction"),
                 commit_text: get!("commit_text"),
                 undo_learning: get!("undo_learning"),
+                forget: get!("forget"),
                 reset_context: get!("reset_context"),
                 set_words: get!("set_words"),
                 reading: get!("reading"),
@@ -138,7 +140,8 @@ fn parse(text: &str) -> Option<Vec<Segment>> {
 
 fn parse_entry(field: &str) -> Option<Entry> {
     let (head, surface) = field.split_once('\u{1D}')?;
-    let kind = match head.get(..1)? {
+    let mark = head.get(..1)?;
+    let kind = match mark.to_ascii_uppercase().as_str() {
         "C" => CandidateKind::Dictionary,
         "P" => CandidateKind::Prediction,
         "S" => CandidateKind::Correction,
@@ -150,6 +153,7 @@ fn parse_entry(field: &str) -> Option<Entry> {
         id: Some(head[1..].parse().ok()?),
         surface: surface.to_string(),
         kind,
+        is_learned: mark.starts_with(|c: char| c.is_ascii_lowercase()),
     })
 }
 
@@ -219,6 +223,14 @@ impl Converter for Mozc {
         unsafe { (self.api.undo_learning)(self.handle.as_ptr()) };
     }
 
+    fn forget(&mut self, reading: &str, surface: &str) {
+        if let (Some(reading), Some(surface)) = (c_string(reading), c_string(surface)) {
+            unsafe {
+                (self.api.forget)(self.handle.as_ptr(), reading.as_ptr(), surface.as_ptr());
+            };
+        }
+    }
+
     fn set_words(&mut self, words: &[UserWord]) -> usize {
         let line = |w: &UserWord| format!("{}\u{1F}{}\u{1F}{}", w.reading, w.surface, w.pos);
         let lines: Vec<String> = words.iter().map(line).collect();
@@ -264,11 +276,12 @@ mod tests {
 
     #[test]
     fn parses_segments_and_rejects_broken_text() {
-        let s = parse("きょう\u{1F}C0\u{1D}今日\u{1F}K-13\u{1D}キョウ\u{1E}は\u{1F}C0\u{1D}は")
+        let s = parse("きょう\u{1F}C0\u{1D}今日\u{1F}K-13\u{1D}キョウ\u{1E}は\u{1F}c0\u{1D}は")
             .unwrap();
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].entries[1].id, Some(-13));
         assert_eq!(s[0].entries[1].kind, CandidateKind::Katakana);
+        assert!(s[1].entries[0].is_learned && !s[0].entries[0].is_learned);
         for broken in [
             "",
             "きょう",

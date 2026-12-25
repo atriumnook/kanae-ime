@@ -1,5 +1,5 @@
 use kanae_core::{
-    CandidateKind, Form, InputSession, LanguageGuess, Phase, Phrase, SessionUpdate, UserWord,
+    CandidateKind, Form, InputSession, LanguageGuess, Phase, Phrase, Pin, SessionUpdate, UserWord,
 };
 
 const DICT: &str = r#"{"entries":[
@@ -25,6 +25,10 @@ fn ascii(s: &InputSession, t: &str) -> SessionUpdate {
 }
 fn surfaces(u: &SessionUpdate) -> Vec<&str> {
     u.candidates.iter().map(|c| c.surface.as_str()).collect()
+}
+fn position(u: &SessionUpdate, surface: &str) -> u32 {
+    let found = u.candidates.iter().position(|c| c.surface == surface);
+    found.unwrap_or_else(|| panic!("{surface} がない: {:?}", u.candidates)) as u32
 }
 
 #[test]
@@ -491,4 +495,77 @@ fn function_keys_rewrite_only_the_focused_segment() {
         s.transliterate(Form::Katakana).composing.chars().last(),
         Some('ハ')
     );
+}
+
+fn pin(reading: &str, surface: &str) -> Pin {
+    Pin {
+        reading: reading.into(),
+        surface: surface.into(),
+    }
+}
+
+#[test]
+fn a_pinned_candidate_stays_first() {
+    let s = InputSession::new();
+    kana(&s, "きょう");
+    let at = position(&s.input_kana("".into()), "京");
+    let found = s.pin_of(at).unwrap();
+    assert_eq!(found, pin("きょう", "京"));
+    // 出ている候補にも、すぐ当てはまる
+    let u = s.set_pins(vec![found]);
+    assert_eq!(u.candidates[0].surface, "京");
+    assert!(u.candidates[0].is_pinned && !u.candidates[1].is_pinned);
+    // 変換しても、文の途中の文節でも先頭に来る
+    assert_eq!(s.next_candidate().composing, "京");
+    s.reset();
+    kana(&s, "きょうはあめ");
+    let u = s.next_candidate();
+    assert!(u.composing.starts_with('京'), "{}", u.composing);
+    // 解除すると元の順に戻る。選んでいたものは変えない
+    let u = s.set_pins(vec![]);
+    assert!(u.composing.starts_with('京'));
+    assert_eq!(u.candidates[0].surface, "今日");
+}
+
+#[test]
+fn a_word_the_dictionary_does_not_have_can_be_pinned() {
+    let s = InputSession::new();
+    s.set_pins(vec![pin("かな", "哉"), pin("かな", "仮名")]);
+    let u = kana(&s, "かな");
+    assert_eq!(u.candidates[0].surface, "哉");
+    assert_eq!(u.candidates[1].surface, "仮名");
+    assert_eq!(s.choose_candidate(0).committed, "哉");
+}
+
+#[test]
+fn english_words_are_completed_and_corrected() {
+    let s = InputSession::new();
+    let u = ascii(&s, "kotl");
+    assert_eq!(u.candidates[0].surface, "kotl");
+    assert_eq!(u.candidates[1].surface, "Kotlin");
+    s.reset();
+    let u = ascii(&s, "recieve");
+    assert_eq!(u.candidates[1].surface, "receive");
+    assert_eq!(u.candidates[1].kind, CandidateKind::Correction);
+    // 英字を直接打つときは、打ったままの綴りを含めない
+    let direct = s.suggest_english("recieve".into());
+    assert_eq!(direct[0].surface, "receive");
+}
+
+#[test]
+fn a_spelling_readable_in_both_languages_offers_the_english_word() {
+    let s = InputSession::new();
+    let u = ascii(&s, "take");
+    assert_eq!(u.composing, "たけ");
+    assert!(position(&u, "take") <= 4, "{:?}", u.candidates);
+}
+
+#[test]
+fn katakana_words_offer_their_english_spelling() {
+    let s = InputSession::new();
+    assert_eq!(kana(&s, "くばねてぃす").candidates[0].surface, "Kubernetes");
+    s.reset();
+    // ふつうの語は、カタカナの次に出す
+    let u = kana(&s, "さーばー");
+    assert!(position(&u, "server") <= 1, "{:?}", u.candidates);
 }

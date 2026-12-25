@@ -24,6 +24,20 @@ pub(crate) struct Entry {
     pub id: Option<i32>,
     pub surface: String,
     pub kind: CandidateKind,
+    /// 学習した内容から出たもの
+    pub is_learned: bool,
+}
+
+impl Entry {
+    /// エンジンによらない候補
+    pub fn own(surface: impl Into<String>, kind: CandidateKind) -> Self {
+        Self {
+            id: None,
+            surface: surface.into(),
+            kind,
+            is_learned: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +73,8 @@ pub(crate) trait Converter: Send {
     fn commit_text(&mut self, reading: &str, text: &str, continues: bool);
     /// 直前の1回の確定で学習した内容を取り消し、前後の文脈を忘れる
     fn undo_learning(&mut self);
+    /// 直前の `convert` か `predict` が出したこの候補を、学習した内容から消す
+    fn forget(&mut self, reading: &str, surface: &str);
 
     /// 登録した単語をまるごと入れ替え、受け付けた件数を返す
     fn set_words(&mut self, words: &[UserWord]) -> usize;

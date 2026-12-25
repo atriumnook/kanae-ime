@@ -3,6 +3,34 @@ namespace kanae {
   string core_version();
   RomajiResult convert_romaji(string input, boolean finalize);
   LanguageGuess detect_language(string input);
+
+  // 自分で足すローマ字の規則を読む。JSON か、Google 日本語入力と同じ「綴り、かな、残す綴り」のタブ区切り
+  [Throws=TableError]
+  sequence<RomajiRule> parse_romaji_rules(string text);
+  string romaji_rules_to_json(sequence<RomajiRule> rules);
+  [Throws=TableError]
+  LetterLayout parse_letter_layout(string json);
+  string letter_layout_to_json(LetterLayout layout);
+};
+
+// ローマ字の1つの規則。rest は、かなにしたあと次の綴りの頭として残す分(例: "tt" → 「っ」と "t")。
+// かなも rest も空なら、組み込みの規則を消す
+dictionary RomajiRule {
+  string keys;
+  string kana;
+  string rest;
+};
+
+// QWERTY の並びにある英字と記号の、置き換え先。上段、中段、下段の順で、各10文字
+dictionary LetterLayout {
+  string name;
+  sequence<string> rows;
+};
+
+[Error]
+interface TableError {
+  // 何行目か。JSON では 0
+  Invalid(u32 line);
 };
 
 enum LanguageGuess { "Japanese", "English", "Undecided" };
@@ -19,6 +47,10 @@ enum CandidateKind { "Dictionary", "Prediction", "Correction", "Hiragana", "Kata
 dictionary Candidate {
   string surface;
   CandidateKind kind;
+  // 先頭に固定してある
+  boolean is_pinned;
+  // 学習した内容から出た。forget_candidate で消せる
+  boolean is_learned;
 };
 
 // Typing: 打ったまま、Live: 自動で変換して見せている、Converting: 空白キーで変換し、文節ごとに選んでいる
@@ -67,6 +99,12 @@ dictionary UserWord {
 dictionary Phrase {
   string reading;
   string text;
+};
+
+// 読み reading の候補の先頭に、いつも置く表記
+dictionary Pin {
+  string reading;
+  string surface;
 };
 
 // 読みを書き換える形。英字は、続けて選ぶたびに小文字、大文字、先頭だけ大文字と替わる。
@@ -118,6 +156,14 @@ interface InputSession {
   // 未確定を捨て、前後の文脈も忘れる(カーソルが動いた、欄が替わった)
   SessionUpdate reset();
 
+  // いま出ている候補の1つを、学習した内容から消す
+  SessionUpdate forget_candidate(u32 index);
+  // いま出ている候補の1つを、固定するときの読みと表記。なければ null
+  Pin? pin_of(u32 index);
+
+  // 英字を直接打つときの候補。続きの予測と、綴りの間違いを直したもの
+  sequence<Candidate> suggest_english(string word);
+
   // 漢字かな交じりの文字列を読みに戻し、変換し直す。読みがわからなければ null
   SessionUpdate? reconvert(string text);
   // 漢字かな交じりの文字列の読み。わからなければ null
@@ -129,6 +175,10 @@ interface InputSession {
   // 登録した単語をまるごと入れ替え、受け付けた件数を返す。覚えておくのは呼ぶ側の役目
   u32 set_words(sequence<UserWord> words);
   void set_phrases(sequence<Phrase> phrases);
+  // 固定した候補をまるごと入れ替え、いま出ている候補にも当てはめる
+  SessionUpdate set_pins(sequence<Pin> pins);
+  // 組み込みのローマ字表に重ねる規則。まるごと入れ替える。打ちかけがあれば、その読みも変わる
+  void set_romaji_rules(sequence<RomajiRule> rules);
   // 学習の記録も利用もしない欄で true にする
   void set_private(boolean is_private);
   // 直前の操作が確定なら、その確定で学習した内容を取り消して true を返す

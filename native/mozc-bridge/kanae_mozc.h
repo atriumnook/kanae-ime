@@ -4,6 +4,7 @@
 // 変換結果の書式: 文節を 0x1E、文節の中の項目を 0x1F で区切る。
 // 各文節の最初の項目は読み。続く項目は候補で、「種類1文字 + 番号 + 0x1D + 表記」。
 //   種類: C=変換, P=予測(読みより長い語), S=もしかして(読みや綴りの訂正), H=ひらがな, K=カタカナ
+//   小文字の c, p, s は、学習した内容から出たもの
 #ifndef KANAE_MOZC_H_
 #define KANAE_MOZC_H_
 
@@ -17,7 +18,7 @@ extern "C" {
 typedef struct KanaeMozc KanaeMozc;
 
 // 境界の形を変えたら上げる。呼ぶ側は一致しなければ使わない。
-#define KANAE_MOZC_ABI 2
+#define KANAE_MOZC_ABI 3
 uint32_t kanae_mozc_abi(void);
 
 // 学習した内容は profile_dir だけに置く。失敗したら NULL。
@@ -45,6 +46,8 @@ int kanae_mozc_commit_prediction(KanaeMozc* h, int32_t id);
 void kanae_mozc_commit_text(KanaeMozc* h, const char* reading, const char* text, int continues);
 // 直前の1回の確定で学習した内容を取り消し、前後関係を忘れる。取り消した件数を返す。
 int kanae_mozc_undo_learning(KanaeMozc* h);
+// 直前の convert / predict の結果にある、この表記の候補を学習した内容から消す。消すものがなければ 0。
+int kanae_mozc_forget(KanaeMozc* h, const char* reading, const char* text);
 
 // 前後関係を忘れる(カーソルが動いた、欄が替わったなど)。学習した内容は残る。
 void kanae_mozc_reset_context(KanaeMozc* h);

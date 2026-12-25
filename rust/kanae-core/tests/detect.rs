@@ -47,7 +47,8 @@ fn leading_capital_is_english() {
 #[test]
 fn known_terms_are_english() {
     for w in [
-        "github", "git", "file", "code", "the", "ubuntu", "table", "release",
+        "github", "git", "file", "code", "the", "ubuntu", "table", "release", "were", "like",
+        "database", "language", "online",
     ] {
         assert_eq!(detect_language(w.into()), English, "{w}");
     }
@@ -78,6 +79,11 @@ fn no_flicker_to_english_while_typing_japanese() {
         "chotto",
         "jyunbi",
         "ryokou",
+        "watashihasoreniki",
+        "sorehamadewakaranai",
+        "imagenzai",
+        "atarashiikikai",
+        "onegaishimasu",
     ] {
         for i in 1..=w.len() {
             assert_ne!(detect_language(w[..i].into()), English, "{}", &w[..i]);

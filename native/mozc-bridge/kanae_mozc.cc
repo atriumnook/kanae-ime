@@ -54,9 +54,11 @@ mozc::config::Config LocalConfig() {
 }
 
 char Kind(const Segment& segment, const Candidate& candidate) {
-  if (candidate.attributes & Attribute::READING_CORRECTION) return 'S';
-  if (candidate.key.size() > segment.key().size()) return 'P';
-  return 'C';
+  constexpr uint32_t kLearned = Attribute::USER_HISTORY_PREDICTION | Attribute::USER_SEGMENT_HISTORY_REWRITER;
+  const bool learned = candidate.attributes & kLearned;
+  if (candidate.attributes & Attribute::READING_CORRECTION) return learned ? 's' : 'S';
+  if (candidate.key.size() > segment.key().size()) return learned ? 'p' : 'P';
+  return learned ? 'c' : 'C';
 }
 
 void Append(char kind, int id, absl::string_view value, std::string* out) {
@@ -224,6 +226,22 @@ int kanae_mozc_undo_learning(KanaeMozc* h) {
   }
   kanae_mozc_reset_context(h);
   return count;
+}
+
+int kanae_mozc_forget(KanaeMozc* h, const char* reading, const char* text) {
+  Segments whole;
+  whole.InitForCommit(reading, text);
+  bool deleted = h->converter->DeleteCandidateFromHistory(whole, whole.history_segments_size(), 0);
+  for (const Segments* segments : {&h->conversion, &h->prediction}) {
+    for (size_t i = segments->history_segments_size(); i < segments->segments_size(); ++i) {
+      const Segment& segment = segments->segment(i);
+      if (segment.key() != reading) continue;
+      for (int c = 0; c < static_cast<int>(segment.candidates_size()); ++c) {
+        if (segment.candidate(c).value == text) deleted |= h->converter->DeleteCandidateFromHistory(*segments, i, c);
+      }
+    }
+  }
+  return deleted;
 }
 
 void kanae_mozc_reset_context(KanaeMozc* h) {

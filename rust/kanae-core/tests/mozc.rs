@@ -287,3 +287,34 @@ fn undoing_a_commit_also_undoes_its_learning() {
     s.reset();
     assert_eq!(first(s, "きしゃ"), before, "{other} を学習したまま");
 }
+
+/// 選んだことのある候補には印が付き、1件ずつ消せる
+#[test]
+fn one_learned_word_can_be_forgotten() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    let reading = "かんせい";
+    for word in ["閑静", "慣性"] {
+        for _ in 0..2 {
+            kana(s, reading);
+            let u = s.next_candidate();
+            s.choose_candidate(index(&u, word));
+        }
+    }
+    s.reset();
+    kana(s, reading);
+    let u = s.next_candidate();
+    let at = index(&u, "慣性");
+    assert!(u.candidates[at as usize].is_learned);
+    s.forget_candidate(at);
+    s.reset();
+    for converts in [true, false] {
+        let mut u = kana(s, reading);
+        if converts {
+            u = s.next_candidate();
+        }
+        assert!(!u.candidates[index(&u, "慣性") as usize].is_learned);
+        assert!(u.candidates[index(&u, "閑静") as usize].is_learned);
+        s.reset();
+    }
+}

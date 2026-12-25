@@ -3,6 +3,49 @@
 the then them they these those there
 git github gitlab file files code cache release debug demo menu
 ubuntu gemini java kotlin swift todo readme makefile
-issue merge image page message menu profile module package
+issue merge page message menu profile module package
 home game time database interface size
 app api web wifi ui ux
+# よく使う英単語のうち、読みが日本語の語の始まりにも、2語のつながりにもならないもの(Mozc の辞書で確かめた)
+were before population life like love line than within five late average given television language
+position thou addition live wife above median episode outside seven female league wide division give
+movie role feature magazine media separate london alone value edition leave native operation rule
+male marriage mission therefore attention someone european figure india literature situation solo
+japanese believe disease generation mountain opposition positive defense lake volume indian failure
+invasion minute religion chinese operate opposite italian russian definition negative reputation
+sale foundation measure relative severe solution achieve fashion lesson audio defensive offensive
+wine immediate loan mobile ratio vision weapon latin anyone eleven everyone passage regime
+resolution unlike ohio elevation evolution logo lose mention nomination possession relation remove
+russia alive linkedin openai maven apache boolean rebase runtime timezone filename basename online
+login fame favorite hole revolution sole venue abuse affiliate gauge intention revenue variation
+arrive exile intense lane moderate radiation venture jean aviation define examination initiative
+lifetime animation attitude battalion elite footage generate narrative pole sensitive separation
+alien ammunition assassination dialogue duration engage regulation revenge rotation tale minnesota
+missouri tennessee automobile finite innovative militia peninsula diego indiana latino singapore
+dimension divine elaborate invention loose nationwide navigation orientation vegetation voyage
+eliminate evaluation garrison offense petition refuge violin alan hungarian louisiana mississippi
+finale lease legitimate relegation renovation rookie routine tongue alabama vienna affiliation
+cheese elimination innovation intensive invitation notation pale passion realize sometime violation
+abandon alike delegate delegation derivative dissolution divide maritime referee reside seventeen
+teammate mediterranean demolition genuine indie isolation liberation lineage operative reunion
+pierre romanian detention fake gasoline lion negotiate passive regain unaware buffalo dive dominate
+examine fuselage guarantee heaven humanitarian irrigation oppose oxide pension rehabilitation
+revision simulation delaware iranian jonathan milan abolition automotive derive devotion donation
+emission fauna latitude leisure likewise meantime meditation miniature olive pipeline relate utilize
+warehouse wise adelaide eddie harrison madison nevada rabbi ashore audition definite definitive
+denote federation fountain imagination juvenile lava motivation nineteen regulate revelation
+taxation guinea lanka lebanon yale denomination domination evaluate famine feminine fixture mutation
+refugee relieve revive thine timeline tuition helen luke saxon thai wwii annexation arrange bizarre
+deliberate emotion litigation lone manipulation marathon marijuana minimize namesake reggae ribbon
+sensation vintage vitamin lisa milwaukee saudi watson cholera differentiate envelope invade morale
+originate oxidation passionate pavilion rendition geneva lithuanian manila napoleon owen venezuela
+diffusion inauguration initiate invasive lime mainline manipulate motive parachute parole passerine
+retaliation shoreline theologian eugene julian kerala laura lithuania louise lutheran nigeria
+assassin deposition differentiation dioxide initiation insulin liaison longitude lounge malaria polo
+realization retention unbeaten diana giovanni haven idaho leon linda monroe nathan santiago solomon
+beverage fatigue gotten interrogation invite limitation lure modulation narration negotiation
+peerage regeneration reissue sabotage saloon sewage vague ventilation volatile woven bavaria buddha
+dale ethiopia filipino hawaiian julia julie morrison nixon paulo tibetan abusive adhere assassinate
+avenue baritone behave deviation devote fission heroine imitation lagoon lean monsoon ridden seaside
+simulate jesse logan lyon vale authoritarian authoritative authorization derivation foliage lieu
+literate maximize rejoin repetition residue sanitation uneven vegetarian violate
