@@ -137,8 +137,9 @@ jobs:
           sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
           echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
           nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+            -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           emulator=$!
           for _ in $(seq 120); do
             kill -0 $emulator || { cat emulator.log; exit 1; }

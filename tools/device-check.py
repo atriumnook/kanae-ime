@@ -750,8 +750,20 @@ def passes(check):
         traceback.print_exc()
         shoot(f"failure-{check.__name__}")
         print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
+        # 文字が抜けたとき、キーボードに指の動きが届いたかを見分ける
+        print(shell("cat /proc/loadavg; dumpsys input | grep -A12 RecentQueue | cut -c1-240", check=False))
         print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | grep -v NodeInfoDumper | tail -40", check=False))
         return False
+
+
+def settle():
+    """起動直後は裏の処理で混み、打った文字が抜けることがある。落ち着いてから始める"""
+    for _ in range(60):
+        load = float(shell("cat /proc/loadavg").split()[0])
+        if load < 4:
+            break
+        time.sleep(5)
+    print(f"負荷 {load} で始める")
 
 
 def crashed():
@@ -767,6 +779,7 @@ def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
     print(adb("install", "-r", "-t", sys.argv[1]))
     shell("settings put secure show_ime_with_hard_keyboard 1")
+    settle()
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
