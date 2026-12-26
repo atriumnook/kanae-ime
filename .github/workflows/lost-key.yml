@@ -1,0 +1,48 @@
+name: 打鍵の調査
+on:
+  push:
+    branches: ['diagnose-**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    name: 打鍵が抜ける条件を探す
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
+      IMAGE: system-images;android-34;google_apis;x86_64
+      # 既定のままだと avdmanager と emulator が別の場所を見る
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kanae-apk
+          run-id: 51922862333
+          github-token: ${{ github.token }}
+      - name: エミュレーターを起動
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
+          df -h /
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
+          sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
+            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 $emulator || { cat emulator.log; exit 1; }
+            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
+            sleep 5
+          done
+          tail -50 emulator.log; exit 1
+      - run: python3 -u tools/lost-key.py kanae.apk
+      - if: always()
+        run: grep -a -i 'drop\|stale\|cancel\|anr\|not respond\|lowmem\|Skipped' full.log | tail -400
