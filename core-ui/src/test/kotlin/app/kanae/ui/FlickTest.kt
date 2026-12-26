@@ -23,6 +23,14 @@ class FlickTest {
         assertEquals(DOWN, flickDirection(-30f, 31f, 20f))
     }
 
+    @Test fun `四辺に字を出さないとき、英字と記号は続けて書く`() {
+        assertEquals("か", KANA_KEYS[0][1].loneLabel())
+        assertEquals("、。?!", PUNCTUATION_KEY.loneLabel())
+        assertEquals(listOf("@#/_", "abc", "ABC"), listOf(LATIN_KEYS[0][0], LATIN_KEYS[0][1], LATIN_KEYS[0][1].uppercase()).map { it.loneLabel() })
+        assertEquals(listOf("1", "()[]"), listOf(NUMBER_KEYS[0][0], NUMBER_KEYS[3][0]).map { it.loneLabel() })
+        assertEquals(listOf("*", "0", "#"), keypadKeys(Keypad.PHONE).last().map { it.loneLabel() })
+    }
+
     @Test fun `標準のフリック方向に五十音が並ぶ`() {
         val a = KANA_KEYS[0][0]
         assertEquals(listOf("あ", "い", "う", "え", "お"), listOf(null, LEFT, UP, RIGHT, DOWN).map(a::resolve))

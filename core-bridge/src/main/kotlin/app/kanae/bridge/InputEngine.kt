@@ -60,6 +60,8 @@ interface InputEngine : AutoCloseable {
     fun setRomajiRules(rules: List<RomajiRule>)
 
     fun setLive(settings: LiveSettings)
+    /** 濁点、半濁点、小さい字を省いた読みでも引くか(「かつこう」で「学校」)。初めは引かない */
+    fun setLoose(isLoose: Boolean)
     /** true の間は、学習の記録も利用もしない */
     fun setPrivate(isPrivate: Boolean)
     /** 直前の操作が確定なら、その確定で学習した内容を取り消す */
@@ -99,7 +101,7 @@ enum class Phase { TYPING, LIVE, CONVERTING }
 
 data class Candidate(
     val text: String,
-    /** 「もしかして」。打った読みや綴りの間違いを直した語 */
+    /** 「もしかして」。打った読みや綴りの間違いを直した語や、省いた濁点を補った語 */
     val isCorrection: Boolean = false,
     /** 先頭に固定してある */
     val isPinned: Boolean = false,

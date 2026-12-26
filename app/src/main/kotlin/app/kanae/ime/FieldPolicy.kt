@@ -1,6 +1,5 @@
 package app.kanae.ime
 
-import app.kanae.bridge.Language
 import app.kanae.ui.EnterKind
 import app.kanae.ui.Keypad
 
@@ -23,10 +22,6 @@ data class FieldPolicy(
     val enter: EnterKind = EnterKind.NEWLINE,
     val isReading: Boolean = false,
 ) {
-    /** アプリごとに決めた [language] で始める。決めていなければ null */
-    fun startingIn(language: Language?) =
-        if (isDirect || isReading || language == null) this else copy(startsInLatin = language == Language.ENGLISH)
-
     /** 打っている途中で改行キーの動作だけを変えるアプリがあるので、それは別の欄とみなさない */
     fun isSameField(other: FieldPolicy) = copy(enter = other.enter) == other
 

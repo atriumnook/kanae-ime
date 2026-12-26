@@ -4,15 +4,16 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.kanae.bridge.Draft
 import app.kanae.bridge.Refiner
 import app.kanae.bridge.ZenzRefiner
 import app.kanae.bridge.ffi.ZenzException
 import app.kanae.ime.Corrector
-import app.kanae.ime.ZenzTrial
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -23,28 +24,13 @@ import java.util.concurrent.Executors
  */
 internal object SharedZenz {
     private const val MODEL = "zenz.gguf"
-    /** 速さを測るときは、途中でやめさせない */
-    private const val TRY_LIMIT_MS = 60_000
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "zenz") }
     private val main = Handler(Looper.getMainLooper())
     /** [worker] だけが触る */
     private var refiner: Refiner? = null
-    private var isBroken = false
-
-    private var trial: ZenzTrial? = null
-
-    /** 設定画面の「Zenzを試す」 */
-    fun trial(context: Context): ZenzTrial = trial ?: newTrial(context.applicationContext).also { trial = it }
-
-    private fun newTrial(app: Context) = ZenzTrial(SharedEngine.get(app)) { draft, before, done ->
-        run(app, {
-            val start = SystemClock.elapsedRealtime()
-            it.refine(draft, before, TRY_LIMIT_MS).joinToString("") to SystemClock.elapsedRealtime() - start
-        }, done)
-    }
-
-    /** この APK にモデルが入っているか */
-    fun isIncluded(context: Context) = MODEL in context.assets.list("").orEmpty()
+    /** モデルを読めなかった。設定画面に出す */
+    var isBroken by mutableStateOf(false)
+        private set
 
     /** [work] を裏で行い、結果を画面のスレッドで [done] に渡す。モデルを使えなければ null */
     fun <T> run(context: Context, work: (Refiner) -> T, done: (T?) -> Unit) {

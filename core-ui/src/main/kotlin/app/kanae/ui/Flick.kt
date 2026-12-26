@@ -121,6 +121,13 @@ val LATIN_KEYS: List<List<FlickKey>> = listOf(
 val LATIN_ZERO_KEY = FlickKey("-", "(", "'", ")", "0")
 val LATIN_PUNCTUATION_KEY = FlickKey(".", ",", "?", "!", ":")
 
+/** 四辺に字を出さないときの、キーの字。仮名と数字は中央の字だけ。英字と記号は、それだけでは何が入るかわからないので続けて書く */
+internal fun FlickKey.loneLabel(): String = when {
+    this == PUNCTUATION_KEY -> "、。?!"
+    center.single() in 'ぁ'..'ん' || center.single() in "0123456789*#" -> center
+    else -> listOfNotNull(center, left, up, right).joinToString("")
+}
+
 /** 数字の12キー。日本語や英字の12キーから切り替えて使い、フリックで記号を打つ。 */
 val NUMBER_KEYS: List<List<FlickKey>> = listOf(
     listOf(

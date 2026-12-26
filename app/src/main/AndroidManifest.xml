@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 権限は1つも宣言しない。とくに android.permission.INTERNET は禁止(docs/SPEC.md 第7章) -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- アプリごとの設定で、ホーム画面に並ぶアプリの名前を出す。権限ではない -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
     <application
         android:name="app.kanae.ime.android.KanaeApplication"
         android:allowBackup="false"
@@ -32,10 +25,6 @@
         <activity
             android:name="app.kanae.ime.android.LayoutActivity"
             android:exported="false" />
-        <activity
-            android:name="app.kanae.ime.android.AppsActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
         <service
             android:name="app.kanae.ime.android.KanaeInputMethodService"
             android:directBootAware="true"

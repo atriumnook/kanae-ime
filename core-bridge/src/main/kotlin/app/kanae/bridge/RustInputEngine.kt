@@ -59,6 +59,7 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun setLive(settings: LiveSettings) = session.setLive(
         FfiLiveSettings(settings.enabled, settings.delayMs.toUInt(), settings.minChars.toUInt()),
     )
+    override fun setLoose(isLoose: Boolean) = session.setLoose(isLoose)
     override fun setPrivate(isPrivate: Boolean) = session.setPrivate(isPrivate)
     override fun undoLearning() = session.undoLearning()
     override fun save() = session.save()

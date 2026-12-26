@@ -41,7 +41,7 @@ dictionary RomajiResult {
   string pending;
 };
 
-// Correction は「もしかして」: 打った読みや綴りの間違いを直した語
+// Correction は「もしかして」: 打った読みや綴りの間違いを直した語と、省いた濁点や小さい字を補った語
 enum CandidateKind { "Dictionary", "Prediction", "Correction", "Hiragana", "Katakana", "Raw", "Phrase" };
 
 dictionary Candidate {
@@ -207,6 +207,8 @@ interface InputSession {
   void set_romaji_rules(sequence<RomajiRule> rules);
   // 学習の記録も利用もしない欄で true にする
   void set_private(boolean is_private);
+  // 濁点、半濁点、小さい字を省いた読みでも引く(「かつこう」で「学校」)。その候補は Correction になる
+  void set_loose(boolean is_loose);
   // 直前の操作が確定なら、その確定で学習した内容を取り消して true を返す
   boolean undo_learning();
   // 学習した内容をディスクへ書く

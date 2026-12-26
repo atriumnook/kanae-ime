@@ -502,6 +502,10 @@ impl InputSession {
         self.lock().converter.set_private(is_private);
     }
 
+    pub fn set_loose(&self, is_loose: bool) {
+        self.lock().converter.set_loose(is_loose);
+    }
+
     pub fn undo_learning(&self) -> bool {
         let mut core = self.lock();
         let undo = std::mem::take(&mut core.just_committed);

@@ -88,9 +88,6 @@ jobs:
       - name: Kotlin の試験、lint、APK
         run: |
           ./gradlew test lintDebug :app:assembleDebug
-          tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
-          # 並べて比べるための、Zenz 入りの別のアプリ。端末に入れて確かめるのはこちら
-          ./gradlew :app:assembleDebug -PwithZenz
       # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
       - name: 署名
         id: sign
@@ -100,13 +97,13 @@ jobs:
           built=app/build/outputs/apk/debug/app-debug.apk
           if [ -n "$KANAE_SIGNING_KEY" ]; then
             tools/sign-apk.sh "$built" kanae.apk
-            echo name=kanae-zenz-apk >> "$GITHUB_OUTPUT"
+            echo name=kanae-apk >> "$GITHUB_OUTPUT"
           else
             echo "::warning::KANAE_SIGNING_KEY がないので、その場限りの鍵のまま。この APK は端末に入れない"
             cp "$built" kanae.apk
-            echo name=kanae-zenz-test-only-apk >> "$GITHUB_OUTPUT"
+            echo name=kanae-test-only-apk >> "$GITHUB_OUTPUT"
           fi
-      - run: tools/check-apk.sh kanae.apk zenz
+      - run: tools/check-apk.sh kanae.apk
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.sign.outputs.name }}
@@ -149,7 +146,7 @@ jobs:
             sleep 5
           done
           tail -50 emulator.log; exit 1
-      - run: python3 -u tools/device-check.py kanae.apk app.kanae.ime.zenz
+      - run: python3 -u tools/device-check.py kanae.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with:

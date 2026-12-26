@@ -6,6 +6,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /** 片手で使うときに、キーボードを寄せる側 */
 enum class Hand { BOTH, LEFT, RIGHT }
 
+/** 候補バーに並べる候補の大きさ。小さいほど、多く並ぶ */
+enum class CandidateSize(internal val sp: Int, internal val paddingDp: Int, internal val minWidthDp: Int) {
+    SMALL(14, 6, 40), MEDIUM(15, 8, 44), LARGE(17, 12, 44)
+}
+
 /** 打鍵の好み。設定画面で変え、開いているキーボードにもすぐ効く。 */
 data class TypingSettings(
     val haptics: Boolean = true,
@@ -36,6 +41,9 @@ data class TypingSettings(
     val radiusDp: Int = 9,
     /** 浮かせたキーボードの濃さ。下のアプリを透かして見る */
     val floatingPercent: Int = 100,
+    val candidateSize: CandidateSize = CandidateSize.SMALL,
+    /** 12キーの四辺に、払うと入る字を小さく出す */
+    val flickGuide: Boolean = false,
 ) {
     companion object {
         val HEIGHT_RANGE = 80..130

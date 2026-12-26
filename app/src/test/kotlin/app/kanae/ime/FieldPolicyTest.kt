@@ -1,6 +1,5 @@
 package app.kanae.ime
 
-import app.kanae.bridge.Language
 import app.kanae.ui.EnterKind.*
 import app.kanae.ui.Keypad
 import org.junit.Assert.assertEquals
@@ -58,12 +57,5 @@ class FieldPolicyTest {
         val kinds = (0..7).map { FieldPolicy.of(0x1, it).enter }
         assertEquals(listOf(NEWLINE, NEWLINE, GO, SEARCH, SEND, NEXT, DONE, PREVIOUS), kinds)
         assertEquals(NEWLINE, FieldPolicy.of(0x1 or 0x20000, 0x40000000 or 6).enter)
-    }
-
-    @Test fun `アプリごとに決めた言語で始める。パスワード欄は変えない`() {
-        assertTrue(FieldPolicy.DEFAULT.startingIn(Language.ENGLISH).startsInLatin)
-        assertFalse(FieldPolicy.of(0x11).startingIn(Language.JAPANESE).startsInLatin)
-        assertTrue(FieldPolicy.of(0x11).startingIn(null).startsInLatin)
-        assertTrue(FieldPolicy.of(0x81).startingIn(Language.JAPANESE).startsInLatin)
     }
 }

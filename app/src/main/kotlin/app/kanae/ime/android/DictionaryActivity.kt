@@ -50,7 +50,7 @@ class DictionaryActivity : ComponentActivity() {
                             store.data, { store.data = it; message = null },
                             onExport = { export.launch("kanae.tsv") },
                             onImport = { import.launch(arrayOf("*/*")) },
-                            message, Modifier.safeDrawingPadding(), requested,
+                            message, ::finish, Modifier.safeDrawingPadding(), requested,
                             readingOptions = KeyboardOptions(platformImeOptions = PlatformImeOptions(FieldPolicy.READING)),
                         )
                     }

@@ -54,7 +54,7 @@ class UserDataTest {
         assertEquals(data, UserStore(file) {}.data)
     }
 
-    @Test fun `コピーした文は新しい順に20件まで、1時間だけ覚える`() {
+    @Test fun `コピーした文は新しい順に20件まで、決めた時間だけ覚える`() {
         var now = 0L
         val clips = ClipHistory { now }
         clips.add("古い")
@@ -64,6 +64,11 @@ class UserDataTest {
         assertEquals(listOf("文0", "文2", "文1", "古い"), clips.texts)
         now += 30 * 60_000
         assertEquals(listOf("文0", "文2", "文1"), clips.texts)
+        clips.keepHours = 6
+        now += 5 * 60 * 60_000
+        assertEquals(listOf("文0", "文2", "文1"), clips.texts)
+        clips.keepHours = 1
+        assertEquals(emptyList<String>(), clips.texts)
         repeat(30) { clips.add("$it") }
         assertEquals(20, clips.texts.size)
     }
@@ -74,6 +79,6 @@ class UserDataTest {
         (1L..100L).forEach(timer::add)
         assertEquals(KeyTimer.Summary(100, 51, 96), timer.summary())
         repeat(500) { timer.add(7) }
-        assertEquals(KeyTimer.Summary(500, 7, 7), timer.summary())
+        assertEquals(KeyTimer.Summary(200, 7, 7), timer.summary())
     }
 }

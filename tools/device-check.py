@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
-使い方: tools/device-check.py <apk> [アプリの名前]
+使い方: tools/device-check.py <apk>
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import re
@@ -12,12 +12,9 @@ import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-PACKAGE = sys.argv[2] if len(sys.argv) > 2 else "app.kanae.ime"
-HAS_ZENZ = PACKAGE.endswith(".zenz")
-# Android は、アプリの名前で始まるときだけ省いた形で返す
-NAME = "Kanae Zenz" if HAS_ZENZ else "Kanae"
-ANDROID = "app.kanae.ime.android" if HAS_ZENZ else ".android"
-IME = f"{PACKAGE}/{ANDROID}.KanaeInputMethodService"
+PACKAGE = "app.kanae.ime"
+IME = f"{PACKAGE}/.android.KanaeInputMethodService"
+SETTINGS = f"{PACKAGE}/.android.SettingsActivity"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
 TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
 SHOTS = Path("shots")
@@ -40,6 +37,7 @@ class Node:
         self.description = element.get("content-desc", "")
         self.type = element.get("class", "")
         self.package = element.get("package", "")
+        self.is_password = element.get("password") == "true"
         self.box = [int(n) for n in re.findall(r"-?\d+", element.get("bounds", ""))]
 
     @property
@@ -115,8 +113,7 @@ def press_all(kana, density):
 
 def converted():
     """変換が済んだ表示。Zenz が選び直したときは、そちらの名前になる"""
-    names = ("Mozc 変換", "AI 適用済み") if HAS_ZENZ else ("Mozc 変換",)
-    return wait("変換の表示", lambda ns: next((n for n in ns if n.text in names and n.package == PACKAGE), None))
+    return wait("変換の表示", lambda ns: next((n for n in ns if n.text in ("Mozc 変換", "AI 適用済み") and n.package == PACKAGE), None))
 
 
 def shown(text):
@@ -150,9 +147,53 @@ def open_app(size, density, landscape=False):
     shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(landscape)}")
     time.sleep(3)
     select_ime()
+    start_settings()
+    tap(wait("下の入力欄", lambda ns: fields(ns))[0])
+
+
+def start_settings():
     # 欄を空にするため画面を作り直す。強制停止すると、システムが別のキーボードへ戻してしまう
-    shell(f"am start -W -f 0x10008000 -n {PACKAGE}/{ANDROID}.SettingsActivity")
-    tap(wait("試し打ちの欄", lambda ns: fields(ns))[0])
+    shell(f"am start -W -f 0x10008000 -n {SETTINGS}")
+
+
+def open_tab(name):
+    """設定のタブを開く。同じ文字のキーがあっても、上にある方を選ぶ"""
+    def find(ns):
+        found = [n for n in ns if n.text == name and n.package == PACKAGE]
+        return min(found, key=lambda n: n.box[1]) if found else None
+    tap(wait(f"タブ {name}", find))
+
+
+def find_password(nodes):
+    return next((n for n in fields(nodes) if n.is_password), None)
+
+
+def start():
+    """まだ使えないときの案内から、有効にする画面と、切り替える画面へ進む"""
+    size, density = PHONE
+    shell(f"wm size {size}; wm density {density}")
+    print("使い始めるまで")
+    shell(f"ime disable {IME}", check=False)
+    start_settings()
+    tap(shown("Kanaeを有効にする"))
+    wait("端末の設定", lambda ns: any(n.package == "com.android.settings" for n in ns))
+    print("  端末の設定が開いた")
+    for _ in range(30):
+        shell(f"ime enable {IME}", check=False)
+        if IME in shell("ime list -s"):
+            break
+        time.sleep(2)
+    start_settings()
+    tap(shown("Kanaeに切り替える"))
+    wait("入力方法の一覧", lambda ns: any(n.text == "Kanae" and n.package != PACKAGE for n in ns))
+    shoot("start")
+    press("BACK")
+    select_ime()
+    start_settings()
+    wait("下の入力欄", lambda ns: fields(ns))
+    assert not any(n.text.startswith("Kanaeに") for n in screen()), "使えるのに案内が残っている"
+    key("あ")
+    print("  選んだあとは、案内が消えてキーボードが出る")
 
 
 def mozc():
@@ -183,6 +224,13 @@ def mozc():
     shown("もしかして")
     tap(candidate("雰囲気"))
     expect_text(0, "雰囲気")
+
+    print("濁点と小文字の省略")
+    open_app(size, density)
+    press_all("かつこう", density)
+    tap(key("候補をすべて見る"))
+    tap(candidate("学校"))
+    expect_text(0, "学校")
 
     print("学習と取り消し")
     open_app(size, density)
@@ -231,20 +279,9 @@ def mozc():
 
 
 def zenz():
-    """端末内AI: 決まった文での比べ方と、打っている間の選び直し"""
+    """端末内AI: 打っている間の選び直し"""
     size, density = PHONE
-    open_app(size, density)
-    print("Zenz")
-    settings_item(size, "Zenzを試す")
-    # 仮想端末では1文に何十秒もかかる。結果は画面の下にはみ出すことがあるので、出始めてから送って探す
-    def texts(nodes):
-        return [n for n in nodes if n.package == PACKAGE and ("【" in n.text or "文のうち" in n.text)]
-    wait("Zenzを試した結果", texts, 300)
-    line = scroll_to(size, "選び直した文", lambda ns: next((n for n in texts(ns) if "→" in n.text), None))
-    print(f"  {line.text}")
-    shoot("zenz-trial")
-
-    print("打っている間の選び直し")
+    print("AI変換(Zenz)")
     shell("settings put global kanae_zenz_patience 60")
     try:
         open_app(size, density)
@@ -295,10 +332,10 @@ def phone():
     expect_ime()
 
     print("パスワード欄")
-    tap(fields(screen())[1])
+    settings_item(size, "その他", "パスワードの欄", find_password)
     for c in "ab1":
         tap(key(c))
-    wait("伏せ字3つ", lambda ns: len(fields(ns)) > 1 and len(fields(ns)[1].text) == 3, 15)
+    wait("伏せ字3つ", lambda ns: any(n.is_password and len(n.text) == 3 for n in fields(ns)), 15)
     shown = [n.text for n in screen() if n.text in ("a", "ab", "ab1", "あb1")]
     assert not shown, f"パスワードが候補に出ている: {shown}"
     print("  伏せ字3文字、候補なし")
@@ -362,8 +399,8 @@ def words():
     open_app(size, density)
     print("単語登録")
     tap(key("コピーした文と定型文"))
-    tap(key("単語と定型文を編集"))
-    tap(shown("単語を足す"))
+    tap(key("ユーザー辞書"))
+    tap(shown("単語を追加"))
 
     def dialog_fields():
         """品詞のボタンのすぐ上にある2つ"""
@@ -421,15 +458,8 @@ def words():
     expect_text(0, converted)
 
     print("速さ")
-    shell("input keyevent KEYCODE_BACK")
-    x, y = (int(n) for n in size.split("x"))
-    for _ in range(10):
-        result = next((n.text for n in screen() if "ミリ秒以内" in n.text), None)
-        if result:
-            break
-        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y // 4} 300")
-        time.sleep(1)
-    assert result, "速さの表示が見つからない"
+    settings_item(size, "その他", "更新")
+    result = wait("測った結果", lambda ns: next((n.text for n in ns if n.text.startswith("中央値")), None))
     print("  仮想端末での", result)
 
 
@@ -495,17 +525,18 @@ def floating():
     tap(key("キーボードを浮かせる"))
     before = key("あ").box
     x, y = key("動かすつまみ").center
-    shell(f"input swipe {x} {y} {x - 1000} {y - 150} 600")
+    shell(f"input swipe {x} {y} {x - 1000} {y - 60} 600")
     after = wait("動いたキー", lambda ns: next((n for n in ns if n.description == "あ" and n.box[0] < before[0] - 500), None)).box
     print(f"  「あ」の場所: {before[:2]} から {after[:2]}")
     shoot("floating")
     tap(key("か"))
     expect_text(0, "か")
     tap(key("確定"))
-    tap(fields(screen())[1])
+    open_tab("その他")
+    tap(wait("パスワードの欄", find_password))
     key("q")
     print("  外のタップで、パスワード欄に移れた")
-    tap(fields(screen())[0])
+    tap(wait("テキストの欄", lambda ns: next((n for n in fields(ns) if not n.is_password), None)))
     tap(key("キーボードを下に戻す"))
     gone("つまみがないこと", "動かすつまみ")
 
@@ -515,12 +546,13 @@ def hold(node):
     shell(f"input swipe {x} {y} {x} {y} 800")
 
 
-def settings_item(size, text):
-    """設定画面を下へ送って探し、開く"""
-    key("削除")  # キーボードが出る前に戻ると、設定画面のほうが閉じる
-    shell("input keyevent KEYCODE_BACK")
+def settings_item(size, tab, text, find=None):
+    """キーボードを閉じ、タブを開いて、項目を押す"""
+    key("削除")  # 出る前に閉じようとすると、あとから出てくる
+    tap(key("キーボードを閉じる"))
     gone("キーボードがないこと", "削除")
-    tap(scroll_to(size, text, lambda ns: next((n for n in ns if n.text == text), None)))
+    open_tab(tab)
+    tap(scroll_to(size, text, find or (lambda ns: next((n for n in ns if n.text == text), None))))
 
 
 def scroll_to(size, what, find):
@@ -536,7 +568,7 @@ def scroll_to(size, what, find):
 
 
 def rules():
-    """英単語の候補、長押しの記号、候補の固定、英字の並び、アプリごとの始める言語"""
+    """英単語の候補、長押しの記号、候補の固定、キー配列"""
     size, density = PHONE
     open_app(size, density)
     print("英単語の候補と、長押しの記号")
@@ -572,9 +604,9 @@ def rules():
     tap(shown("固定を解除"))
     tap(key("確定"))
 
-    print("英字の並び")
+    print("キー配列")
     open_app(size, density)
-    settings_item(size, "英字の並びとローマ字")
+    settings_item(size, "その他", "配列とローマ字")
     tap(shown("大西配列"))
     shoot("layouts")
     open_app(size, density)
@@ -586,33 +618,34 @@ def rules():
     expect_text(0, "かな")
     tap(key("確定"))
     tap(key("12キーに切り替え"))
-    settings_item(size, "英字の並びとローマ字")
+    settings_item(size, "その他", "配列とローマ字")
     tap(shown("QWERTY"))
-
-    print("アプリごとの始める言語")
-    for choice, first in (("英字", "シフト"), ("おまかせ", "あ")):
-        open_app(size, density)
-        settings_item(size, "アプリごとの始める言語")
-        def find(ns):
-            app = next((n for n in ns if n.text == NAME), None)
-            return app and next((n for n in ns if n.text == choice and n.box[1] >= app.box[3]), None)
-        shown("おまかせ")
-        tap(scroll_to(size, f"{NAME} の{choice}", find))
-        shoot(f"apps-{first}")
-        open_app(size, density)
-        key(first)
 
 
 def look():
-    """真っ黒の配色と角の丸みが、開いているキーボードに伝わる"""
+    """キーボードを出したまま、タブを替えて設定を変えると、すぐに伝わる"""
     size, density = PHONE
     open_app(size, density)
-    print("見た目")
-    for choice in ("真っ黒", "端末に合わせる"):
-        settings_item(size, choice)
-        open_app(size, density)
+    print("打ちながら変える設定")
+
+    def height():
+        top, bottom = key("あ").box[1::2]
+        return bottom - top
+
+    before = height()
+    tap(key("キーの高さを上げる"))
+    wait("高くなったキー", lambda ns: height() > before)
+    tap(key("キーの高さを下げる"))
+    wait("元の高さのキー", lambda ns: height() == before)
+    shoot("settings-keys")
+    open_tab("変換")
+    shoot("settings-conversion")
+    open_tab("外観")
+    for choice, name in (("ブラック", "black"), ("端末の設定", "auto")):
+        tap(shown(choice))
         key("あ")
-        shoot("look-black" if choice == "真っ黒" else "look-auto")
+        time.sleep(1)
+        shoot(f"look-{name}")
 
 
 def troubles():
@@ -627,11 +660,11 @@ def troubles():
     open_app(size, density)
     press_all("か", density)
     tap(key("確定"))
-    settings_item(size, "記録をコピー")
-    shown("記録が1件あります。")
+    settings_item(size, "その他", "クラッシュログ")
+    shown("1件(入力内容は含まれません)")
     shoot("troubles")
-    tap(scroll_to(size, "記録を消す", lambda ns: next((n for n in ns if n.text == "記録を消す"), None)))
-    shown("記録はありません。")
+    tap(shown("削除"))
+    shown("0件(入力内容は含まれません)")
 
 
 def user_state():
@@ -737,7 +770,7 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in ((zenz,) if HAS_ZENZ else ()) + (mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in (start, zenz, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

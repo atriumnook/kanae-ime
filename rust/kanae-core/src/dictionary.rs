@@ -201,6 +201,7 @@ impl Converter for Dictionary {
 
     fn reset_context(&mut self) {}
     fn set_private(&mut self, _: bool) {}
+    fn set_loose(&mut self, _: bool) {}
     fn save(&mut self) {}
     fn clear_learning(&mut self) {}
 }

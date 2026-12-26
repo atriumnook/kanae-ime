@@ -22,7 +22,9 @@ internal object SharedEngine {
         engine = it
         // エンジンは単語を保存しないので、開くたびに渡す
         teach(it, userStore(context).data)
-        it.setRomajiRules(KeyboardPreferences(context.applicationContext).romaji)
+        val preferences = KeyboardPreferences(context.applicationContext)
+        it.setRomajiRules(preferences.romaji)
+        it.setLoose(preferences.omitMarks)
     }
 
     /**

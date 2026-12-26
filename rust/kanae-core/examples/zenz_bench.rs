@@ -4,7 +4,7 @@
 //!
 //! 問題は AJIMEE-Bench(https://github.com/azooKey/AJIMEE-Bench)。文全体が正解のどれかと同じなら当たりと数える。
 //! 文の一覧は、1行に「前の文、読み」をタブで区切ったもの。どう変わるかを出すだけで、採点はしない。
-//! 速さは動かした機械のもので、端末のものではない。端末では、設定の「Zenzを試す」で測る。
+//! 速さは動かした機械のもので、端末のものではない。
 
 use std::time::{Duration, Instant};
 
@@ -46,12 +46,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         (session.next_candidate().composing, session.draft())
     };
+    // 濁点や小さい字を省いた読みでも引くと、打ったとおりの読みの変換がどれだけ変わるか。以降は、本体と同じく引く
+    let strict: Vec<String> = items.iter().map(|i| convert(&i.input).0).collect();
+    session.set_loose(true);
     let baseline: Vec<_> = items.iter().map(|i| convert(&i.input)).collect();
     let right = |outputs: &[String]| {
         let right = items.iter().zip(outputs).filter(|(i, o)| i.is_right(o));
         right.count()
     };
     let mozc: Vec<String> = baseline.iter().map(|(o, _)| o.clone()).collect();
+    println!(
+        "省略を引かない Mozc だけ: {} / {}",
+        right(&strict),
+        items.len()
+    );
     println!("Mozc だけ: {} / {}", right(&mozc), items.len());
 
     for with_context in [true, false] {

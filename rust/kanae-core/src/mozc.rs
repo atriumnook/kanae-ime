@@ -8,7 +8,7 @@ use libloading::Library;
 use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
 
 /// `kanae_mozc.h` の KANAE_MOZC_ABI と同じ値
-const ABI: u32 = 3;
+const ABI: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MozcError {
@@ -34,6 +34,7 @@ type Handle = *mut c_void;
 struct Api {
     close: unsafe extern "C" fn(Handle),
     set_private: unsafe extern "C" fn(Handle, c_int),
+    set_loose: unsafe extern "C" fn(Handle, c_int),
     convert: unsafe extern "C" fn(Handle, *const c_char, *const u8, usize) -> *mut c_char,
     predict: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
     free: unsafe extern "C" fn(*mut c_char),
@@ -80,6 +81,7 @@ impl Mozc {
             let api = Api {
                 close: get!("close"),
                 set_private: get!("set_private"),
+                set_loose: get!("set_loose"),
                 convert: get!("convert"),
                 predict: get!("predict"),
                 free: get!("free"),
@@ -253,6 +255,10 @@ impl Converter for Mozc {
 
     fn set_private(&mut self, is_private: bool) {
         unsafe { (self.api.set_private)(self.handle.as_ptr(), is_private.into()) };
+    }
+
+    fn set_loose(&mut self, is_loose: bool) {
+        unsafe { (self.api.set_loose)(self.handle.as_ptr(), is_loose.into()) };
     }
 
     fn save(&mut self) {

@@ -1,9 +1,19 @@
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import app.kanae.ui.CandidateSize
+import app.kanae.ime.SettingsStatus
+import app.kanae.ime.SettingsScreen
+import app.kanae.ime.SettingsActions
+import app.kanae.ime.Readiness
+import app.kanae.ime.KeyTimer
+import app.kanae.ime.AppSettings
 import app.kanae.bridge.RomajiRule
 import app.kanae.bridge.Language
 import app.kanae.ime.TableActions
 import app.kanae.ime.LayoutScreen
-import app.kanae.ime.AppsScreen
-import app.kanae.ime.AppName
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -435,27 +445,87 @@ class KeyboardViewTest {
         rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
     }
 
-    @Test fun `単語を足し、直し、消す`() {
+    @Test fun `単語を追加し、編集し、削除する`() {
         var data by mutableStateOf(UserData())
-        rule.setContent { DictionaryScreen(data, { data = it }, {}, {}, null) }
-        rule.onNodeWithText("単語を足す").performClick()
-        rule.onNodeWithText("語").performTextInput("Kanae")
+        rule.setContent { DictionaryScreen(data, { data = it }, {}, {}, null, {}) }
+        rule.onNodeWithText("単語を追加").performClick()
+        rule.onNode(hasText("単語") and hasSetTextAction()).performTextInput("Kanae")
         rule.onNodeWithText("保存").assertIsNotEnabled()
-        rule.onNodeWithText("読み").performTextInput("叶え")
-        rule.onNodeWithText("読みはひらがなで入れてください").assertExists()
+        rule.onNodeWithText("よみ").performTextInput("叶え")
+        rule.onNodeWithText("よみはひらがなで入力してください").assertExists()
         rule.onNodeWithText("保存").assertIsNotEnabled()
-        rule.onNodeWithText("読み").performTextReplacement("かなえ")
+        rule.onNodeWithText("よみ").performTextReplacement("かなえ")
         rule.onNodeWithText("品詞: 名詞").performClick()
         rule.onNodeWithText("人名").performClick()
         rule.onNodeWithText("保存").performClick()
         assertEquals(listOf(UserWord("かなえ", "Kanae", "人名")), data.words)
         rule.onNodeWithText("Kanae").performClick()
-        rule.onNodeWithText("読み").performTextReplacement("かな")
+        rule.onNodeWithText("よみ").performTextReplacement("かな")
         rule.onNodeWithText("保存").performClick()
         assertEquals(listOf(UserWord("かな", "Kanae", "人名")), data.words)
         rule.onNodeWithText("Kanae").performClick()
-        rule.onNodeWithText("消す").performClick()
+        rule.onNodeWithText("削除").performClick()
         assertEquals(UserData(), data)
+    }
+
+    /** 設定画面。選んだ値は [app] に入る */
+    private var app by mutableStateOf(AppSettings())
+    private fun settings(status: SettingsStatus = SettingsStatus(), actions: SettingsActions = SettingsActions()) =
+        rule.setContent { SettingsScreen(app, { app = it }, status, actions) }
+
+    @Test fun `設定はタブを替えて選び、段は1つずつ動く`() {
+        settings()
+        rule.onNodeWithText("フリックガイド").performClick()
+        assertTrue(app.typing.flickGuide)
+        rule.onNodeWithContentDescription("キーの高さを上げる").performClick()
+        assertEquals(105, app.typing.heightPercent)
+        repeat(2) { rule.onNodeWithContentDescription("フリック感度を上げる").performScrollTo().performClick() }
+        assertEquals(TypingSettings.FLICK_RANGE.first, app.typing.flickDp)
+        rule.onNodeWithContentDescription("フリック感度を上げる").assertIsNotEnabled()
+        rule.onNodeWithText("変換").performClick()
+        rule.onNodeWithText("大").performClick()
+        rule.onNodeWithText("濁点・小文字の省略").performScrollTo().performClick()
+        assertEquals(CandidateSize.LARGE to false, app.typing.candidateSize to app.omitMarks)
+        rule.onNodeWithText("辞書").performClick()
+        rule.onNodeWithText("24時間").performClick()
+        assertEquals(24, app.clipHours)
+    }
+
+    @Test fun `打ちながら変えられる欄は、キーボードに効くタブだけに出る`() {
+        settings()
+        rule.onNodeWithText("入力テスト").assertExists()
+        rule.onNode(hasSetTextAction()).assertIsFocused().performTextInput("あ")
+        rule.onNodeWithText("外観").performClick()
+        rule.onNode(hasSetTextAction()).assertTextContains("あ")
+        rule.onNodeWithText("辞書").performClick()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test fun `使い始める前は、次にすることだけを先頭に出す`() {
+        var status by mutableStateOf(SettingsStatus(Readiness.DISABLED))
+        var opened = 0
+        rule.setContent { SettingsScreen(app, { app = it }, status, SettingsActions(getReady = { opened++ })) }
+        rule.onNodeWithText("Kanaeを有効にする").performClick()
+        assertEquals(1, opened)
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        status = SettingsStatus(Readiness.NOT_CHOSEN)
+        rule.onNodeWithText("Kanaeに切り替える").performClick()
+        assertEquals(2, opened)
+        status = SettingsStatus()
+        rule.onNodeWithText("Kanaeに切り替える").assertDoesNotExist()
+    }
+
+    @Test fun `学習データは、確かめてから削除する`() {
+        var cleared = 0
+        settings(actions = SettingsActions(clearLearning = { cleared++ }))
+        rule.onNodeWithText("辞書").performClick()
+        rule.onNodeWithText("学習データを削除").performClick()
+        rule.onNodeWithText("キャンセル").performClick()
+        assertEquals(0, cleared)
+        rule.onNodeWithText("学習データを削除").performClick()
+        rule.onNodeWithText("削除").performClick()
+        assertEquals(1, cleared)
+        rule.onNodeWithText("削除しました").assertExists()
     }
 
     /** 本物の状態機械から作った画面を画像にする。目で見て確かめるためのもの */
@@ -547,28 +617,35 @@ class KeyboardViewTest {
         }
         shot("phone-undo", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Enter) }
         shot("phone-selection", 360, 272, dark = false) { onSelectionChanged(hasSelection = true) }
-        fun page(name: String, content: @Composable () -> Unit) {
+        fun page(name: String, tapAt: Offset? = null, content: @Composable () -> Unit) {
             val scene = ImageComposeScene(720, 1560, Density(2f)) {
                 MaterialTheme(lightColorScheme(), typography = typography) {
                     Surface(Modifier.fillMaxSize()) { content() }
                 }
             }
             scene.render()
+            tapAt?.let {
+                scene.sendPointerEvent(PointerEventType.Press, it * 2f); scene.sendPointerEvent(PointerEventType.Release, it * 2f)
+                scene.render(500_000_000)
+            }
             File(out, "$name.png").writeBytes(scene.render(1_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             scene.close()
         }
         val words = UserData(listOf(UserWord("かなえ", "Kanae", "固有名詞"), UserWord("けんしゅう", "検収", "名詞サ変")), listOf(Phrase("お世話になっております。", "おせわ")))
-        fun dictionary(data: UserData, initial: Entry? = null) = @Composable { DictionaryScreen(data, {}, {}, {}, null, initial = initial) }
-        page("dictionary", dictionary(words))
-        page("dictionary-empty", dictionary(UserData()))
+        fun dictionary(data: UserData, initial: Entry? = null) = @Composable { DictionaryScreen(data, {}, {}, {}, null, {}, initial = initial) }
+        page("dictionary", content = dictionary(words))
+        page("dictionary-empty", content = dictionary(UserData()))
         val none = TableActions({}, {}, {})
         page("layouts") {
-            LayoutScreen(TypingSettings(hardLetters = LetterLayout.BUILTIN[1]), {}, null, TableActions({}, {}, null), listOf(RomajiRule("la", "ら"), RomajiRule("wha", "")), none, null)
+            LayoutScreen(TypingSettings(hardLetters = LetterLayout.BUILTIN[1]), {}, null, TableActions({}, {}, null), listOf(RomajiRule("la", "ら"), RomajiRule("wha", "")), none, null, {})
         }
-        page("apps") {
-            AppsScreen(listOf(AppName("a", "カレンダー"), AppName("b", "Termux")), mapOf("b" to Language.ENGLISH), {})
+        val broken = SettingsStatus(isKeyboardOpen = true, isZenzBroken = true, speed = KeyTimer.Summary(200, 12, 25), crashes = 2)
+        page("settings-keys") { SettingsScreen(AppSettings(), {}, SettingsStatus(isKeyboardOpen = true), SettingsActions()) }
+        page("settings-start") { SettingsScreen(AppSettings(), {}, SettingsStatus(Readiness.DISABLED), SettingsActions()) }
+        for ((n, tab) in listOf("変換", "外観", "辞書", "その他").withIndex()) page("settings-${n + 2}", tapAt = Offset(72f * (n + 1) + 36, 24f)) {
+            SettingsScreen(AppSettings(), {}, broken, SettingsActions())
         }
-        page("dictionary-add", dictionary(words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変"))))
+        page("dictionary-add", content = dictionary(words, Entry.Word(UserWord("けんしゅう", "検収", "名詞サ変"))))
         float(2f, 800 to 330, typography = typography) { kana("きょう"); onAction(KeyAction.Space) }.apply {
             render()
             File(out, "tablet-floating.png").writeBytes(render(16_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)

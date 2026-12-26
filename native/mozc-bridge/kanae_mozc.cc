@@ -50,13 +50,16 @@ mozc::commands::Request MobileRequest() {
 mozc::config::Config LocalConfig() {
   mozc::config::Config config = mozc::config::ConfigHandler::DefaultConfig();
   config.set_preedit_method(mozc::config::Config::KANA);
+  // 使うかどうかは、set_loose が依頼ごとの設定で決める
+  config.set_use_kana_modifier_insensitive_conversion(true);
   return config;
 }
 
 char Kind(const Segment& segment, const Candidate& candidate) {
   constexpr uint32_t kLearned = Attribute::USER_HISTORY_PREDICTION | Attribute::USER_SEGMENT_HISTORY_REWRITER;
   const bool learned = candidate.attributes & kLearned;
-  if (candidate.attributes & Attribute::READING_CORRECTION) return learned ? 's' : 'S';
+  constexpr uint64_t kCorrected = Attribute::READING_CORRECTION | Attribute::KEY_EXPANDED_IN_DICTIONARY;
+  if (candidate.attributes & kCorrected) return learned ? 's' : 'S';
   if (candidate.key.size() > segment.key().size()) return learned ? 'p' : 'P';
   return learned ? 'c' : 'C';
 }
@@ -158,6 +161,10 @@ const char* kanae_mozc_data_version(KanaeMozc* h) { return h->version.c_str(); }
 
 void kanae_mozc_set_private(KanaeMozc* h, int is_private) {
   h->config.set_incognito_mode(is_private != 0);
+}
+
+void kanae_mozc_set_loose(KanaeMozc* h, int is_loose) {
+  h->request.set_kana_modifier_insensitive_conversion(is_loose != 0);
 }
 
 char* kanae_mozc_convert(KanaeMozc* h, const char* reading, const uint8_t* sizes, size_t count) {

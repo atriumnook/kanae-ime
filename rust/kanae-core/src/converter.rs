@@ -83,6 +83,8 @@ pub(crate) trait Converter: Send {
 
     fn reset_context(&mut self);
     fn set_private(&mut self, is_private: bool);
+    /// 濁点、半濁点、小さい字を省いた読みでも引くか
+    fn set_loose(&mut self, is_loose: bool);
     fn save(&mut self);
     fn clear_learning(&mut self);
 }

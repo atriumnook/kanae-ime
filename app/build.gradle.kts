@@ -4,26 +4,25 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// 変換モデル Zenz を入れた、試作のアプリにする。ふつうの Kanae と並べて入れて比べられる
-val withZenz = providers.gradleProperty("withZenz").isPresent
+// 変換モデル Zenz。APK に入れる
 val zenz = rootProject.layout.projectDirectory.dir("native/zenz-bridge")
 
 android {
     namespace = "app.kanae.ime"
     defaultConfig {
-        applicationId = if (withZenz) "app.kanae.ime.zenz" else "app.kanae.ime"
+        applicationId = "app.kanae.ime"
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
-        resValue("string", "app_name", if (withZenz) "Kanae Zenz" else "Kanae")
+        versionCode = 9
+        versionName = "0.9.0"
+        resValue("string", "app_name", "Kanae")
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
     androidResources { noCompress += "gguf" }
     lint { abortOnError = true }
-    if (withZenz) sourceSets["main"].apply {
+    sourceSets["main"].apply {
         jniLibs.srcDir(zenz.dir("out"))
-        assets.srcDirs(zenz.dir("model"), zenz.dir("assets"))
+        assets.srcDir(zenz.dir("model"))
     }
 }
 
@@ -33,7 +32,7 @@ val checkZenz by tasks.registering {
         for (file in needed) check(file.exists()) { "$file がない。先に native/zenz-bridge の build.sh と fetch-model.sh を動かす" }
     }
 }
-if (withZenz) tasks.named("preBuild") { dependsOn(checkZenz) }
+tasks.named("preBuild") { dependsOn(checkZenz) }
 
 dependencies {
     implementation(project(":core-ui"))

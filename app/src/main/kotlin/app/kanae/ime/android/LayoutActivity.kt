@@ -25,7 +25,7 @@ import app.kanae.ime.UserDataFile
 import app.kanae.ui.LetterLayout
 import java.io.IOException
 
-/** 英字の並びとローマ字の規則。ファイルはシステムの選択画面を通すので、権限が要らない。 */
+/** 英字の配列とローマ字の規則。ファイルはシステムの選択画面を通すので、権限が要らない。 */
 class LayoutActivity : ComponentActivity() {
     private val preferences by lazy { KeyboardPreferences(this) }
     private var custom by mutableStateOf<LetterLayout?>(null)
@@ -59,10 +59,10 @@ class LayoutActivity : ComponentActivity() {
                         rules,
                         TableActions(
                             import = { importRomaji.launch(ANY) },
-                            export = if (rules.isEmpty()) null else ({ exportRomaji.launch("kanae-romaji.json") }),
+                            export = { exportRomaji.launch("kanae-romaji.json") },
                             remove = if (rules.isEmpty()) null else ({ useRomaji(emptyList()); message = null }),
                         ),
-                        message, Modifier.safeDrawingPadding(),
+                        message, ::finish, Modifier.safeDrawingPadding(),
                     )
                 }
             }
@@ -82,7 +82,7 @@ class LayoutActivity : ComponentActivity() {
     private fun readLetters(uri: Uri): String {
         val table = Tables.parseLetters(read(uri))
         // 書き出したひな形の名前がそのままだと、元の並びと見分けがつかない
-        val name = if (LetterLayout.BUILTIN.any { it.name == table.name }) "${table.name}(自分用)" else table.name
+        val name = if (LetterLayout.BUILTIN.any { it.name == table.name }) "${table.name}(カスタム)" else table.name
         useLetters(LetterLayout(name, table.rows))
         return getString(R.string.table_letters, name)
     }

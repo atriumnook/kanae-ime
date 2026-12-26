@@ -43,8 +43,8 @@ internal object Troubles {
         val exits = context.getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(null, 0, 20).orEmpty()
         return crashLog(context).entries + exits.filter { it.timestamp > since }.mapNotNull { exit ->
             when (exit.reason) {
-                ApplicationExitInfo.REASON_ANR -> "応答しなくなった"
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> "変換エンジンなど、Kotlin の外で落ちた"
+                ApplicationExitInfo.REASON_ANR -> "応答なし(ANR)"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "ネイティブコードでクラッシュ"
                 else -> null
             }?.let { "${title(context, exit.timestamp)}\n$it" }
         }

@@ -6,11 +6,14 @@ class ClipHistory(private val nowMs: () -> Long) {
 
     private var clips = emptyList<Clip>()
 
+    /** 覚えておく時間。短くすると、過ぎた分はすぐ忘れる */
+    var keepHours = 1
+
     /** 新しいものが先 */
     val texts: List<String>
         get() {
             val now = nowMs()
-            clips = clips.filter { now - it.atMs < KEEP_MS }
+            clips = clips.filter { now - it.atMs < keepHours * HOUR_MS }
             return clips.map { it.text }
         }
 
@@ -24,7 +27,7 @@ class ClipHistory(private val nowMs: () -> Long) {
     fun clear() { clips = emptyList() }
 
     private companion object {
-        const val KEEP_MS = 60 * 60 * 1000L
+        const val HOUR_MS = 60 * 60 * 1000L
         const val MAX_CLIPS = 20
         const val MAX_CHARS = 10_000
     }

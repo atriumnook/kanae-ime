@@ -574,7 +574,7 @@ class KeyboardControllerTest {
         assertEquals(false, controller.uiState.isFloating || controller.uiState.canFloat)
     }
 
-    private fun startLatin(policy: FieldPolicy = FieldPolicy.DEFAULT) = controller.startField(policy.startingIn(Language.ENGLISH))
+    private fun startLatin(policy: FieldPolicy = FieldPolicy.DEFAULT) = controller.startField(policy.copy(startsInLatin = true))
     private val shown get() = controller.uiState.candidates.map { it.text }
 
     @Test fun `英単語の候補を選ぶと、打ちかけが替わり空白が付く`() {

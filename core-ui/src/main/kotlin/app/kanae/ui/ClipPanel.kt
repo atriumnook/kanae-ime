@@ -29,7 +29,7 @@ internal fun ClipPanel(state: KeyboardUiState, onAction: (KeyAction) -> Unit, he
     Column(Modifier.fillMaxWidth().height(height)) {
         ClipList(state, onAction, Modifier.weight(1f).fillMaxWidth())
         PanelKeys(state, onAction) {
-            BarButton(KeyIcon.ADD_WORD, "単語と定型文を編集") { onAction(KeyAction.OpenDictionary) }
+            BarButton(KeyIcon.ADD_WORD, "ユーザー辞書") { onAction(KeyAction.OpenDictionary) }
         }
     }
 }
@@ -37,7 +37,7 @@ internal fun ClipPanel(state: KeyboardUiState, onAction: (KeyAction) -> Unit, he
 @Composable
 internal fun ClipList(state: KeyboardUiState, onAction: (KeyAction) -> Unit, modifier: Modifier) = LazyColumn(modifier) {
     item { Heading("コピーした文") }
-    if (state.clips.isEmpty()) item { Note("ここには、コピーした文が1時間だけ残ります。") }
+    if (state.clips.isEmpty()) item { Note("コピーした文はありません") }
     items(state.clips) { text ->
         TextRow(text, onAction) {
             BarButton(KeyIcon.PIN, "定型文にする") { onAction(KeyAction.KeepClip(text)) }
@@ -45,7 +45,7 @@ internal fun ClipList(state: KeyboardUiState, onAction: (KeyAction) -> Unit, mod
         }
     }
     item { Heading("定型文") }
-    if (state.phrases.isEmpty()) item { Note("よく使う文を登録しておくと、ここから入れられます。") }
+    if (state.phrases.isEmpty()) item { Note("登録した定型文はありません") }
     items(state.phrases) { TextRow(it, onAction) {} }
 }
 

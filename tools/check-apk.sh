@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 使い方: tools/check-apk.sh <apk> [zenz]
+# 使い方: tools/check-apk.sh <apk>
 # APK がネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
 set -euo pipefail
 apk=$(realpath "$1")
@@ -11,13 +11,9 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
-licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary)
-libraries=(libkanae_core libkanae_mozc libjnidispatch)
-if [ "${2:-}" = zenz ]; then
-    licenses+=(Zenz llama.cpp)
-    libraries+=(libkanae_zenz libkanae_zenz_fast)
-    unzip -l "$apk" assets/zenz.gguf >/dev/null || fail "Zenz のモデルがない"
-fi
+licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary Zenz llama.cpp)
+libraries=(libkanae_core libkanae_mozc libjnidispatch libkanae_zenz libkanae_zenz_fast)
+unzip -l "$apk" assets/zenz.gguf >/dev/null || fail "Zenz のモデルがない"
 for name in "${licenses[@]}"; do
     unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
 done

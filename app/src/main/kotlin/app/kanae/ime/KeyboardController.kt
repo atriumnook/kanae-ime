@@ -29,12 +29,15 @@ class KeyboardController(
     private val corrector: Corrector = Corrector.None,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    private val clips = ClipHistory(nowMs)
     /** 英字で、文頭などを自動で大文字にする */
     var autoCapitalize = true
     /** 外付けキーボードの Shift+空白で、日本語と英字を切り替える */
     var shiftSpace = false
     /** 英字を打っている間に、単語の候補を出す */
     var suggestsWords = true
+    /** コピーした文を覚えておく時間 */
+    var clipHours by clips::keepHours
     var uiState by mutableStateOf(KeyboardUiState())
         private set
 
@@ -61,7 +64,6 @@ class KeyboardController(
     private var keysWanted = false
     /** 外付けキーボードで候補を送り始めた。ここから数字で選べる */
     private var numbered = false
-    private val clips = ClipHistory(nowMs)
     /** 英字で打っている途中の単語と、その候補 */
     private var word = ""
     private var suggestions = emptyList<Candidate>()

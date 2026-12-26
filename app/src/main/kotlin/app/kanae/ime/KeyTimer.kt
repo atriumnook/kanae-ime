@@ -16,5 +16,5 @@ class KeyTimer {
         return Summary(sorted.size, sorted[sorted.size / 2], sorted[sorted.size * 95 / 100])
     }
 
-    private companion object { const val KEEP = 500 }
+    private companion object { const val KEEP = 200 }
 }

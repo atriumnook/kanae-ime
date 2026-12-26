@@ -168,11 +168,13 @@ enum class KeyIcon(internal val image: ImageVector) {
     LEFT(icon { moveTo(14.5f, 6f); lineTo(8.5f, 12f); lineTo(14.5f, 18f) }),
     RIGHT(icon { moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f) }),
     UP(icon { moveTo(6f, 14.5f); lineTo(12f, 8.5f); lineTo(18f, 14.5f) }),
+    MINUS(icon { moveTo(5.5f, 12f); horizontalLineTo(18.5f) }),
+    PLUS(icon { moveTo(5.5f, 12f); horizontalLineTo(18.5f); moveTo(12f, 5.5f); verticalLineTo(18.5f) }),
     DOWN(icon { moveTo(6f, 9.5f); lineTo(12f, 15.5f); lineTo(18f, 9.5f) }),
 }
 
 @Composable
-internal fun KeyIconImage(icon: KeyIcon, color: Color) = Icon(icon.image, contentDescription = null, Modifier.size(22.dp), tint = color)
+fun KeyIconImage(icon: KeyIcon, color: Color) = Icon(icon.image, contentDescription = null, Modifier.size(22.dp), tint = color)
 
 private fun icon(draw: PathBuilder.() -> Unit): ImageVector =
     ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

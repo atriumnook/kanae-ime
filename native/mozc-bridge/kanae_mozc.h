@@ -3,7 +3,8 @@
 //
 // 変換結果の書式: 文節を 0x1E、文節の中の項目を 0x1F で区切る。
 // 各文節の最初の項目は読み。続く項目は候補で、「種類1文字 + 番号 + 0x1D + 表記」。
-//   種類: C=変換, P=予測(読みより長い語), S=もしかして(読みや綴りの訂正), H=ひらがな, K=カタカナ
+//   種類: C=変換, P=予測(読みより長い語), S=もしかして(読みや綴りの訂正と、濁点や小さい字の補い),
+//         H=ひらがな, K=カタカナ
 //   小文字の c, p, s は、学習した内容から出たもの
 #ifndef KANAE_MOZC_H_
 #define KANAE_MOZC_H_
@@ -18,7 +19,7 @@ extern "C" {
 typedef struct KanaeMozc KanaeMozc;
 
 // 境界の形を変えたら上げる。呼ぶ側は一致しなければ使わない。
-#define KANAE_MOZC_ABI 3
+#define KANAE_MOZC_ABI 4
 uint32_t kanae_mozc_abi(void);
 
 // 学習した内容は profile_dir だけに置く。失敗したら NULL。
@@ -29,6 +30,8 @@ const char* kanae_mozc_data_version(KanaeMozc* h);
 
 // 0 以外にすると、学習の記録も、学習した内容の利用もしない。
 void kanae_mozc_set_private(KanaeMozc* h, int is_private);
+// 0 以外にすると、濁点、半濁点、小さい字を省いた読みでも引く(「かつこう」で「学校」)。その候補の種類は S
+void kanae_mozc_set_loose(KanaeMozc* h, int is_loose);
 
 // 文節に分けて変換する。sizes は先頭からの各文節の文字数で、count が 0 なら自動で分ける。
 // 返り値は kanae_mozc_free で解放する。変換できなければ NULL。

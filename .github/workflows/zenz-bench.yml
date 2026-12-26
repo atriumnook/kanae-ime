@@ -22,7 +22,7 @@ jobs:
         id: result
         with:
           path: bench.txt
-          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/assets/zenz_examples.tsv') }}
+          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'native/mozc-bridge/kanae_mozc.*', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/examples.tsv') }}
       - if: steps.result.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -62,5 +62,5 @@ jobs:
           cargo test --test zenz
           cargo run --release --example zenz_bench -- \
             "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
-            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/native/zenz-bridge/assets/zenz_examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
+            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/native/zenz-bridge/examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
       - run: cat bench.txt

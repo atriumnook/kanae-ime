@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,7 +17,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,7 +40,7 @@ sealed interface Entry {
     data class Fixed(val value: Phrase, val old: Phrase? = null) : Entry
 }
 
-private enum class Tab { WORDS, PHRASES, PINS }
+private enum class EntryKind(val label: String) { WORDS("単語"), PHRASES("定型文"), PINS("固定") }
 
 /** 画面で選べる品詞。読み込んだ単語がほかの品詞を持っていれば、それはそのまま保つ */
 private val PARTS = listOf(
@@ -51,11 +48,11 @@ private val PARTS = listOf(
 )
 
 private val PART_NOTES = mapOf(
-    "名詞サ変" to "「検索」のように「する」が付く語",
-    "名詞形動" to "「静か」のように「な」が付く語",
-    "形容詞" to "「美しい」のように「い」で終わる形で",
-    "短縮よみ" to "読みと打ったものがぴったり同じときだけ出す",
-    "抑制単語" to "この語を候補に出さない",
+    "名詞サ変" to "例: 検索(する)",
+    "名詞形動" to "例: 静か(な)",
+    "形容詞" to "「い」で終わる形で入力",
+    "短縮よみ" to "よみが完全に一致したときだけ表示",
+    "抑制単語" to "候補に表示しない",
 )
 
 /** 登録した単語、定型文、固定した候補の一覧。足す、直す、消す、書き出す、読み込む。 */
@@ -67,38 +64,37 @@ fun DictionaryScreen(
     onImport: () -> Unit,
     /** 書き出しや読み込みの結果 */
     message: String?,
+    back: () -> Unit,
     modifier: Modifier = Modifier,
     initial: Entry? = null,
     /** 読みの欄に付ける、キーボードへの頼みごと */
     readingOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
-    var tab by remember { mutableStateOf(if (initial is Entry.Fixed) Tab.PHRASES else Tab.WORDS) }
+    var kind by remember { mutableStateOf(if (initial is Entry.Fixed) EntryKind.PHRASES else EntryKind.WORDS) }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(initial) }
     val words = remember(data.words, query) { data.words.filter { query in it.reading || query in it.surface } }
     val phrases = remember(data.phrases, query) { data.phrases.filter { query in it.reading || query in it.text } }
     val pins = remember(data.pins, query) { data.pins.filter { query in it.reading || query in it.text } }
 
-    Column(modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("単語と定型文", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(tab == Tab.WORDS, { tab = Tab.WORDS }, { Text("単語 ${data.words.size}") })
-            FilterChip(tab == Tab.PHRASES, { tab = Tab.PHRASES }, { Text("定型文 ${data.phrases.size}") })
-            FilterChip(tab == Tab.PINS, { tab = Tab.PINS }, { Text("固定 ${data.pins.size}") })
+    Column(modifier) {
+        PageTitle("ユーザー辞書", back)
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Chips(EntryKind.entries.map { it to it.label }, kind) { kind = it }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("検索") }, singleLine = true)
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("探す") }, singleLine = true)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                Tab.WORDS -> {
-                    if (words.isEmpty()) item { Empty(query, "変換で出てこない名前や用語を登録できます。") }
+            when (kind) {
+                EntryKind.WORDS -> {
+                    if (words.isEmpty()) item { Empty(query, "登録した単語はありません") }
                     items(words) { Item(it.surface, "${it.reading}　${it.pos}", onClick = { editing = Entry.Word(it, it) }) }
                 }
-                Tab.PHRASES -> {
-                    if (phrases.isEmpty()) item { Empty(query, "住所や挨拶など、よく使う文を登録できます。読みを付けると、打ったときに先頭の候補になります。") }
-                    items(phrases) { Item(it.text, it.reading.ifEmpty { "読みなし" }, onClick = { editing = Entry.Fixed(it, it) }) }
+                EntryKind.PHRASES -> {
+                    if (phrases.isEmpty()) item { Empty(query, "登録した定型文はありません") }
+                    items(phrases) { Item(it.text, it.reading.ifEmpty { "よみなし" }, onClick = { editing = Entry.Fixed(it, it) }) }
                 }
-                Tab.PINS -> {
-                    if (pins.isEmpty()) item { Empty(query, "変換の候補を長押しすると、いつも先頭に出るように固定できます。") }
+                EntryKind.PINS -> {
+                    if (pins.isEmpty()) item { Empty(query, "固定した候補はありません。変換候補を長押しすると固定できます。") }
                     items(pins) { pin ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Item(pin.text, pin.reading, Modifier.weight(1f))
@@ -108,15 +104,12 @@ fun DictionaryScreen(
                 }
             }
         }
-        message?.let { Text(it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onExport) { Text("書き出す") }
-            OutlinedButton(onImport) { Text("読み込む") }
-        }
-        if (tab == Tab.PINS) Spacer(Modifier.height(4.dp)) else Button(
-            { editing = if (tab == Tab.PHRASES) Entry.Fixed(Phrase("")) else Entry.Word(UserWord("", "")) },
-            Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        ) { Text(if (tab == Tab.PHRASES) "定型文を足す" else "単語を足す") }
+        Result(message)
+        ButtonRow("エクスポート" to onExport, "インポート" to onImport)
+        if (kind != EntryKind.PINS) Button(
+            { editing = if (kind == EntryKind.PHRASES) Entry.Fixed(Phrase("")) else Entry.Word(UserWord("", "")) },
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).heightIn(min = 44.dp),
+        ) { Text(if (kind == EntryKind.PHRASES) "定型文を追加" else "単語を追加") }
     }
 
     fun close(next: UserData? = null) { next?.let(change); editing = null }
@@ -141,13 +134,13 @@ private fun <T> List<T>.replaced(old: T?, new: T): List<T> =
 
 @Composable
 private fun Empty(query: String, note: String) = Text(
-    if (query.isEmpty()) note else "見つかりません。",
-    Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (query.isEmpty()) note else "該当なし",
+    Modifier.padding(horizontal = 24.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
 @Composable
 private fun Item(title: String, note: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    Column(modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)).heightIn(min = 56.dp).padding(vertical = 8.dp), Arrangement.Center) {
+    Column(modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)).heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp), Arrangement.Center) {
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
@@ -162,13 +155,13 @@ private fun WordDialog(
     var part by remember { mutableStateOf(word.pos) }
     var choosing by remember { mutableStateOf(false) }
     EntryDialog(
-        if (isNew) "単語を足す" else "単語を直す",
+        if (isNew) "単語を追加" else "単語を編集",
         canSave = reading.isNotBlank() && surface.isNotBlank() && !reading.hasKanji(),
         save = { save(UserWord(reading.trim().withoutTabs(), surface.trim().withoutTabs(), part)) },
         delete = if (isNew) null else ({ delete(word) }), cancel = cancel,
     ) {
-        OutlinedTextField(surface, { surface = it }, Modifier.fillMaxWidth(), label = { Text("語") }, singleLine = true)
-        ReadingField(reading, { reading = it }, "読み", readingOptions)
+        OutlinedTextField(surface, { surface = it }, Modifier.fillMaxWidth(), label = { Text("単語") }, singleLine = true)
+        ReadingField(reading, { reading = it }, "よみ", readingOptions)
         Box {
             OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text("品詞: $part") }
             DropdownMenu(choosing, { choosing = false }) {
@@ -186,13 +179,13 @@ private fun PhraseDialog(
     var text by remember { mutableStateOf(phrase.text) }
     var reading by remember { mutableStateOf(phrase.reading) }
     EntryDialog(
-        if (isNew) "定型文を足す" else "定型文を直す",
+        if (isNew) "定型文を追加" else "定型文を編集",
         canSave = text.isNotBlank() && !reading.hasKanji(),
         save = { save(Phrase(text, reading.trim().withoutTabs())) },
         delete = if (isNew) null else ({ delete(phrase) }), cancel = cancel,
     ) {
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("文") }, minLines = 3, maxLines = 6)
-        ReadingField(reading, { reading = it }, "読み(なくてもよい)", readingOptions)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("定型文") }, minLines = 3, maxLines = 6)
+        ReadingField(reading, { reading = it }, "よみ(任意)", readingOptions)
     }
 }
 
@@ -201,7 +194,7 @@ private fun PhraseDialog(
 private fun ReadingField(value: String, change: (String) -> Unit, label: String, options: KeyboardOptions) = OutlinedTextField(
     value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, keyboardOptions = options,
     isError = value.hasKanji(),
-    supportingText = if (value.hasKanji()) ({ Text("読みはひらがなで入れてください") }) else null,
+    supportingText = if (value.hasKanji()) ({ Text("よみはひらがなで入力してください") }) else null,
 )
 
 private fun String.hasKanji() = codePoints().anyMatch(Character::isIdeographic)
@@ -219,8 +212,8 @@ private fun EntryDialog(
     confirmButton = { TextButton(save, enabled = canSave) { Text("保存") } },
     dismissButton = {
         Row {
-            delete?.let { TextButton(it) { Text("消す") } }
-            TextButton(cancel) { Text("やめる") }
+            delete?.let { TextButton(it) { Text("削除") } }
+            TextButton(cancel) { Text("キャンセル") }
         }
     },
 )

@@ -184,6 +184,7 @@ private fun CandidateChip(
 ) {
     val feedback = LocalKeyFeedback.current
     val colors = MaterialTheme.colorScheme
+    val size = LocalTyping.current.candidateSize
     Box(
         modifier
             .padding(horizontal = 2.dp, vertical = 4.dp)
@@ -194,8 +195,8 @@ private fun CandidateChip(
                 onLongClick = if (candidate.canPin || candidate.canForget) ({ feedback.step(); onHold() }) else null,
             ) { feedback.press(KeySound.STANDARD); onClick() }
             .semantics { selected = isSelected }
-            .defaultMinSize(minWidth = 44.dp)
-            .padding(horizontal = 12.dp),
+            .defaultMinSize(minWidth = size.minWidthDp.dp)
+            .padding(horizontal = size.paddingDp.dp),
         contentAlignment = Alignment.Center,
     ) {
         val color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant
@@ -208,7 +209,7 @@ private fun CandidateChip(
                 Text(
                     candidate.text,
                     color = color,
-                    fontSize = if (candidate.isCorrection) 15.sp else 17.sp,
+                    fontSize = (if (candidate.isCorrection) minOf(15, size.sp) else size.sp).sp,
                     lineHeight = if (candidate.isCorrection) 18.sp else 24.sp,
                     maxLines = 1,
                 )

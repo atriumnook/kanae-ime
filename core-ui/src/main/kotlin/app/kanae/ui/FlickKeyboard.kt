@@ -18,7 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
@@ -134,9 +137,18 @@ private fun textAction(text: String, pad: FlickPad, state: KeyboardUiState): Key
 
 @Composable
 private fun TextKey(key: FlickKey, onText: (String) -> Unit, modifier: Modifier, latin: Boolean) {
+    val guide = LocalTyping.current.flickGuide
     FlickKeyCap(key, onText, modifier) { preview, color ->
         if (preview != null) {
             Text(preview, color = color, fontSize = 28.sp)
+        } else if (!guide) {
+            val label = key.loneLabel()
+            // 全角の句読点は右半分が空いているので、詰めて書く
+            val text = buildAnnotatedString {
+                append(label)
+                if (key == PUNCTUATION_KEY) addStyle(SpanStyle(letterSpacing = (-0.4).em), 0, 2)
+            }
+            Text(text, color = color, fontSize = if (label.length == 1) 21.sp else 17.sp, maxLines = 1)
         } else {
             Box(Modifier.fillMaxSize().padding(3.dp)) {
                 // 英字は g や j が下へはみ出すので、下の数字に重ならないよう小さくして少し上げる

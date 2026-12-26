@@ -7,7 +7,9 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use kanae_core::{ConverterKind, InputSession, LiveSettings, Phase, SessionUpdate, UserWord};
+use kanae_core::{
+    CandidateKind, ConverterKind, InputSession, LiveSettings, Phase, SessionUpdate, UserWord,
+};
 
 /// Mozc は学習の置き場所をプロセスに1つしか持たないので、試験を1つずつ動かす
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -134,6 +136,38 @@ fn nothing_is_undone_once_something_else_is_typed() {
     s.commit();
     kana(s, "あ");
     assert!(!s.undo_learning());
+}
+
+#[test]
+fn omitted_marks_are_looked_up_only_when_asked() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    let offers = |reading: &str| {
+        let candidates = kana(s, reading).candidates;
+        s.reset();
+        candidates
+    };
+    let surfaces =
+        |reading: &str| -> Vec<String> { offers(reading).into_iter().map(|c| c.surface).collect() };
+    let usual = surfaces("はしる");
+    assert!(!surfaces("かつこう").contains(&"学校".into()));
+    s.set_loose(true);
+    let found = offers("かつこう");
+    let school = found.iter().find(|c| c.surface == "学校").unwrap();
+    assert_eq!(school.kind, CandidateKind::Correction);
+    assert_eq!(first(s, "ありかとう"), "ありがとう");
+    assert_eq!(first(s, "てんき"), "天気", "打ったとおりの語が先");
+    assert_eq!(surfaces("はしる")[0], usual[0]);
+    // 文節の読みは、打ったままで残る
+    kana(s, "ありかとう");
+    let u = s.next_candidate();
+    assert_eq!(
+        (u.composing.as_str(), u.reading.as_str()),
+        ("ありがとう", "ありかとう")
+    );
+    s.reset();
+    s.set_loose(false);
+    assert!(!surfaces("かつこう").contains(&"学校".into()));
 }
 
 #[test]

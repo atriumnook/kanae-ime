@@ -7,15 +7,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.kanae.bridge.BadTableException
-import app.kanae.bridge.Language
 import app.kanae.bridge.LetterTable
 import app.kanae.bridge.LiveSettings
 import app.kanae.bridge.Phrase
 import app.kanae.bridge.Pin
 import app.kanae.bridge.RomajiRule
 import app.kanae.bridge.Tables
+import app.kanae.ime.AppSettings
+import app.kanae.ime.CLIP_HOURS
 import app.kanae.ime.KeyboardMemory
 import app.kanae.ime.QwertyChoice
+import app.kanae.ui.CandidateSize
 import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
 import app.kanae.ui.LetterLayout
@@ -74,14 +76,6 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             SharedEngine.get(context).setRomajiRules(value)
         }
 
-    /** 入力を始める言語を決めてあるアプリ。鍵はパッケージ名 */
-    var appLanguages: Map<String, Language>
-        get() = store.getString("app_languages", null)?.split(' ').orEmpty().mapNotNull { entry ->
-            Language.entries.find { it.name == entry.substringAfter('=') }?.let { entry.substringBefore('=') to it }
-        }.toMap()
-        set(value) = store.edit()
-            .putString("app_languages", value.entries.joinToString(" ") { "${it.key}=${it.value.name}" }.ifEmpty { null }).apply()
-
     override var splitCenter: SplitCenter
         get() = SplitCenter.entries.find { it.name == store.getString("split_center", null) } ?: SplitCenter.ARROWS
         set(value) = store.edit().putString("split_center", value.name).apply()
@@ -92,14 +86,27 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         set(value) = store.edit().putFloat("float_x", value.x).putFloat("float_y", value.y).apply()
 
     /** コピーした文を、しばらく覚えておく */
-    var clipHistory: Boolean
-        get() = !isLocked && store.getBoolean("clip_history", true)
-        set(value) = store.edit().putBoolean("clip_history", value).apply()
-
+    val clipHistory: Boolean get() = !isLocked && store.getBoolean("clip_history", true)
+    /** 覚えておく時間 */
+    val clipHours: Int get() = store.getInt("clip_hours", CLIP_HOURS.first()).takeIf { it in CLIP_HOURS } ?: CLIP_HOURS.first()
     /** 端末内AIで、前の文に合う候補を選び直す */
-    var zenz: Boolean
-        get() = !isLocked && store.getBoolean("zenz", true)
-        set(value) = store.edit().putBoolean("zenz", value).apply()
+    val zenz: Boolean get() = !isLocked && store.getBoolean("zenz", true)
+    /** 濁点や小さい字を省いた読みでも引く */
+    val omitMarks: Boolean get() = store.getBoolean("omit_marks", true)
+
+    /** 設定画面で変えるもの */
+    var settings: AppSettings
+        get() = AppSettings(typing, live, omitMarks, zenz, clipHistory, clipHours)
+        set(value) {
+            if (value.typing != typing) typing = value.typing
+            live = value.live
+            store.edit()
+                .putBoolean("omit_marks", value.omitMarks)
+                .putBoolean("zenz", value.zenz)
+                .putBoolean("clip_history", value.clipHistory)
+                .putInt("clip_hours", value.clipHours)
+                .apply()
+        }
 
     /** 書き出しに含める設定。変えたことのあるものだけ */
     val exported: Map<String, String>
@@ -116,7 +123,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         }.apply()
         shared = null
         copyForLocked()
-        SharedEngine.get(context).apply { setLive(live); setRomajiRules(romaji) }
+        SharedEngine.get(context).apply { setLive(live); setLoose(omitMarks); setRomajiRules(romaji) }
     }
 
     /** 設定画面で変えると、開いているキーボードにもすぐ伝わる */
@@ -147,6 +154,8 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         .putBoolean("wallpaper_colors", value.wallpaperColors)
         .putInt("radius_dp", value.radiusDp)
         .putInt("floating_percent", value.floatingPercent)
+        .putString("candidate_size", value.candidateSize.name)
+        .putBoolean("flick_guide", value.flickGuide)
         .putString("letters", value.letters.name)
         .putString("hard_letters", value.hardLetters.name)
         .apply()
@@ -171,6 +180,8 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             wallpaperColors = store.getBoolean("wallpaper_colors", default.wallpaperColors),
             radiusDp = store.getInt("radius_dp", default.radiusDp).coerceIn(TypingSettings.RADIUS_RANGE),
             floatingPercent = store.getInt("floating_percent", default.floatingPercent).coerceIn(TypingSettings.FLOATING_RANGE),
+            candidateSize = CandidateSize.entries.find { it.name == store.getString("candidate_size", null) } ?: default.candidateSize,
+            flickGuide = store.getBoolean("flick_guide", default.flickGuide),
             letters = letters("letters"),
             hardLetters = letters("hard_letters"),
         )
@@ -194,10 +205,10 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     companion object {
         private val SWITCHES = setOf(
             "qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
-            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz",
+            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz", "flick_guide", "omit_marks",
         )
-        private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent")
-        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "app_languages")
+        private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent", "clip_hours")
+        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "candidate_size")
 
         /** ロックを解除すると設定の置き場所が替わるので、読み直す */
         fun forget() { shared = null }

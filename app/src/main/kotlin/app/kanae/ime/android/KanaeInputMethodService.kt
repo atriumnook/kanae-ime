@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.kanae.ime.Corrector
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.HardKeyResult
 import app.kanae.ime.KeyTimer
@@ -46,6 +46,7 @@ import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.SymbolBook
+import app.kanae.ui.TypingSettings
 import app.kanae.ui.isTablet
 import kotlin.concurrent.thread
 
@@ -92,7 +93,7 @@ class KanaeInputMethodService : InputMethodService() {
         KeyboardPreferences.forget()
         preferences = KeyboardPreferences(this).apply { copyForLocked() }
         val memory = if (preferences.isLocked) KeyboardMemory.Volatile() else preferences
-        val corrector = if (SharedZenz.isIncluded(this)) ZenzCorrector(this) { preferences.zenz } else Corrector.None
+        val corrector = ZenzCorrector(this) { preferences.zenz }
         controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), memory, corrector)
         updateScreen(resources.configuration)
     }
@@ -117,7 +118,10 @@ class KanaeInputMethodService : InputMethodService() {
             val feedback = ViewKeyFeedback(this) { preferences.typing }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                KanaeTheme(preferences.typing) {
+                val typing = preferences.typing
+                // 設定画面の欄に打ちながら変えたとき、開いたままのキーボードにも効かせる
+                SideEffect { apply(typing) }
+                KanaeTheme(typing) {
                     @Composable
                     fun Keyboard(modifier: Modifier) = KeyboardView(
                         state = controller.uiState,
@@ -247,20 +251,21 @@ class KanaeInputMethodService : InputMethodService() {
         begun = true
         // 設定画面で変えた値を、次に開いたときから使う
         SharedEngine.get(this).setLive(preferences.live)
-        controller.autoCapitalize = preferences.typing.autoCapitalize
-        controller.shiftSpace = preferences.typing.shiftSpace
-        controller.suggestsWords = preferences.typing.englishWords
+        apply(preferences.typing)
+        controller.clipHours = preferences.clipHours
         updateScreen(resources.configuration)
         if (!preferences.clipHistory) controller.clearClips()
-        if (SharedZenz.isIncluded(this)) {
-            // 同じ変換エンジンを使うので、打つ方を先にする
-            if (info.inputType != InputType.TYPE_NULL) SharedZenz.trial(this).stop()
-            if (preferences.zenz) SharedZenz.prepare(this)
-        }
+        if (preferences.zenz) SharedZenz.prepare(this)
         controller.startField(
-            FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions).startingIn(preferences.appLanguages[info.packageName]),
+            FieldPolicy.of(info.inputType, info.imeOptions, info.privateImeOptions),
             restarting, hasSelection = info.initialSelStart != info.initialSelEnd,
         )
+    }
+
+    private fun apply(typing: TypingSettings) {
+        controller.autoCapitalize = typing.autoCapitalize
+        controller.shiftSpace = typing.shiftSpace
+        controller.suggestsWords = typing.englishWords
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
