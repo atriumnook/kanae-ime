@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2]
+        cores: [1, 4]
     timeout-minutes: 60
     env:
       # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
@@ -28,6 +28,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: エミュレーターを起動
         run: |
+          nproc; free -g
           mkdir -p "$ANDROID_AVD_HOME"
           sudo chmod 666 /dev/kvm
           # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
@@ -39,7 +40,7 @@ jobs:
           echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+            -no-metrics -gpu swiftshader_indirect -memory 4096 -cores ${{ matrix.cores }} > emulator.log 2>&1 &
           emulator=$!
           for _ in $(seq 120); do
             kill -0 $emulator || { cat emulator.log; exit 1; }

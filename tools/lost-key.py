@@ -6,9 +6,6 @@ exec(compile(open("tools/device-check.py").read().removesuffix("\nmain()\n"), "d
 sh = dc.shell
 size, density = dc.PHONE
 dc.adb("install", "-r", "-t", sys.argv[1])
-dc.adb("root", check=False); time.sleep(5); dc.adb("wait-for-device")
-for t in ("InputDispatcherInboundEvent", "InputDispatcherDroppedEventsVerbose", "InputDispatcherOutboundEvent", "InputDispatcherDispatchCycle"):
-    sh(f"setprop log.tag.{t} DEBUG", check=False)
 sh("settings put secure show_ime_with_hard_keyboard 1")
 sh("logcat -G 16M", check=False)
 print(sh("wm size; wm density; settings get secure navigation_mode; nproc; getprop ro.build.type"))
@@ -53,7 +50,9 @@ def sentence(i):
     return got != want
 
 lost = total = 0
-dc.start()
+dc.open_app(size, density)
+print("コア数", sh("nproc"), "負荷", sh("cat /proc/loadavg"))
+time.sleep(60)
 end = time.time() + 27 * 60
 while time.time() < end and lost < 3:
     dc.zenz()
