@@ -9,6 +9,10 @@ jobs:
   device:
     name: 打鍵が抜ける条件を探す
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
     timeout-minutes: 60
     env:
       # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
@@ -44,5 +48,3 @@ jobs:
           done
           tail -50 emulator.log; exit 1
       - run: python3 -u tools/lost-key.py kanae.apk
-      - if: always()
-        run: grep -a -i 'drop\|stale\|cancel\|anr\|not respond\|lowmem\|Skipped' full.log | tail -400
