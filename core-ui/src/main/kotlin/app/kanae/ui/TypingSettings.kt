@@ -3,7 +3,7 @@ package app.kanae.ui
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/** 片手で使うときに、キーボードを寄せる側 */
+/** 片手で使うときに、キーボードを寄せる側。タブレットでは12キーの位置で、[BOTH] は中央 */
 enum class Hand { BOTH, LEFT, RIGHT }
 
 /** 候補バーに並べる候補の大きさ。小さいほど、多く並ぶ */
@@ -13,6 +13,11 @@ enum class CandidateSize(internal val sp: Int, internal val paddingDp: Int, inte
 
 /** 打鍵の好み。設定画面で変え、開いているキーボードにもすぐ効く。 */
 data class TypingSettings(
+    /** スマートフォンと、浮かせているときのキーボードの種類 */
+    val qwerty: QwertyChoice = QwertyChoice(),
+    /** タブレットで、下に固定しているときの種類 */
+    val tabletQwerty: QwertyChoice = QwertyChoice(japanese = true, latin = true),
+    val split: SplitMode = SplitMode.LANDSCAPE,
     val haptics: Boolean = true,
     val sound: Boolean = false,
     /** 標準の高さに対する割合 */

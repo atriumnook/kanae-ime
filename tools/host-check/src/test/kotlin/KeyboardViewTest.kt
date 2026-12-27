@@ -17,6 +17,7 @@ import app.kanae.ime.LayoutScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -77,7 +78,9 @@ import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.LetterLayout
 import app.kanae.ui.Pane
+import app.kanae.ui.QwertyChoice
 import app.kanae.ui.SplitCenter
+import app.kanae.ui.SplitMode
 import app.kanae.ui.SymbolBook
 import app.kanae.ui.TypingSettings
 import app.kanae.ui.kanaeTypography
@@ -475,9 +478,9 @@ class KeyboardViewTest {
 
     @Test fun `設定はタブを替えて選び、段は1つずつ動く`() {
         settings()
-        rule.onNodeWithText("フリックガイド").performClick()
+        rule.onNodeWithText("フリックガイド").performScrollTo().performClick()
         assertTrue(app.typing.flickGuide)
-        rule.onNodeWithContentDescription("キーの高さを上げる").performClick()
+        rule.onNodeWithContentDescription("キーの高さを上げる").performScrollTo().performClick()
         assertEquals(105, app.typing.heightPercent)
         repeat(2) { rule.onNodeWithContentDescription("フリック感度を上げる").performScrollTo().performClick() }
         assertEquals(TypingSettings.FLICK_RANGE.first, app.typing.flickDp)
@@ -489,6 +492,47 @@ class KeyboardViewTest {
         rule.onNodeWithText("辞書").performClick()
         rule.onNodeWithText("24時間").performClick()
         assertEquals(24, app.clipHours)
+    }
+
+    @Test fun `キーボードの種類は言語ごとに選び、タブレットでは位置と分割も選べる`() {
+        var tablet by mutableStateOf(false)
+        rule.setContent { SettingsScreen(app, { app = it }, SettingsStatus(isTablet = tablet), SettingsActions()) }
+        rule.onAllNodesWithText("QWERTY").onFirst().performClick()
+        assertEquals(QwertyChoice(japanese = true), app.typing.qwerty)
+        rule.onNodeWithText("QWERTYの分割").assertDoesNotExist()
+        rule.onNodeWithText("片手モード").assertExists()
+        tablet = true
+        rule.onNodeWithText("片手モード").assertDoesNotExist()
+        rule.onNodeWithText("12キーの位置").assertDoesNotExist()
+        rule.onAllNodesWithText("12キー").onFirst().performClick()
+        assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
+        rule.onNodeWithText("右").performClick()
+        rule.onNodeWithText("常に分割").performScrollTo().performClick()
+        assertEquals(Hand.RIGHT to SplitMode.ALWAYS, app.typing.hand to app.typing.split)
+        app = app.copy(typing = app.typing.copy(floating = true))
+        rule.onAllNodesWithText("12キー").onFirst().performScrollTo().performClick()
+        assertEquals(QwertyChoice(), app.typing.qwerty)
+        assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
+    }
+
+    @Test fun `タブレットの12キーは、左右の空きから1段ずつ寄せる`() {
+        val controller = KeyboardController(engine(), sink, NoDelay()).apply { setScreen(tablet = true, landscape = true) }
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredWidth(1000.dp)) {
+                    KeyboardView(controller.uiState, { actions += it; controller.onAction(it); if (it is KeyAction.SetHand) settings = settings.copy(hand = it.hand) }, settings = settings)
+                }
+            }
+        }
+        tap("12キーに切り替え", "あ", "確定")
+        assertEquals("あ", sink.text)
+        actions.clear()
+        tap("右へ寄せる")
+        rule.onNodeWithContentDescription("右へ寄せる").assertDoesNotExist()
+        tap("中央へ戻す", "左へ寄せる", "中央へ戻す")
+        assertEquals(listOf(Hand.RIGHT, Hand.BOTH, Hand.LEFT, Hand.BOTH), actions.map { (it as KeyAction.SetHand).hand })
+        tap("QWERTYに切り替え")
+        rule.onNodeWithContentDescription("q").assertExists()
     }
 
     @Test fun `打ちながら変えられる欄は、キーボードに効くタブだけに出る`() {
@@ -641,6 +685,9 @@ class KeyboardViewTest {
         }
         val broken = SettingsStatus(isKeyboardOpen = true, isZenzBroken = true, speed = KeyTimer.Summary(200, 12, 25), crashes = 2)
         page("settings-keys") { SettingsScreen(AppSettings(), {}, SettingsStatus(isKeyboardOpen = true), SettingsActions()) }
+        page("settings-keys-tablet") {
+            SettingsScreen(AppSettings(TypingSettings(tabletQwerty = QwertyChoice(latin = true))), {}, SettingsStatus(isKeyboardOpen = true, isTablet = true), SettingsActions())
+        }
         page("settings-start") { SettingsScreen(AppSettings(), {}, SettingsStatus(Readiness.DISABLED), SettingsActions()) }
         for ((n, tab) in listOf("変換", "外観", "辞書", "その他").withIndex()) page("settings-${n + 2}", tapAt = Offset(72f * (n + 1) + 36, 24f)) {
             SettingsScreen(AppSettings(), {}, broken, SettingsActions())
@@ -660,6 +707,11 @@ class KeyboardViewTest {
             setScreen(tablet = true, landscape = true); onCopied("東京都千代田区丸の内1丁目9番1号"); onAction(KeyAction.KeepClip("お世話になっております。")); onAction(KeyAction.SetCenter(SplitCenter.CLIPS))
         }
         shot("tablet-emoji", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(symbols) }
+        fun KeyboardController.tabletKeys(landscape: Boolean) { setScreen(tablet = true, landscape = landscape); onAction(KeyAction.ToggleQwerty) }
+        shot("tablet-12keys", 1280, 264, dark = false) { tabletKeys(true); kana("きょう") }
+        shot("tablet-12keys-right", 1280, 264, dark = true, settings = TypingSettings(hand = Hand.RIGHT)) { tabletKeys(true) }
+        shot("tablet-12keys-portrait", 800, 264, dark = false) { tabletKeys(false) }
+        shot("tablet-12keys-narrow", 600, 264, dark = false, settings = TypingSettings(hand = Hand.LEFT)) { tabletKeys(false) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
     }

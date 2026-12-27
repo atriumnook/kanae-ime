@@ -85,7 +85,11 @@ private fun Keyboard(
         state.pane == Pane.CLIPS && !state.isComposing -> ClipPanel(state, onAction, height)
         showsSymbols -> SymbolPanel(state, symbols, place, onAction, height)
         state.isBarOnly -> Unit
-        state.isFlick || state.pane == Pane.NUMBERS -> FlickKeyboard(state, onAction, keyHeight)
+        state.isFlick || state.pane == Pane.NUMBERS -> if (state.isTablet) {
+            PlacedKeys(LocalTyping.current.hand, onAction, height) { FlickKeyboard(state, onAction, keyHeight) }
+        } else {
+            FlickKeyboard(state, onAction, keyHeight)
+        }
         else -> QwertyKeyboard(state, onAction, keyHeight)
     }
 }

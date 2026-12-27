@@ -18,23 +18,26 @@ class LayoutTest {
         assertTrue(isTablet(800)) // Galaxy Tab S9+
     }
 
-    @Test fun `端末と向きで配列が決まる`() {
-        assertEquals(FLICK_KANA, chooseLayout(tablet = false, landscape = false, japanese = true, split = null))
-        assertEquals(FLICK_LATIN, chooseLayout(tablet = false, landscape = false, japanese = false, split = null))
-        assertEquals(SPLIT_QWERTY, chooseLayout(tablet = true, landscape = true, japanese = true, split = null))
-        assertEquals(FULL_QWERTY, chooseLayout(tablet = true, landscape = false, japanese = true, split = null))
-    }
+    private fun layout(tablet: Boolean, landscape: Boolean, japanese: Boolean = true, split: SplitMode = SplitMode.LANDSCAPE, qwerty: Boolean = true) =
+        chooseLayout(tablet, landscape, japanese, split, qwerty)
 
-    @Test fun `スマートフォンでは12キーの代わりにQWERTYを選べる`() {
-        for (japanese in listOf(true, false)) {
-            assertEquals(FULL_QWERTY, chooseLayout(tablet = false, landscape = true, japanese = japanese, split = null, qwerty = true))
+    @Test fun `端末と向きと種類で配列が決まる`() {
+        for (tablet in listOf(false, true)) for (landscape in listOf(false, true)) {
+            assertEquals(FLICK_KANA, layout(tablet, landscape, japanese = true, qwerty = false))
+            assertEquals(FLICK_LATIN, layout(tablet, landscape, japanese = false, qwerty = false))
+            assertEquals(if (tablet && landscape) SPLIT_QWERTY else FULL_QWERTY, layout(tablet, landscape))
         }
-        assertEquals(SPLIT_QWERTY, chooseLayout(tablet = true, landscape = true, japanese = true, split = null, qwerty = false))
+        assertEquals(FULL_QWERTY, layout(tablet = true, landscape = true, split = SplitMode.NEVER))
+        assertEquals(SPLIT_QWERTY, layout(tablet = true, landscape = false, split = SplitMode.ALWAYS))
+        assertEquals(FULL_QWERTY, layout(tablet = false, landscape = false, split = SplitMode.ALWAYS))
     }
 
-    @Test fun `手で選んだ配列は向きより優先する`() {
-        assertEquals(FULL_QWERTY, chooseLayout(tablet = true, landscape = true, japanese = true, split = false))
-        assertEquals(SPLIT_QWERTY, chooseLayout(tablet = true, landscape = false, japanese = true, split = true))
+    @Test fun `分割の切り替えは、押すたびにいまの向きで見た目が替わる`() {
+        for (mode in SplitMode.entries) for (landscape in listOf(false, true)) {
+            assertEquals(!mode.splits(landscape), mode.toggled(landscape).splits(landscape))
+        }
+        assertEquals(SplitMode.LANDSCAPE, SplitMode.LANDSCAPE.toggled(false).toggled(false))
+        assertEquals(SplitMode.LANDSCAPE, SplitMode.LANDSCAPE.toggled(true).toggled(true))
     }
 
     private fun keys(state: KeyboardUiState, shift: Boolean = false, symbols: Boolean = false) =
@@ -73,7 +76,7 @@ class LayoutTest {
         }
     }
 
-    @Test fun `12キーへ戻すキーはスマートフォンだけに出す`() {
+    @Test fun `12キーへ戻すキーはスマートフォンだけに出す(タブレットは道具の段)`() {
         assertTrue(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY)).map { it.action })
         assertFalse(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY, isTablet = true)).map { it.action })
     }

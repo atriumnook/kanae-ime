@@ -555,14 +555,14 @@ def settings_item(size, tab, text, find=None):
     tap(scroll_to(size, text, find or (lambda ns: next((n for n in ns if n.text == text), None))))
 
 
-def scroll_to(size, what, find):
-    """下へ送りながら探す"""
+def scroll_to(size, what, find, start=0.75, end=0.4):
+    """下へ送りながら探す。start と end は、指を置く高さと離す高さ"""
     x, y = (int(n) for n in size.split("x"))
     for _ in range(25):
         item = find(screen())
         if item and item.center[1] < y * 9 // 10:
             return item
-        shell(f"input swipe {x // 2} {y * 3 // 4} {x // 2} {y * 2 // 5} 800")
+        shell(f"input swipe {x // 2} {int(y * start)} {x // 2} {int(y * end)} 800")
         time.sleep(1)
     raise AssertionError(f"「{what}」がない")
 
@@ -633,7 +633,8 @@ def look():
         return bottom - top
 
     before = height()
-    tap(key("キーの高さを上げる"))
+    # キーボードが下にあるので、その上だけを指で送る
+    tap(scroll_to(size, "キーの高さを上げる", lambda ns: next((n for n in ns if n.description == "キーの高さを上げる"), None), 0.4, 0.25))
     wait("高くなったキー", lambda ns: height() > before)
     tap(key("キーの高さを下げる"))
     wait("元の高さのキー", lambda ns: height() == before)
@@ -733,6 +734,33 @@ def tablet():
             tap(key(c))
         expect_text(0, "今日ok")
         expect_ime()
+        twelve_keys(size, density, landscape)
+
+
+def twelve_keys(size, density, landscape):
+    """タブレットで12キーに替え、左右に寄せて打つ"""
+    open_app(size, density, landscape)
+    tap(key("12キーに切り替え"))
+    width = [int(n) for n in size.split("x")][landscape]  # TABLET は縦長で書いてある
+    left, right = key("数字に切り替え").box[0], key("削除").box[2]
+    print(f"  12キーの幅 {right - left}px、左の空き {left}px、右の空き {width - right}px")
+    assert right - left <= 480 * density // 160, "12キーが広がりすぎ"
+    assert abs(left - (width - right)) < 20, "中央にない"
+    shoot(f"tablet-12keys-{'landscape' if landscape else 'portrait'}")
+    tap(key("右へ寄せる"))
+    wait("右へ寄った12キー", lambda ns: next((n for n in ns if n.description == "数字に切り替え" and n.box[0] > left), None))
+    tap(key("中央へ戻す"))
+    wait("中央へ戻った12キー", lambda ns: next((n for n in ns if n.description == "数字に切り替え" and n.box[0] == left), None))
+    tap(key("QWERTYに切り替え"))
+    key("q")
+    tap(key("12キーに切り替え"))
+    press_all("きのう", density)
+    tap(candidate("昨日"))
+    expect_text(0, "昨日")
+    start_settings()
+    tap(wait("下の入力欄", lambda ns: fields(ns))[0])
+    tap(key("QWERTYに切り替え"))
+    key("q")
 
 
 def dark():

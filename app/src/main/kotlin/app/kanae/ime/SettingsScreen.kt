@@ -54,6 +54,7 @@ import app.kanae.ui.Hand
 import app.kanae.ui.KeyIcon
 import app.kanae.ui.KeyIconImage
 import app.kanae.ui.Shade
+import app.kanae.ui.SplitMode
 import app.kanae.ui.TypingSettings
 import kotlin.math.abs
 
@@ -75,6 +76,7 @@ enum class Readiness { DISABLED, NOT_CHOSEN, IN_USE }
 class SettingsStatus(
     val readiness: Readiness = Readiness.IN_USE,
     val isKeyboardOpen: Boolean = false,
+    val isTablet: Boolean = false,
     /** 開いたときにキーボードも出す。画面が低いと、設定が見えなくなる */
     val opensKeyboard: Boolean = true,
     val isZenzBroken: Boolean = false,
@@ -115,7 +117,7 @@ fun SettingsScreen(settings: AppSettings, change: (AppSettings) -> Unit, status:
                     val typing = settings.typing
                     fun changeTyping(next: TypingSettings) = change(settings.copy(typing = next))
                     when (tab) {
-                        Tab.KEYS -> KeyItems(typing, ::changeTyping)
+                        Tab.KEYS -> KeyItems(typing, ::changeTyping, status.isTablet)
                         Tab.CONVERSION -> ConversionItems(settings, change, status.isZenzBroken)
                         Tab.LOOK -> LookItems(typing, ::changeTyping)
                         Tab.DICTIONARY -> DictionaryItems(settings, change, actions)
@@ -161,11 +163,31 @@ private fun GetReady(readiness: Readiness, onClick: () -> Unit) = Surface(
 private val SENSITIVITY = listOf(28 to "低い", 22 to "やや低い", 16 to "標準", 12 to "やや高い", 8 to "高い")
 
 @Composable
-private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit) {
+private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit, isTablet: Boolean) {
+    SectionTitle("キーボードの種類")
+    // いま出ているほうの種類を変える
+    val isDocked = isTablet && !typing.floating
+    val kinds = if (isDocked) typing.tabletQwerty else typing.qwerty
+    for ((isJapanese, name) in listOf(true to "日本語", false to "英字")) {
+        LineChoiceRow(name, listOf(false to "12キー", true to "QWERTY"), kinds[isJapanese]) {
+            val next = kinds.with(isJapanese, it)
+            change(if (isDocked) typing.copy(tabletQwerty = next) else typing.copy(qwerty = next))
+        }
+    }
+    if (isDocked) {
+        if (!kinds.japanese || !kinds.latin) {
+            LineChoiceRow("12キーの位置", listOf(Hand.LEFT to "左", Hand.BOTH to "中央", Hand.RIGHT to "右"), typing.hand) { change(typing.copy(hand = it)) }
+        }
+        if (kinds.japanese || kinds.latin) ChoiceRow(
+            "QWERTYの分割", listOf(SplitMode.LANDSCAPE to "横画面のみ", SplitMode.ALWAYS to "常に分割", SplitMode.NEVER to "オフ"), typing.split,
+        ) { change(typing.copy(split = it)) }
+    }
+    if (isTablet) Note("フローティング中の種類は、別に保存されます。")
+    SectionTitle("表示と操作")
     SwitchRow("フリックガイド", typing.flickGuide, "キーの上下左右に文字を表示") { change(typing.copy(flickGuide = it)) }
     StepRow("キーの高さ", typing.heightPercent, TypingSettings.HEIGHT_RANGE, 5, { "$it%" }) { change(typing.copy(heightPercent = it)) }
     StepRow("キーの角の丸み", typing.radiusDp, TypingSettings.RADIUS_RANGE, 3) { change(typing.copy(radiusDp = it)) }
-    ChoiceRow("片手モード", listOf(Hand.BOTH to "オフ", Hand.LEFT to "左", Hand.RIGHT to "右"), typing.hand) { change(typing.copy(hand = it)) }
+    if (!isTablet) ChoiceRow("片手モード", listOf(Hand.BOTH to "オフ", Hand.LEFT to "左", Hand.RIGHT to "右"), typing.hand) { change(typing.copy(hand = it)) }
     StepRow(
         "フリック感度", SENSITIVITY.indices.minBy { abs(SENSITIVITY[it].first - typing.flickDp) }, SENSITIVITY.indices, show = { SENSITIVITY[it].second },
     ) { change(typing.copy(flickDp = SENSITIVITY[it].first)) }

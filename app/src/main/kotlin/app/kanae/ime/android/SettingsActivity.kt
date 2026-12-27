@@ -27,6 +27,7 @@ import app.kanae.ime.Readiness
 import app.kanae.ime.SettingsActions
 import app.kanae.ime.SettingsScreen
 import app.kanae.ime.SettingsStatus
+import app.kanae.ui.isTablet
 
 /** 設定。画面は [SettingsScreen] が描き、ここは端末や保存先とつなぐ。 */
 class SettingsActivity : ComponentActivity() {
@@ -87,6 +88,7 @@ class SettingsActivity : ComponentActivity() {
     private fun status() = SettingsStatus(
         readiness,
         isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
+        isTablet = isTablet(LocalConfiguration.current.smallestScreenWidthDp),
         opensKeyboard = LocalConfiguration.current.screenHeightDp >= TALL_DP,
         isZenzBroken = SharedZenz.isBroken, speed = speed, crashes = crashes,
     )

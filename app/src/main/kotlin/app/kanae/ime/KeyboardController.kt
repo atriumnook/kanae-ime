@@ -16,6 +16,7 @@ import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.NUMBERED_CANDIDATES
 import app.kanae.ui.Pane
+import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shift
 import app.kanae.ui.chooseLayout
 import app.kanae.ui.rememberSymbol
@@ -50,7 +51,6 @@ class KeyboardController(
     private var japanese = true
     private var tablet = false
     private var landscape = false
-    private var split: Boolean? = null
     private var pane = Pane.LETTERS
     private var shift = Shift.OFF
     /** [shift] を、押されたのではなく文頭なので自動で入れた */
@@ -78,8 +78,31 @@ class KeyboardController(
         canFloat = tablet
         this.floating = tablet && floating
         this.landscape = landscape
-        if (this.tablet && pane == Pane.NUMBERS) pane = Pane.LETTERS
+        leaveNumbers()
         render()
+    }
+
+    /** 設定画面でキーボードの種類が変わったときに、開いたままのキーボードへ効かせる */
+    fun refreshLayout() {
+        if (layout() == uiState.layout) return
+        commit()
+        leaveNumbers()
+        render()
+    }
+
+    private var kinds: QwertyChoice
+        get() = if (tablet) memory.tabletQwerty else memory.qwerty
+        set(value) { if (tablet) memory.tabletQwerty = value else memory.qwerty = value }
+
+    /** 12キーでは打てない記号があるので、パスワード欄などは必ず QWERTY にする */
+    private fun layout() = chooseLayout(tablet, landscape, japanese, memory.split, policy.isDirect || kinds[japanese])
+
+    /** 数字の欄でテンキーを出すか。タブレットの QWERTY には数字の段があるので、12キーを選んだときだけ */
+    private val usesKeypad get() = policy.keypad != null && (!tablet || !kinds.japanese)
+
+    /** タブレットの QWERTY からは、数字の画面を開けない */
+    private fun leaveNumbers() {
+        if (tablet && pane == Pane.NUMBERS && !usesKeypad && (policy.isDirect || kinds[japanese])) pane = Pane.LETTERS
     }
 
     /** 外付けキーボードがつながっていて、画面のキーは要らない */
@@ -142,12 +165,13 @@ class KeyboardController(
         forgetWord()
         this.hasSelection = hasSelection
         engine.setPrivate(policy.isPrivate)
-        if (!restarting || !policy.isSameField(this.policy)) {
+        val isNew = !restarting || !policy.isSameField(this.policy)
+        if (isNew) {
             japanese = !policy.startsInLatin
-            pane = if (policy.keypad != null && !tablet) Pane.NUMBERS else Pane.LETTERS
             shift = Shift.OFF
         }
         this.policy = policy
+        if (isNew) pane = if (usesKeypad) Pane.NUMBERS else Pane.LETTERS
         updateCapital()
         render()
     }
@@ -253,8 +277,8 @@ class KeyboardController(
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
             KeyAction.ToggleLanguage -> useLanguage(!japanese)
-            KeyAction.ToggleSplit -> split = !(split ?: landscape)
-            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); toggleQwerty(); pane = Pane.LETTERS }
+            KeyAction.ToggleSplit -> memory.split = memory.split.toggled(landscape)
+            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
             KeyAction.UndoCommit -> undoCommit()
             KeyAction.Reconvert -> reconvert()
             is KeyAction.KeepClip -> {
@@ -388,11 +412,6 @@ class KeyboardController(
         current = engine.reset()
     }
 
-    private fun toggleQwerty() {
-        val now = memory.qwerty
-        memory.qwerty = if (japanese) now.copy(japanese = !now.japanese) else now.copy(latin = !now.latin)
-    }
-
     private fun commit() {
         if (isComposing) apply(engine.commit())
     }
@@ -437,15 +456,13 @@ class KeyboardController(
     }
 
     private fun render() {
-        // 12キーでは打てない記号があるので、パスワード欄などは必ず QWERTY にする
-        val useQwerty = policy.isDirect || memory.qwerty.let { if (japanese) it.japanese else it.latin }
         uiState = KeyboardUiState(
-            layout = chooseLayout(tablet, landscape, japanese, split, useQwerty),
+            layout = layout(),
             isTablet = tablet,
             isJapanese = japanese,
             isDirectInput = policy.isDirect,
             pane = pane,
-            keypad = policy.keypad,
+            keypad = policy.keypad.takeIf { usesKeypad },
             shift = shift,
             enter = policy.enter,
             isComposing = isComposing,

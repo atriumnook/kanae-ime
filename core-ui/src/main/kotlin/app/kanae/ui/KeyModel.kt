@@ -111,7 +111,7 @@ data class KeyboardUiState(
     /** パスワード欄などでは QWERTY だけを使い、かなへ切り替えられず候補も出さない */
     val isDirectInput: Boolean = false,
     val pane: Pane = Pane.LETTERS,
-    /** 数字の欄なら、その種類 */
+    /** 数字の欄でテンキーを使うなら、その種類 */
     val keypad: Keypad? = null,
     val shift: Shift = Shift.OFF,
     val enter: EnterKind = EnterKind.NEWLINE,

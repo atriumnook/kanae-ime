@@ -100,6 +100,14 @@ internal fun <T> ChoiceRow(title: String, choices: List<Pair<T, String>>, chosen
     Chips(choices, chosen, choose)
 }
 
+/** 名前と選択肢を1行に並べる。選択肢が2つか3つで、短いとき */
+@Composable
+internal fun <T> LineChoiceRow(title: String, choices: List<Pair<T, String>>, chosen: T, choose: (T) -> Unit) =
+    Row(row, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        Chips(choices, chosen, choose)
+    }
+
 /** 両端の「−」と「＋」で1段ずつ、つまみで大きく動かす */
 @Composable
 internal fun StepRow(title: String, value: Int, range: IntRange, step: Int = 1, show: (Int) -> String = Int::toString, change: (Int) -> Unit) = Column(Modifier.padding(vertical = 12.dp)) {

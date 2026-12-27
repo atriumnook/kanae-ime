@@ -266,6 +266,7 @@ class KanaeInputMethodService : InputMethodService() {
         controller.autoCapitalize = typing.autoCapitalize
         controller.shiftSpace = typing.shiftSpace
         controller.suggestsWords = typing.englishWords
+        controller.refreshLayout()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

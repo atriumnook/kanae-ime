@@ -16,13 +16,14 @@ import app.kanae.bridge.Tables
 import app.kanae.ime.AppSettings
 import app.kanae.ime.CLIP_HOURS
 import app.kanae.ime.KeyboardMemory
-import app.kanae.ime.QwertyChoice
 import app.kanae.ui.CandidateSize
 import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
 import app.kanae.ui.LetterLayout
+import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shade
 import app.kanae.ui.SplitCenter
+import app.kanae.ui.SplitMode
 import app.kanae.ui.TypingSettings
 
 /** 再起動してから、まだ一度もロックを外していない。アプリの保存場所は暗号化されたままで読めない */
@@ -38,11 +39,16 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     private val store = if (isLocked) copy else context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 
     override var qwerty: QwertyChoice
-        get() = QwertyChoice(store.getBoolean("qwerty_japanese", false), store.getBoolean("qwerty_latin", false))
-        set(value) = store.edit()
-            .putBoolean("qwerty_japanese", value.japanese)
-            .putBoolean("qwerty_latin", value.latin)
-            .apply()
+        get() = typing.qwerty
+        set(value) { typing = typing.copy(qwerty = value) }
+
+    override var tabletQwerty: QwertyChoice
+        get() = typing.tabletQwerty
+        set(value) { typing = typing.copy(tabletQwerty = value) }
+
+    override var split: SplitMode
+        get() = typing.split
+        set(value) { typing = typing.copy(split = value) }
 
     override var recentSymbols: List<String>
         get() = store.getString("recent_symbols", null)?.split('\t').orEmpty()
@@ -139,6 +145,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     fun copyForLocked() { if (!isLocked) write(copy, typing) }
 
     private fun write(store: SharedPreferences, value: TypingSettings) = store.edit()
+        .putBoolean("qwerty_japanese", value.qwerty.japanese)
+        .putBoolean("qwerty_latin", value.qwerty.latin)
+        .putBoolean("tablet_qwerty_japanese", value.tabletQwerty.japanese)
+        .putBoolean("tablet_qwerty_latin", value.tabletQwerty.latin)
+        .putString("split_mode", value.split.name)
         .putBoolean("haptics", value.haptics)
         .putBoolean("sound", value.sound)
         .putInt("height_percent", value.heightPercent)
@@ -164,7 +175,12 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         val default = TypingSettings()
         val layouts = LetterLayout.BUILTIN + listOfNotNull(customLetters)
         fun letters(key: String) = layouts.find { it.name == store.getString(key, null) } ?: LetterLayout.QWERTY
+        fun kinds(key: String, default: QwertyChoice) =
+            QwertyChoice(store.getBoolean("${key}_japanese", default.japanese), store.getBoolean("${key}_latin", default.latin))
         return TypingSettings(
+            qwerty = kinds("qwerty", default.qwerty),
+            tabletQwerty = kinds("tablet_qwerty", default.tabletQwerty),
+            split = SplitMode.entries.find { it.name == store.getString("split_mode", null) } ?: default.split,
             haptics = store.getBoolean("haptics", default.haptics),
             sound = store.getBoolean("sound", default.sound),
             heightPercent = store.getInt("height_percent", default.heightPercent).coerceIn(TypingSettings.HEIGHT_RANGE),
@@ -204,11 +220,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
 
     companion object {
         private val SWITCHES = setOf(
-            "qwerty_japanese", "qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
+            "qwerty_japanese", "qwerty_latin", "tablet_qwerty_japanese", "tablet_qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
             "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz", "flick_guide", "omit_marks",
         )
         private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent", "clip_hours")
-        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "candidate_size")
+        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "candidate_size", "split_mode")
 
         /** ロックを解除すると設定の置き場所が替わるので、読み直す */
         fun forget() { shared = null }

@@ -64,7 +64,7 @@ private fun bottomRow(state: KeyboardUiState, symbols: Boolean, split: Boolean):
             add(function("", KeyAction.ToggleLanguage, LANGUAGE_KEY, icon = KeyIcon.GLOBE))
             if (!state.isTablet) add(function("", KeyAction.ToggleQwerty, "12キーに切り替え", icon = KeyIcon.TWELVE_KEYS))
         }
-        if (state.keypad != null && !state.isTablet) add(function("123", KeyAction.ShowPane(Pane.NUMBERS), "テンキーに切り替え", 1.2f))
+        if (state.keypad != null) add(function("123", KeyAction.ShowPane(Pane.NUMBERS), "テンキーに切り替え", 1.2f))
         add(KeySpec(if (symbols) "abc" else "記号", null, 1.2f, KeyStyle.FUNCTION, LocalAction.SYMBOLS))
     }
     // 日本語でも英字でも同じ見た目なので、いまの言語をここに出す
