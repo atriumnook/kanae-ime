@@ -555,14 +555,14 @@ def settings_item(size, tab, text, find=None):
     tap(scroll_to(size, text, find or (lambda ns: next((n for n in ns if n.text == text), None))))
 
 
-def scroll_to(size, what, find, start=0.75, end=0.4):
-    """下へ送りながら探す。start と end は、指を置く高さと離す高さ"""
+def scroll_to(size, what, find, start=None, end=None):
+    """下へ送りながら探す。start と end は、指を置く場所と離す場所の y"""
     x, y = (int(n) for n in size.split("x"))
     for _ in range(25):
         item = find(screen())
         if item and item.center[1] < y * 9 // 10:
             return item
-        shell(f"input swipe {x // 2} {int(y * start)} {x // 2} {int(y * end)} 800")
+        shell(f"input swipe {x // 2} {start or y * 3 // 4} {x // 2} {end or y * 2 // 5} 800")
         time.sleep(1)
     raise AssertionError(f"「{what}」がない")
 
@@ -633,8 +633,11 @@ def look():
         return bottom - top
 
     before = height()
-    # キーボードが下にあるので、その上だけを指で送る
-    tap(scroll_to(size, "キーの高さを上げる", lambda ns: next((n for n in ns if n.description == "キーの高さを上げる"), None), 0.4, 0.25))
+    # タブと入力欄の間だけが送れる。キーが高くなっても隠れないよう、入力欄から離れるまで少しずつ送る
+    top, bottom = shown("外観").box[3], fields(screen())[0].box[1]
+    print(f"  設定の見えている範囲 {top}〜{bottom}")
+    tap(scroll_to(size, "キーの高さを上げる", lambda ns: next(
+        (n for n in ns if n.description == "キーの高さを上げる" and top < n.box[1] and n.box[3] < bottom - 90), None), bottom - 30, bottom - 150))
     wait("高くなったキー", lambda ns: height() > before)
     tap(key("キーの高さを下げる"))
     wait("元の高さのキー", lambda ns: height() == before)
@@ -741,7 +744,7 @@ def twelve_keys(size, density, landscape):
     """タブレットで12キーに替え、左右に寄せて打つ"""
     open_app(size, density, landscape)
     tap(key("12キーに切り替え"))
-    width = [int(n) for n in size.split("x")][landscape]  # TABLET は縦長で書いてある
+    width = max(n.box[2] for n in screen())  # wm size で頼んだ大きさどおりとは限らない
     left, right = key("数字に切り替え").box[0], key("削除").box[2]
     print(f"  12キーの幅 {right - left}px、左の空き {left}px、右の空き {width - right}px")
     assert right - left <= 480 * density // 160, "12キーが広がりすぎ"
