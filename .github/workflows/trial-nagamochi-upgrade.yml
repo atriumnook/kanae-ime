@@ -1,0 +1,56 @@
+# v0.10 の APK に v0.11 を上書きで入れる。trial-nagamochi ブランチだけで動かす
+name: v0.11 を上書きで入れる
+on:
+  push:
+    branches: [trial-nagamochi]
+    paths: [trial/nagamochi/upgrade/runs.env, .github/workflows/trial-nagamochi-upgrade.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      IMAGE: system-images;android-34;google_apis;x86_64
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: v0.11-nagamochi, path: app }
+      - run: |
+          . trial/nagamochi/upgrade/runs.env
+          gh run download "$OLD_RUN" -R "$GITHUB_REPOSITORY" -n kanae-apk -D old
+          gh run download "$NEW_RUN" -R "$GITHUB_REPOSITORY" -n kanae-apk -D new
+          ls -l old new
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9]* | sort -V | tail -1)
+          for v in old new; do "$tools/apksigner" verify --print-certs $v/kanae.apk | grep 'SHA-256 digest' | head -1; done
+      - name: エミュレーターを起動
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
+          df -h /
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
+          sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
+          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
+            -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 $emulator || { cat emulator.log; exit 1; }
+            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
+            sleep 5
+          done
+          tail -50 emulator.log; exit 1
+      - run: |
+          sed '$d' app/tools/device-check.py > app/tools/upgrade-check.py
+          cat trial/nagamochi/upgrade/check.py >> app/tools/upgrade-check.py
+          python3 -u app/tools/upgrade-check.py old/kanae.apk new/kanae.apk
