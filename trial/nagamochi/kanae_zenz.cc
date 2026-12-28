@@ -6,7 +6,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <thread>
@@ -71,6 +73,15 @@ std::string Normalize(const std::string& text) {
     else if (c != '\n' && c != '\r') out += c;
   }
   return out;
+}
+
+// 試験用。KANAE_TRACE にファイル名があれば、呼ばれた中身を書き出す。別の機械で同じ計算を再現するため
+void Trace(std::initializer_list<std::string> fields) {
+  static FILE* file = std::getenv("KANAE_TRACE") ? std::fopen(std::getenv("KANAE_TRACE"), "w") : nullptr;
+  if (!file) return;
+  for (const std::string& f : fields) std::fprintf(file, "%s\x1e", f.c_str());
+  std::fputc('\n', file);
+  std::fflush(file);
 }
 
 }  // namespace
@@ -251,6 +262,7 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
 void kanae_zenz_close(KanaeZenz* h) { delete h; }
 
 int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* text, float* gaps, KanaeZenzLimit limit) {
+  Trace({"read", prompt, text});
   h->Begin(limit);
   Tokens tokens = h->Prompt(prompt);
   const size_t start = tokens.size();
@@ -278,6 +290,7 @@ int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* text, float* g
 
 int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const char* candidates, size_t count,
                      int ends, float* scores, KanaeZenzLimit limit) {
+  Trace({"score", prompt, prefix, candidates, std::to_string(ends)});
   h->Begin(limit);
   if (count == 0 || count > kMaxCandidates) return 0;
   Tokens tokens = h->Prompt(prompt);
