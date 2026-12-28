@@ -6,7 +6,7 @@ lib.kanae_zenz_read.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_void_p,Lim]
 lib.kanae_zenz_score.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_char_p,C.c_size_t,C.c_int,C.c_void_p,Lim]
 lib.kanae_zenz_write.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_size_t,Lim]
 lib.kanae_zenz_close.argtypes=[C.c_void_p]
-L=Lim(60000,None);T=int(sys.argv[3]) if len(sys.argv)>3 else 4
+L=Lim(60000,None);T=int(sys.argv[3]) if len(sys.argv)>3 else 0
 def op(): 
     h=lib.kanae_zenz_open(sys.argv[2].encode(),T); assert h; return h
 def read(h,p,t):

@@ -1,0 +1,46 @@
+# Zenz と nagamochi の速さとメモリを比べる。trial-nagamochi ブランチだけで動かす
+name: nagamochi の速さ
+on:
+  push:
+    branches: [trial-nagamochi]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-nagamochi-speed
+  cancel-in-progress: true
+
+jobs:
+  # Mozc は要らない。x86 と ARM で、部品だけの速さとメモリを比べる
+  speed:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON }
+          - { os: ubuntu-24.04-arm, arch: -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+i8mm+fp16 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: lscpu | head -25; command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+      - run: trial/nagamochi/fetch.sh "$RUNNER_TEMP/t"
+      - name: build
+        run: |
+          git init -q "$RUNNER_TEMP/old"
+          git -C "$RUNNER_TEMP/old" fetch -q --depth 1 https://github.com/ggml-org/llama.cpp "$(cat native/zenz-bridge/LLAMA_COMMIT)"
+          git -C "$RUNNER_TEMP/old" checkout -q FETCH_HEAD
+          cmake -S native/zenz-bridge -B now -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$RUNNER_TEMP/old" ${{ matrix.arch }} > /dev/null
+          cmake --build now --target kanae_zenz | tail -1
+          cmake -S trial/nagamochi -B new -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$RUNNER_TEMP/t/llama" ${{ matrix.arch }} > /dev/null
+          cmake --build new --target kanae_zenz | tail -1
+      - name: measure
+        run: |
+          run() { echo "== $1"; python3 -I trial/nagamochi/speed.py "$2" "$3" "$RUNNER_TEMP/t/items.json"; }
+          for i in 1 2; do
+            run "今の Zenz" now/libkanae_zenz.so native/zenz-bridge/model/zenz.gguf
+            run "Zenz を試験用の部品で" new/libkanae_zenz.so native/zenz-bridge/model/zenz.gguf
+            run "nagamochi" new/libkanae_zenz.so "$RUNNER_TEMP/t/nagamochi.gguf"
+          done
+      - run: python3 -I trial/nagamochi/check.py new/libkanae_zenz.so "$RUNNER_TEMP/t/nagamochi.gguf"
