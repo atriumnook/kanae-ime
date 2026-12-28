@@ -22,6 +22,10 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         connection?.setComposingText(if (focus == null) text else highlight(text, focus), 1)
     }
 
+    override fun finishComposing() {
+        connection?.finishComposingText()
+    }
+
     /** 選んでいる文節に背景をつける。下線は、何も指定しない場合と同じものを自分で引く */
     private fun highlight(text: String, focus: IntRange) = SpannableString(text).apply {
         setSpan(UnderlineSpan(), 0, length, COMPOSING)

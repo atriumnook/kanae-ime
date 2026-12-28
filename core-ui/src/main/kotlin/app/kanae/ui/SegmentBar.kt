@@ -31,6 +31,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -62,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -91,7 +95,7 @@ private const val READING_CHARS = 24
 
 /** 上の段。変換した文節を並べて区切りを直せるようにし、まだ変換していなければ読みを見せる。 */
 @Composable
-internal fun SegmentBar(state: KeyboardUiState, onAction: (KeyAction) -> Unit) {
+internal fun SegmentBar(state: KeyboardUiState, onAction: (KeyAction) -> Unit) = ExactTouch {
     Box(Modifier.fillMaxWidth().height(BAR_ROW)) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // 文節の並びの下に敷くと、隠れたものとして読み上げから外れるので、左の余白に置く
@@ -112,6 +116,22 @@ internal fun SegmentBar(state: KeyboardUiState, onAction: (KeyAction) -> Unit) {
             if (state.canUndoSegments) BarButton(KeyIcon.UNDO, "1つ前に戻す", height = BAR_ROW) { onAction(KeyAction.UndoSegments) }
         }
     }
+}
+
+/**
+ * 触れる範囲を、置いた大きさのままにする。
+ *
+ * 初めの設定では48dpまで広がり、1文字の文節が両どなりの区切りに隠れて、読み上げから外れる。
+ */
+@Composable
+private fun ExactTouch(content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val exact = remember(base) {
+        object : ViewConfiguration by base {
+            override val minimumTouchTargetSize = DpSize.Zero
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides exact, content = content)
 }
 
 @Composable
@@ -151,6 +171,7 @@ private fun ColorScheme.segment() = surface.copy(alpha = if (surfaceVariant == C
 @Composable
 private fun SegmentChip(segment: SegmentItem, isFocused: Boolean, onTap: () -> Unit, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val (background, color) = if (isFocused) colors.chosen() else colors.segment() to colors.onSurfaceVariant
     val feedback = LocalKeyFeedback.current
     val requester = remember { BringIntoViewRequester() }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -165,7 +186,7 @@ private fun SegmentChip(segment: SegmentItem, isFocused: Boolean, onTap: () -> U
             .onSizeChanged { size = it }
             .height(CHIP)
             .clip(CHIP_SHAPE)
-            .background(if (isFocused) colors.primaryContainer else colors.segment())
+            .background(background)
             .combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = "1文字ずつ開く",
@@ -176,7 +197,6 @@ private fun SegmentChip(segment: SegmentItem, isFocused: Boolean, onTap: () -> U
             .padding(horizontal = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val color = if (isFocused) colors.onPrimaryContainer else colors.onSurfaceVariant
         val reading = if (segment.text == segment.reading) "" else segment.reading
         // 書体は枠の下寄りに描かれるので、下が欠けないように上げる
         Text(reading, Modifier.height(10.dp).offset(y = (-0.5).dp).clearAndSetSemantics {}, color = color.copy(alpha = 0.8f), fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false)

@@ -191,6 +191,7 @@ private fun CandidateChip(
 ) {
     val feedback = LocalKeyFeedback.current
     val colors = MaterialTheme.colorScheme
+    val (background, color) = if (isSelected) colors.chosen() else colors.surfaceVariant to colors.onSurfaceVariant
     val size = LocalTyping.current.candidateSize
     val isLow = height == BAR_ROW
     Box(
@@ -198,7 +199,7 @@ private fun CandidateChip(
             .height(height)
             .padding(horizontal = 2.dp, vertical = if (isLow) 1.dp else 4.dp)
             .clip(RoundedCornerShape(if (isLow) 8.dp else 10.dp))
-            .background(if (isSelected) colors.primaryContainer else colors.surfaceVariant)
+            .background(background)
             .combinedClickable(
                 onLongClickLabel = "固定や、学習の消去",
                 onLongClick = if (candidate.canPin || candidate.canForget) ({ feedback.step(); onHold() }) else null,
@@ -208,7 +209,6 @@ private fun CandidateChip(
             .padding(horizontal = size.paddingDp.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (candidate.isCorrection) {
                 Text("もしかして", Modifier.height(10.dp), color = color.copy(alpha = 0.75f), fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 10.sp)

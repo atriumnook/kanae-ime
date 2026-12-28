@@ -57,6 +57,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.kanae.bridge.LiveSettings
@@ -84,10 +86,12 @@ import app.kanae.ui.KeyboardView
 import app.kanae.ui.LetterLayout
 import app.kanae.ui.Pane
 import app.kanae.ui.QwertyChoice
+import app.kanae.ui.SegmentItem
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SplitMode
 import app.kanae.ui.SymbolBook
 import app.kanae.ui.TypingSettings
+import app.kanae.ui.chosen
 import app.kanae.ui.kanaeTypography
 import app.kanae.ui.neutralColors
 import app.kanae.ui.onBlack
@@ -307,6 +311,7 @@ class KeyboardViewTest {
         override fun commit(text: String) { this.text += text }
         var pending = ""
         override fun setComposing(text: String, focus: IntRange?) { pending = text }
+        override fun finishComposing() = Unit
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = text.takeLast(max)
         override fun selectedText() = ""
@@ -499,6 +504,27 @@ class KeyboardViewTest {
             boundary(controller, 0).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "左へ動かす" }.action()
         }
         assertEquals(first.dropLast(1), controller.readings()[0])
+    }
+
+    /** 読み上げは、ほかのものに隠れきった所を飛ばす */
+    @Test fun `1文字の文節も、両どなりの区切りに隠れない`() {
+        val texts = listOf("ここでは", "気", "物を", "脱ぐ")
+        show(KeyboardUiState(isComposing = true, isConverting = true, segments = texts.map { SegmentItem(it, it) }, focusedSegment = 0))
+        rule.waitForIdle()
+        val chip = rule.onNodeWithContentDescription("文節 気").fetchSemanticsNode().touchBoundsInRoot
+        val boundaries = rule.onAllNodesWithContentDescription("の区切り", substring = true).fetchSemanticsNodes().map { it.touchBoundsInRoot }
+        val open = boundaries.filter { it.left > chip.left }.minOf { it.left } - boundaries.filter { it.left < chip.left }.maxOf { it.right }
+        assertTrue("$chip $boundaries", open >= with(rule.density) { 16.dp.toPx() })
+    }
+
+    @Test fun `選んでいるものの背景が、どの配色でも地と見分けられる`() {
+        val schemes = listOf(lightColorScheme(), darkColorScheme(), darkColorScheme().onBlack(), neutralColors(false), neutralColors(true), neutralColors(true).onBlack())
+        fun contrast(a: Color, b: Color) = listOf(a, b).map { it.luminance() + 0.05f }.let { it.max() / it.min() }
+        for (colors in schemes) {
+            val (background, text) = colors.chosen()
+            assertTrue("$background", contrast(background, colors.surfaceVariant) >= 1.3f)
+            assertTrue("$background $text", contrast(background, text) >= 4.5f)
+        }
     }
 
     @Test fun `改行キーは欄の動作の名前になり、未確定があれば確定になる`() {

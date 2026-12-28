@@ -4,6 +4,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /** 明るさ。[BLACK] は、有機ELの画面で地が光らない黒 */
 enum class Shade { AUTO, LIGHT, DARK, BLACK }
@@ -31,3 +33,14 @@ fun neutralColors(dark: Boolean): ColorScheme = if (dark) {
 fun ColorScheme.onBlack(): ColorScheme = copy(
     surface = Color(0xFF242424), onSurface = Color(0xFFF2F2F2), surfaceVariant = Color.Black, onSurfaceVariant = Color(0xFFCFCFCF),
 )
+
+/**
+ * 選んでいる文節や候補の、背景と文字の色。
+ *
+ * 壁紙の色では primaryContainer がキーボードの地と同じ明るさになり、色味だけの違いでは見分けにくいので、濃くする。
+ */
+fun ColorScheme.chosen(): Pair<Color, Color> {
+    val levels = listOf(primaryContainer.luminance() + 0.05f, surfaceVariant.luminance() + 0.05f)
+    if (levels.max() / levels.min() >= 1.3f) return primaryContainer to onPrimaryContainer
+    return lerp(primaryContainer, onSurface, 0.15f) to onSurface
+}

@@ -8,6 +8,13 @@ interface TextSink {
     fun commit(text: String)
     /** [focus] は選んでいる文節の範囲。目立たせて見せる */
     fun setComposing(text: String, focus: IntRange? = null)
+    /**
+     * 未確定の文字が入力先に残っていれば、そのまま確定する。
+     *
+     * Compose の入力欄は、確定した直後に矢印キーを受け取ると、その文字を未確定に戻すことがある。
+     * 残したまま次を送ると、それを上書きして消してしまう。
+     */
+    fun finishComposing()
     fun deleteBackward()
     /** カーソルの直前の、多くて [max] 文字。未確定の文字も含む。範囲を選んでいるときや、わからないときは null */
     fun textBefore(max: Int): String?

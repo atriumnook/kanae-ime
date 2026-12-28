@@ -54,6 +54,7 @@ class KeyboardControllerTest {
         var hasSelection = false
         var capitals = false
         override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
+        override fun finishComposing() { text += pending; pending = "" }
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = if (hasSelection) null else (text + pending).takeLast(max)
         var after: Char? = null
@@ -621,6 +622,23 @@ class KeyboardControllerTest {
         hardType("i")
         assertEquals(HardKeyResult.RESEND, controller.onHardKey(HardKey(HardCode.CHARACTER, 's', ctrl = true)))
         assertEquals("あい", field.text)
+    }
+
+    @Test fun `入力先が、確定した文字を未確定に戻していても、次の文字で上書きしない`() {
+        fun revive(typed: String) { field.text = ""; field.pending = typed }
+        hardType("a"); hard(HardCode.LEFT)
+        revive("あ")
+        hardType("i")
+        assertEquals("あ" to "い", field.text to field.pending)
+        hard(HardCode.RIGHT)
+        revive("い")
+        press(KeyAction.Space)
+        assertEquals("い ", field.text)
+        // アプリが自分で受け取るキーでも、上書きさせない
+        startLatin()
+        revive("い")
+        assertEquals(HardKeyResult.PASS, controller.onHardKey(HardKey(HardCode.CHARACTER, 'o')))
+        assertEquals("い" to "", field.text to field.pending)
     }
 
     @Test fun `確定した直後のCtrl+Backspaceで打ち直せる。ほかのキーをアプリに渡したら終わり`() {

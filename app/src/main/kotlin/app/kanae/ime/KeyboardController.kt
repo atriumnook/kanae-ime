@@ -152,6 +152,7 @@ class KeyboardController(
             HardCommand.CommitThenPass -> { commit(); forget(); result = HardKeyResult.RESEND }
             HardCommand.Pass -> {
                 forgetWord()
+                if (!policy.isDirect) sink.finishComposing()
                 // 入力先が文を変えるので、直前の確定とのつながりは切れる
                 if (!policy.isDirect && lastCommitted.isNotEmpty()) forget()
                 result = HardKeyResult.PASS
@@ -428,6 +429,7 @@ class KeyboardController(
 
     /** 変換エンジンを通さずに文を変える。確定した語との前後関係が切れるので、エンジンにも忘れさせる。 */
     private fun outside(change: () -> Unit) {
+        if (!policy.isDirect) sink.finishComposing()
         change()
         if (!policy.isDirect) forget()
     }
@@ -449,6 +451,7 @@ class KeyboardController(
         current = next
         lastCommitted = if (isComposing) "" else next.committed
         sink.batch {
+            if (before.composing.isEmpty()) sink.finishComposing()
             if (next.committed.isNotEmpty()) sink.commit(next.committed)
             val shown = if (next.committed.isEmpty()) before.composing to before.focus else "" to null
             if (next.composing to next.focus != shown) sink.setComposing(next.composing, next.focus)
