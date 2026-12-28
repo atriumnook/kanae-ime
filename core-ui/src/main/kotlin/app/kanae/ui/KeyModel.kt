@@ -11,6 +11,23 @@ sealed interface KeyAction {
     data class FocusSegment(val forward: Boolean) : KeyAction
     /** 変換中に、選んでいる文節の区切りを1文字動かす */
     data class ResizeSegment(val longer: Boolean) : KeyAction
+    /** 文節を押して選ぶ */
+    data class FocusSegmentAt(val index: Int) : KeyAction
+    /** [index] 番目の文節と次の文節の区切りを押して、つなぐ */
+    data class JoinSegments(val index: Int) : KeyAction
+    /** 区切りを引いている間、いま離したら [index] 番目の文節が読みで [size] 文字になるところを見せる */
+    data class PreviewBoundary(val index: Int, val size: Int) : KeyAction
+    /** 引いていた区切りを、その位置で離した */
+    data class MoveBoundary(val index: Int, val size: Int) : KeyAction
+    /** 引いていた区切りを、元の位置に戻して離したか、ほかの操作に指を取られた */
+    data object KeepBoundary : KeyAction
+    /** 分ける所を選べるように、文節を1文字ずつ開く */
+    data class OpenSegment(val index: Int) : KeyAction
+    data object CloseSegment : KeyAction
+    /** [index] 番目の文節を、読みの [at] 文字目の後ろで分ける */
+    data class SplitSegment(val index: Int, val at: Int) : KeyAction
+    /** 区切りを直す前に戻す */
+    data object UndoSegments : KeyAction
     data class ChooseCandidate(val index: Int) : KeyAction
     /** 候補を先頭に固定する。固定してあれば、やめる */
     data class PinCandidate(val index: Int) : KeyAction
@@ -92,7 +109,12 @@ data class CandidateItem(
     val canForget: Boolean = false,
 )
 
-/** いまの変換の様子。候補バーの端に小さく出す */
+data class SegmentItem(val reading: String, val text: String)
+
+/** 区切りを引いている間に見せる、[index] 番目と次の文節 */
+data class BoundaryPreview(val index: Int, val left: SegmentItem, val right: SegmentItem)
+
+/** いまの変換の様子 */
 enum class ConversionStatus(val label: String) {
     TYPING("入力中"),
     MOZC("Mozc 変換"),
@@ -120,7 +142,14 @@ data class KeyboardUiState(
     val isConverting: Boolean = false,
     val candidates: List<CandidateItem> = emptyList(),
     val selected: Int? = null,
-    /** 変換して見せているときの、元の読み */
+    /** 変換した文節。まだ変換していなければ空 */
+    val segments: List<SegmentItem> = emptyList(),
+    val focusedSegment: Int? = null,
+    /** 1文字ずつ開いている文節 */
+    val openedSegment: Int? = null,
+    val preview: BoundaryPreview? = null,
+    val canUndoSegments: Boolean = false,
+    /** 未確定の文字の読み */
     val reading: String = "",
     val status: ConversionStatus? = null,
     /** 新しいものが先 */

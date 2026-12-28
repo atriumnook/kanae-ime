@@ -2,7 +2,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import app.kanae.ui.CandidateSize
 import app.kanae.ime.SettingsStatus
 import app.kanae.ime.SettingsScreen
@@ -18,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -123,6 +128,9 @@ class KeyboardViewTest {
     }
 
     private fun tap(vararg keys: String) = keys.forEach { touch(it) { down(center); up() } }
+
+    /** 上の段の読みと同じ字の候補もある */
+    private fun candidate(text: String) = rule.onNode(hasText(text) and hasClickAction())
 
     /** performClick はマウスの操作になり、指の操作と混ぜると押した場所が狂う */
     private fun SemanticsNodeInteraction.tap() {
@@ -330,7 +338,8 @@ class KeyboardViewTest {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithContentDescription(key).performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(600)
-        rule.onNodeWithContentDescription(key).performTouchInput { up() }
+        // 長押しで画面が替わり、押したものがなくなることもある
+        rule.onRoot().performTouchInput { up() }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
     }
@@ -360,11 +369,11 @@ class KeyboardViewTest {
         val controller = drive()
         flick("か", -40f, 0f)
         val word = controller.uiState.candidates[1].text
-        rule.onNodeWithText(word).performTouchInput { longClick() }
+        candidate(word).performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("先頭に固定").tap()
         assertEquals(word, controller.uiState.candidates.first().text)
-        rule.onNodeWithText(word).performTouchInput { longClick() }
+        candidate(word).performTouchInput { longClick() }
         rule.waitForIdle()
         rule.onNodeWithText("固定を解除").tap()
         assertTrue(controller.uiState.candidates.none { it.isPinned })
@@ -403,6 +412,88 @@ class KeyboardViewTest {
         rule.onAllNodesWithText("京").onLast().tap()
         assertEquals("京", sink.text)
         rule.onNodeWithContentDescription("あ").assertExists()
+    }
+
+    /** 組み込みの辞書では、文節は1文字ずつではなく語ごとに分かれる */
+    private fun segments(reading: String): KeyboardController = drive {
+        reading.forEach { onAction(KeyAction.Kana(it.toString())) }
+        onAction(KeyAction.Space)
+    }
+
+    private fun KeyboardController.readings() = uiState.segments.map { it.reading }
+
+    private fun boundary(controller: KeyboardController, index: Int) =
+        rule.onNodeWithContentDescription("「${controller.readings()[index]}」と「${controller.readings()[index + 1]}」の区切り", substring = true)
+
+    @Test fun `文節の区切りを、引いて動かし、押してつなぎ、元に戻す`() {
+        val controller = segments("きょうはあめ")
+        val before = controller.readings()
+        assertTrue("$before", before.size > 1)
+        boundary(controller, 0).performTouchInput { down(center); moveBy(Offset(-10.dp.toPx(), 0f)) }
+        rule.waitForIdle()
+        val preview = controller.uiState.preview!!
+        assertEquals(before[0].dropLast(1) to before[0].takeLast(1) + before[1], preview.left.reading to preview.right.reading)
+        // 離すまで、並びは変わらない
+        assertEquals(before, controller.readings())
+        rule.onAllNodesWithText(preview.right.reading).assertCountEquals(if (preview.right.text == preview.right.reading) 2 else 1)
+        boundary(controller, 0).performTouchInput { moveBy(Offset(10.dp.toPx(), 0f)); up() }
+        rule.waitForIdle()
+        assertEquals(before to null, controller.readings() to controller.uiState.preview)
+
+        boundary(controller, 0).performTouchInput { down(center); moveBy(Offset(-10.dp.toPx(), 0f)); up() }
+        rule.waitForIdle()
+        assertEquals(preview.left to preview.right, controller.uiState.segments[0] to controller.uiState.segments[1])
+        assertEquals(1, controller.uiState.focusedSegment)
+        boundary(controller, 0).tap()
+        assertEquals(before[0] + before[1], controller.readings()[0])
+        repeat(2) { tap("1つ前に戻す") }
+        assertEquals(before, controller.readings())
+        rule.onNodeWithContentDescription("1つ前に戻す").assertDoesNotExist()
+    }
+
+    @Test fun `文節を長押しして開き、押した所で分ける`() {
+        val controller = segments("きょう")
+        val name = "文節 ${controller.uiState.segments.single().text}"
+        rule.waitForIdle()
+        hold(name)
+        // 長押しの指を離しただけでは分けない
+        assertEquals(0, controller.uiState.openedSegment)
+        tap("分けるのをやめる")
+        assertEquals(null, controller.uiState.openedSegment)
+        hold(name); tap("削除")
+        assertEquals(null to listOf("きょう"), controller.uiState.openedSegment to controller.readings())
+        hold(name); tap("「き」と「ょう」に分ける")
+        assertEquals(listOf("き", "ょう"), controller.readings())
+    }
+
+    @Test fun `文節を押すと、その候補が出て、選んでもほかの文節へ進まない`() {
+        val controller = segments("きょうはあめ")
+        val last = controller.uiState.segments.lastIndex
+        rule.onNodeWithContentDescription("候補をすべて見る").tap()
+        tap("文節 ${controller.uiState.segments[last].text}")
+        rule.onNodeWithContentDescription("候補をすべて見る").assertExists()
+        assertEquals(last, controller.uiState.focusedSegment)
+        val other = controller.uiState.candidates[1].text
+        candidate(other).tap()
+        assertEquals(last to other, controller.uiState.focusedSegment to controller.uiState.segments[last].text)
+        assertEquals("", sink.text)
+    }
+
+    @Test fun `選んだ文節が見える所まで送る`() {
+        val controller = segments("きょうはあめ".repeat(4))
+        val last = controller.uiState.segments.lastIndex
+        repeat(last) { controller.onAction(KeyAction.FocusSegment(true)) }
+        rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("文節 ${controller.uiState.segments[last].text}").onLast().assertIsDisplayed()
+    }
+
+    @Test fun `読み上げから、区切りを左右に動かせる`() {
+        val controller = segments("きょうはあめ")
+        val first = controller.readings()[0]
+        rule.runOnIdle {
+            boundary(controller, 0).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "左へ動かす" }.action()
+        }
+        assertEquals(first.dropLast(1), controller.readings()[0])
     }
 
     @Test fun `改行キーは欄の動作の名前になり、未確定があれば確定になる`() {
@@ -612,16 +703,19 @@ class KeyboardViewTest {
                 Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
             ),
         )
-        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), colors: ColorScheme? = null, setup: KeyboardController.() -> Unit) {
+        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), colors: ColorScheme? = null, above: Int = 0, setup: KeyboardController.() -> Unit) {
             val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, FakeSink(), NoDelay())
             controller.setup()
-            val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
+            val scene = ImageComposeScene(w * 2, (h + above) * 2, Density(2f)) {
                 MaterialTheme(colors ?: if (dark) darkColorScheme() else lightColorScheme(), typography = typography) {
-                    KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp, settings = settings, symbols = SYMBOLS)
+                    Box(Modifier.padding(top = above.dp)) {
+                        KeyboardView(controller.uiState, {}, keyHeight = if (w >= 600) 54.dp else 52.dp, settings = settings, symbols = SYMBOLS)
+                    }
                 }
             }
-            scene.render()
-            File(out, "$name.png").writeBytes(scene.render(16_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            // 選んだ文節まで送る動きが終わるのを待つ
+            (0..60).forEach { scene.render(it * 16_000_000L) }
+            File(out, "$name.png").writeBytes(scene.render(1_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             scene.close()
         }
         fun KeyboardController.kana(s: String) = s.forEach { onAction(KeyAction.Kana(it.toString())) }
@@ -635,6 +729,14 @@ class KeyboardViewTest {
         shot("phone-black-square", 360, 324, dark = true, colors = neutralColors(true).onBlack(), settings = TypingSettings(radiusDp = 0)) { onAction(KeyAction.ToggleQwerty) }
         shot("phone-round", 360, 272, dark = true, settings = TypingSettings(radiusDp = 24)) {}
         shot("phone-segments", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.FocusSegment(true)) }
+        for (dark in listOf(false, true)) shot("phone-segments-drag${if (dark) "-dark" else ""}", 360, 272, dark, above = 80) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.PreviewBoundary(0, 3)) }
+        val sentence = "あしたのごごにきょうとのかいぎしつでしりょうをくばる"
+        shot("phone-segments-long", 360, 272, dark = true) { kana(sentence); onAction(KeyAction.Space); repeat(4) { onAction(KeyAction.FocusSegment(true)) }; onAction(KeyAction.JoinSegments(4)) }
+        shot("phone-segments-black", 360, 272, dark = true, colors = neutralColors(true).onBlack()) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.FocusSegment(true)) }
+        shot("phone-segments-opened", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.OpenSegment(1)) }
+        shot("phone-segments-held", 360, 272, dark = false) { kana("ここではきものをぬぐ"); onAction(KeyAction.Space); onAction(KeyAction.JoinSegments(1)) }
+        shot("phone-typing", 360, 272, dark = false) { kana("ここではきものをぬぐ") }
+        shot("phone-live-long", 360, 272, dark = false, live = true) { kana(sentence) }
         shot("phone-live", 360, 272, dark = false, live = true) { kana("きょうはいいてんきですね") }
         shot("phone-correction", 360, 272, dark = true) { kana("しゅみれーしょん") }
         shot("phone-flick-dark", 360, 272, dark = true) { kana("ぎっとはぶ") }
@@ -698,8 +800,8 @@ class KeyboardViewTest {
             File(out, "tablet-floating.png").writeBytes(render(16_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             close()
         }
-        shot("tablet-bar", 800, 50, dark = false) { setScreen(tablet = true, landscape = false); setHardware(true) }
-        shot("tablet-bar-numbers", 800, 50, dark = false) {
+        shot("tablet-bar", 800, 64, dark = false) { setScreen(tablet = true, landscape = false); setHardware(true) }
+        shot("tablet-bar-numbers", 800, 64, dark = false) {
             setScreen(tablet = true, landscape = false); setHardware(true); type("kyou"); repeat(3) { onHardKey(HardKey(HardCode.SPACE)) }
         }
         shot("tablet-split-numbers", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.SetCenter(SplitCenter.NUMBERS)) }

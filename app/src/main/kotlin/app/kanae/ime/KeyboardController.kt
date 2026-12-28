@@ -10,6 +10,8 @@ import app.kanae.bridge.InputEngine
 import app.kanae.bridge.Language
 import app.kanae.bridge.Phase
 import app.kanae.bridge.Phrase
+import app.kanae.bridge.Segment
+import app.kanae.ui.BoundaryPreview
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.ConversionStatus
 import app.kanae.ui.KeyAction
@@ -17,6 +19,7 @@ import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.NUMBERED_CANDIDATES
 import app.kanae.ui.Pane
 import app.kanae.ui.QwertyChoice
+import app.kanae.ui.SegmentItem
 import app.kanae.ui.Shift
 import app.kanae.ui.chooseLayout
 import app.kanae.ui.rememberSymbol
@@ -69,6 +72,10 @@ class KeyboardController(
     private var suggestions = emptyList<Candidate>()
     /** 英単語の候補を選んで、後ろに空白を足した。続けて句読点を打ったら、その空白は消す */
     private var spacedByChoice = false
+    /** 1文字ずつ開いている文節 */
+    private var opened: Int? = null
+    /** 区切りを引いている間に見せるもの */
+    private var preview: BoundaryPreview? = null
 
     init { render() }
 
@@ -129,6 +136,7 @@ class KeyboardController(
             ),
         )
         val wasConverting = isConverting
+        leaveSegments()
         var result = HardKeyResult.HANDLED
         when (command) {
             is HardCommand.Press -> handle(command.action)
@@ -241,6 +249,8 @@ class KeyboardController(
     private fun handle(action: KeyAction) {
         val wasSpaced = spacedByChoice
         spacedByChoice = false
+        val wasOpened = opened != null
+        leaveSegments()
         when (action) {
             is KeyAction.Kana -> if (policy.isDirect) sink.commit(action.text) else apply(engine.inputKana(action.text))
             is KeyAction.Character -> {
@@ -262,7 +272,7 @@ class KeyboardController(
             KeyAction.Shift -> pressShift()
             is KeyAction.ShowPane -> pane = action.pane
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
-            KeyAction.Backspace -> if (isComposing) apply(engine.backspace()) else deleteCommitted()
+            KeyAction.Backspace -> if (wasOpened) Unit else if (isComposing) apply(engine.backspace()) else deleteCommitted()
             KeyAction.DeleteWord -> if (isComposing) discard() else deleteWord()
             KeyAction.Space -> onSpace()
             KeyAction.Enter -> if (isComposing) commit() else outside { sink.performEnter() }
@@ -276,6 +286,17 @@ class KeyboardController(
             is KeyAction.MoveCursor -> { commit(); outside { sink.moveCursor(action.direction) } }
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
+            is KeyAction.FocusSegmentAt -> apply(engine.focusSegmentAt(action.index))
+            is KeyAction.JoinSegments -> apply(engine.joinSegments(action.index))
+            is KeyAction.PreviewBoundary -> {
+                val shown = engine.previewBoundary(action.index, action.size).map { it.toItem() }
+                preview = if (shown.size == 2) BoundaryPreview(action.index, shown[0], shown[1]) else null
+            }
+            is KeyAction.MoveBoundary -> apply(engine.moveBoundary(action.index, action.size))
+            is KeyAction.OpenSegment -> { apply(engine.focusSegmentAt(action.index)); opened = action.index }
+            is KeyAction.SplitSegment -> apply(engine.splitSegment(action.index, action.at))
+            KeyAction.UndoSegments -> apply(engine.undoSegments())
+            KeyAction.KeepBoundary, KeyAction.CloseSegment -> Unit
             KeyAction.ToggleLanguage -> useLanguage(!japanese)
             KeyAction.ToggleSplit -> memory.split = memory.split.toggled(landscape)
             KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
@@ -296,6 +317,11 @@ class KeyboardController(
             is KeyAction.Retype -> Unit
             else -> forgetWord()
         }
+    }
+
+    private fun leaveSegments() {
+        opened = null
+        preview = null
     }
 
     /** ケータイ打ちで、直前の1文字を替える。大文字で打った字は、大文字のまま替える */
@@ -408,6 +434,7 @@ class KeyboardController(
 
     private fun forget() {
         stopWaiting()
+        leaveSegments()
         lastCommitted = ""
         current = engine.reset()
     }
@@ -471,7 +498,12 @@ class KeyboardController(
                 CandidateItem(it.text, it.isCorrection, it.isPinned, canPin = !it.isPhrase && !policy.isPrivate, canForget = it.isLearned)
             },
             selected = current.selected,
-            reading = current.reading,
+            segments = current.segments.map { it.toItem() },
+            focusedSegment = focusedSegment(),
+            openedSegment = opened,
+            preview = preview,
+            canUndoSegments = current.canUndoSegments,
+            reading = current.reading.ifEmpty { current.composing },
             status = status(),
             recentSymbols = memory.recentSymbols,
             canUndoCommit = lastCommitted.isNotEmpty(),
@@ -486,6 +518,14 @@ class KeyboardController(
             numberedFrom = if (numbered) numberedFrom() else null,
         )
     }
+
+    private fun focusedSegment(): Int? {
+        val start = current.focus?.first ?: return null
+        val starts = current.segments.runningFold(0) { at, segment -> at + segment.text.length }
+        return starts.indexOf(start).takeIf { it in current.segments.indices }
+    }
+
+    private fun Segment.toItem() = SegmentItem(reading, text)
 
     /** Mozc を読めていないことは、打っていない間も知らせる。 */
     private fun status() = when {

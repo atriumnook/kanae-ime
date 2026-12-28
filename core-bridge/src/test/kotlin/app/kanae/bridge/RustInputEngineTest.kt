@@ -49,6 +49,24 @@ class RustInputEngineTest {
         assertEquals("シミュレーション", correction.text)
     }
 
+    @Test fun `文節を直す操作が渡る`() = RustInputEngine().use { engine ->
+        engine.inputKana("きょうはあめ")
+        val before = engine.nextCandidate().segments
+        assertEquals("きょうはあめ", before.joinToString("") { it.reading })
+        val shown = engine.previewBoundary(0, 2)
+        assertEquals(listOf("きょ", "う" + before[1].reading), shown.map { it.reading })
+        val moved = engine.moveBoundary(0, 2)
+        assertEquals(shown, moved.segments.take(2))
+        assertTrue(moved.canUndoSegments)
+        assertEquals("きょう" + before[1].reading, engine.joinSegments(0).segments[0].reading)
+        assertEquals("きょう", engine.splitSegment(0, 3).segments[0].reading)
+        val focused = engine.focusSegmentAt(0)
+        assertEquals(0, focused.focus?.first)
+        repeat(3) { engine.undoSegments() }
+        val undone = engine.focusSegmentAt(0)
+        assertEquals(before to false, undone.segments to undone.canUndoSegments)
+    }
+
     @Test fun `自動変換の設定が渡る`() = RustInputEngine().use { engine ->
         assertEquals(null, engine.inputKana("きょう").liveAfterMs)
         engine.setLive(LiveSettings(enabled = true, delayMs = 180, minChars = 4))

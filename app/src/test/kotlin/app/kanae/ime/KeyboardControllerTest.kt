@@ -347,6 +347,38 @@ class KeyboardControllerTest {
         assertEquals(null, delay.ms)
     }
 
+    @Test fun `変換していない間も読みを見せ、変換すると文節に替わる`() {
+        flick("きょう")
+        assertEquals("きょう" to 0, controller.uiState.reading to controller.uiState.segments.size)
+        press(Space)
+        assertEquals("今日" to 0, controller.uiState.segments.single().text to controller.uiState.focusedSegment)
+    }
+
+    @Test fun `区切りを引いている間は入力先を変えず、ほかの操作で見せるのをやめる`() {
+        flick("きょうはあめ"); press(Space)
+        val shown = field.pending
+        press(KeyAction.PreviewBoundary(0, 2))
+        assertEquals("きょ", controller.uiState.preview?.left?.reading)
+        assertEquals(shown, field.pending)
+        press(KeyAction.KeepBoundary)
+        assertEquals(null, controller.uiState.preview)
+        press(KeyAction.PreviewBoundary(0, 2), KeyAction.MoveBoundary(0, 2))
+        assertEquals("きょ" to null, controller.uiState.segments[0].reading to controller.uiState.preview)
+        assertEquals(1, controller.uiState.focusedSegment)
+        assertTrue(field.pending != shown && controller.uiState.canUndoSegments)
+        press(KeyAction.UndoSegments)
+        assertEquals(shown to false, field.pending to controller.uiState.canUndoSegments)
+    }
+
+    @Test fun `1文字ずつ開いた文節は、削除で閉じ、次の削除で読みに戻る`() {
+        flick("きょう"); press(Space, KeyAction.OpenSegment(0))
+        assertEquals(0, controller.uiState.openedSegment)
+        press(Backspace)
+        assertEquals(null to "今日", controller.uiState.openedSegment to field.pending)
+        press(Backspace)
+        assertEquals("きょう", field.pending)
+    }
+
     @Test fun `欄を離れたら待っていた自動変換をやめる`() {
         engine.setLive(LiveSettings())
         flick("きょう")

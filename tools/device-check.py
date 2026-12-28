@@ -4,12 +4,15 @@
 使い方: tools/device-check.py <apk>
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
+import base64
 import re
+import struct
 import subprocess
 import sys
 import time
 import traceback
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 PACKAGE = "app.kanae.ime"
@@ -112,8 +115,8 @@ def press_all(kana, density):
 
 
 def converted():
-    """変換が済んだ表示。Zenz が選び直したときは、そちらの名前になる"""
-    return wait("変換の表示", lambda ns: next((n for n in ns if n.text in ("Mozc 変換", "AI 適用済み") and n.package == PACKAGE), None))
+    """変換が済んだこと。画面には出さず、読み上げで伝える。Zenz が選び直したときは、そちらの名前になる"""
+    return wait("変換の表示", lambda ns: next((n for n in ns if n.description in ("Mozc 変換", "AI 適用済み") and n.package == PACKAGE), None))
 
 
 def shown(text):
@@ -121,9 +124,9 @@ def shown(text):
 
 
 def candidate(text):
-    # 入力欄と同じ文字のことがあるので、欄は除く
-    return wait(f"候補 {text}", lambda ns: next(
-        (n for n in ns if n.text == text and n.type != "android.widget.EditText"), None))
+    # 入力欄や、上の段の読みと同じ文字のことがある
+    return wait(f"候補 {text}", lambda ns: max(
+        (n for n in ns if n.text == text and n.type != "android.widget.EditText"), key=lambda n: n.box[1], default=None))
 
 
 def select_ime():
@@ -208,7 +211,7 @@ def mozc():
     # 手を止めると自動で変換される
     expect_text(0, "ここでは着物を脱ぐ")
     converted()
-    shown("ここではきものをぬぐ")
+    key("文節 着物を")
     tap(key("空白"))
     x, y = key("空白").center
     shell(f"input swipe {x} {y} {x + 34 * density // 160} {y} 150")  # 次の文節へ
@@ -278,6 +281,77 @@ def mozc():
     print(f"  上書きで入れ直したあと: {after}")
 
 
+def segments():
+    """文節の区切りを、押してつなぐ、引いて動かす、1文字ずつ開いて分ける、元に戻す"""
+    size, density = PHONE
+    dp = density / 160
+    open_app(size, density)
+    print("文節を直す")
+
+    def expect(*names):
+        def find(ns):
+            found = sorted((n for n in ns if n.description.startswith("文節 ") and n.package == PACKAGE), key=lambda n: n.box[0])
+            return [n.description[3:] for n in found] == list(names) and found
+        found = wait(f"文節 {names}", find)
+        print("  " + "|".join(names))
+        return found
+
+    def boundary(index):
+        def find(ns):
+            found = sorted((n for n in ns if "の区切り。" in n.description), key=lambda n: n.box[0])
+            return found[index] if len(found) > index else None
+        return wait(f"区切り{index + 1}", find)
+
+    press_all("ここて", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("はきものをぬく", density)
+    tap(key("濁点・半濁点・小文字"))
+    expect_text(0, "ここでは着物を脱ぐ")
+    tap(key("空白"))
+    whole = "ここでは", "着物を", "脱ぐ"
+    boxes = [n.box for n in expect(*whole)]
+    print(f"  文節の高さ {(boxes[0][3] - boxes[0][1]) / dp:.0f}dp、区切りに触れる幅 {(boundary(0).box[2] - boundary(0).box[0]) / dp:.0f}dp")
+    shoot("segments")
+    log_picture("segments", boxes[0][1] - round(70 * dp), round(170 * dp))
+
+    tap(boundary(1))
+    expect("ここでは", "着物を脱ぐ")
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+    gone("戻すボタンがないこと", "1つ前に戻す")
+
+    x, y = boundary(0).center
+    shell(f"input motionevent DOWN {x} {y}")
+    for step in (6, 12, 16):
+        shell(f"input motionevent MOVE {x - round(step * dp)} {y}")
+    time.sleep(1)
+    shoot("segments-drag")
+    log_picture("segments-drag", boxes[0][1] - round(70 * dp), round(170 * dp))
+    expect_text(0, "ここでは着物を脱ぐ")
+    shell(f"input motionevent UP {x - round(16 * dp)} {y}")
+    wait("動いた区切り", lambda ns: any(n.description == "文節 ここで" for n in ns))
+    print("  動かしたあと:", fields(screen())[0].text)
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+
+    # 候補を選んでも、押した文節にとどまる
+    tap(key("文節 着物を"))
+    tap(candidate("きものを"))
+    expect_text(0, "ここではきものを脱ぐ")
+    tap(candidate("着物を"))
+    expect_text(0, "ここでは着物を脱ぐ")
+
+    hold(key("文節 着物を"))
+    shoot("segments-opened")
+    tap(key("「き」と「ものを」に分ける"))
+    wait("分けた文節", lambda ns: sum(n.description.startswith("文節 ") for n in ns) == 4)
+    print("  分けたあと:", fields(screen())[0].text)
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+    tap(key("確定"))
+    expect_text(0, "ここでは着物を脱ぐ")
+
+
 def zenz():
     """端末内AI: 打っている間の選び直し"""
     size, density = PHONE
@@ -291,7 +365,7 @@ def zenz():
         tap(key("確定"))
         press_all("よくきく", density)
         wait("選び直した変換", lambda ns: fields(ns)[0].text == "この薬がよく効く", 90)
-        shown("AI 適用済み")
+        key("AI 適用済み")
         shoot("zenz-refined")
     finally:
         shell("settings delete global kanae_zenz_patience")
@@ -709,6 +783,7 @@ def locked():
     press_all("う", density)
     converted()
     candidate("今日")
+    wait("本物の変換", lambda ns: not any(n.text == "仮辞書" for n in ns))
 
 
 def shoot(name):
@@ -716,6 +791,21 @@ def shoot(name):
     SHOTS.mkdir(exist_ok=True)
     with open(SHOTS / f"{name}.png", "wb") as file:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=file, timeout=60, check=True)
+
+
+def log_picture(name, top, height):
+    """画面の一部を、縦横半分の白黒にしてログに出す。画像を取り出せないときに、ログだけで見るため"""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60, check=True).stdout
+    width, full = struct.unpack("<II", raw[:8])
+    pixels = raw[len(raw) - width * full * 4:]
+    rows = [b"\0" + pixels[(y * width) * 4 + 1:(y + 1) * width * 4:8] for y in range(max(0, top), min(full, top + height), 2)]
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]) - 1, len(rows), 8, 0, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+    text = base64.b64encode(png).decode()
+    for at in range(0, len(text), 2000):
+        print(f"  画像 {name}: {text[at:at + 2000]}")
 
 
 def tablet():
@@ -814,7 +904,7 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (start, zenz, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in (start, zenz, mozc, segments, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

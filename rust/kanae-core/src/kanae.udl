@@ -62,6 +62,12 @@ dictionary TextRange {
   u32 end;
 };
 
+// 変換した文節の、読みと、いま選んでいる表記
+dictionary SegmentView {
+  string reading;
+  string surface;
+};
+
 dictionary SessionUpdate {
   // この操作で確定した文字列。なければ空
   string committed;
@@ -81,6 +87,10 @@ dictionary SessionUpdate {
   u32? live_after_ms;
   // Zenz が選び直した表記が入っている
   boolean is_refined;
+  // 変換した文節。続きを打っている間と、変換していない間は空
+  sequence<SegmentView> segments;
+  // undo_segments で、区切りを直す前に戻せる
+  boolean can_undo_segments;
 };
 
 dictionary LiveSettings {
@@ -168,6 +178,20 @@ interface InputSession {
   SessionUpdate focus_segment(boolean forward);
   // 変換中に、選んでいる文節の区切りを1文字動かす
   SessionUpdate resize_segment(boolean longer);
+
+  // 見えている文節を直接選ぶ。このあと choose_candidate は、次へ進まずその文節にとどまる
+  SessionUpdate focus_segment_at(u32 index);
+  // index 番目の文節を読みで size 文字にし、次の文節との区切りを動かす。ほかの文節の表記は変えない
+  SessionUpdate move_boundary(u32 index, u32 size);
+  // move_boundary をしたら、その2つの文節がどうなるか。動かせなければ空
+  sequence<SegmentView> preview_boundary(u32 index, u32 size);
+  // index 番目の文節と次の文節をつなぐ
+  SessionUpdate join_segments(u32 index);
+  // index 番目の文節を、読みの at 文字目の後ろで2つに分ける
+  SessionUpdate split_segment(u32 index, u32 at);
+  // 区切りを直す前に戻す
+  SessionUpdate undo_segments();
+
   SessionUpdate convert_live();
 
   // いまの変換の写し。自分で候補を選んだあとや、もう選び直したものなど、直さなくてよければ null

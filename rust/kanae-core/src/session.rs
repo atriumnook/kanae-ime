@@ -40,6 +40,13 @@ pub struct TextRange {
     pub end: u32,
 }
 
+/// 変換した文節の、読みと、いま選んでいる表記
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SegmentView {
+    pub reading: String,
+    pub surface: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionUpdate {
     pub committed: String,
@@ -52,6 +59,8 @@ pub struct SessionUpdate {
     pub language: LanguageGuess,
     pub live_after_ms: Option<u32>,
     pub is_refined: bool,
+    pub segments: Vec<SegmentView>,
+    pub can_undo_segments: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +112,12 @@ struct Core {
     generation: u64,
     /// いま打っている分について、文脈から選び直した文節の読みと表記
     refined: Vec<(String, String)>,
+    /// 区切りを直す前の表示。新しいものが後ろ
+    history: Vec<View>,
+    /// 文節を直接選んだ。候補を決めても次の文節へ進まない
+    stays: bool,
+    /// エンジンが最後に変換したのは、いま見せているものではない
+    is_engine_ahead: bool,
 }
 
 /// 確定する前の状態。候補はエンジンが確定を境に忘れるので、読みと選んでいた表記だけを残す
@@ -191,6 +206,9 @@ impl InputSession {
                 own_english: Vec::new(),
                 generation: 0,
                 refined: Vec::new(),
+                history: Vec::new(),
+                stays: false,
+                is_engine_ahead: false,
             }),
         }
     }
@@ -226,8 +244,7 @@ impl InputSession {
     pub fn backspace(&self) -> SessionUpdate {
         let mut core = self.lock();
         if matches!(core.view, View::Converting { .. }) {
-            core.view = View::Typing;
-            core.live_held = true;
+            core.back_to_reading();
             return core.update(String::new());
         }
         core.edit(Text::pop)
@@ -235,6 +252,7 @@ impl InputSession {
 
     pub fn next_candidate(&self) -> SessionUpdate {
         let mut core = self.lock();
+        core.stays = false;
         match &mut core.view {
             View::Converting { conversion, focus } => {
                 conversion.is_settled = true;
@@ -248,6 +266,7 @@ impl InputSession {
 
     pub fn previous_candidate(&self) -> SessionUpdate {
         let mut core = self.lock();
+        core.stays = false;
         if let View::Converting { conversion, focus } = &mut core.view {
             conversion.is_settled = true;
             let choice = &mut conversion.segments[*focus];
@@ -266,9 +285,7 @@ impl InputSession {
     pub fn cancel(&self) -> SessionUpdate {
         let mut core = self.lock();
         if !matches!(core.view, View::Typing) && core.origin.is_none() {
-            core.view = View::Typing;
-            // 取りやめた変換を、すぐ自動でやり直さない
-            core.live_held = true;
+            core.back_to_reading();
             return core.update(String::new());
         }
         let origin = core.origin.take().unwrap_or_default();
@@ -294,6 +311,58 @@ impl InputSession {
     pub fn resize_segment(&self, longer: bool) -> SessionUpdate {
         let mut core = self.lock();
         core.resize(longer);
+        core.update(String::new())
+    }
+
+    pub fn focus_segment_at(&self, index: u32) -> SessionUpdate {
+        let mut core = self.lock();
+        core.focus_at(index as usize);
+        core.update(String::new())
+    }
+
+    pub fn move_boundary(&self, index: u32, size: u32) -> SessionUpdate {
+        let mut core = self.lock();
+        let index = index as usize;
+        if let Some(moved) = core.moved(index, size as usize) {
+            core.replace(moved, index + 1);
+        }
+        core.update(String::new())
+    }
+
+    pub fn preview_boundary(&self, index: u32, size: u32) -> Vec<SegmentView> {
+        let mut core = self.lock();
+        let index = index as usize;
+        let moved = core.moved(index, size as usize);
+        core.is_engine_ahead = true;
+        moved.map_or(Vec::new(), |c| views(&c.segments[index..index + 2]))
+    }
+
+    pub fn join_segments(&self, index: u32) -> SessionUpdate {
+        let mut core = self.lock();
+        let index = index as usize;
+        let size = |v: &[usize]| Some(vec![v.first()? + v.get(1)?]);
+        if let Some(joined) = core.recut(index, 2, size) {
+            core.replace(joined, index);
+        }
+        core.update(String::new())
+    }
+
+    pub fn split_segment(&self, index: u32, at: u32) -> SessionUpdate {
+        let mut core = self.lock();
+        let (index, at) = (index as usize, at as usize);
+        let sizes = |v: &[usize]| (0 < at && at < v[0]).then(|| vec![at, v[0] - at]);
+        if let Some(split) = core.recut(index, 1, sizes) {
+            core.replace(split, index);
+        }
+        core.update(String::new())
+    }
+
+    pub fn undo_segments(&self) -> SessionUpdate {
+        let mut core = self.lock();
+        if let Some(view) = core.history.pop() {
+            core.view = view;
+            core.is_engine_ahead = true;
+        }
         core.update(String::new())
     }
 
@@ -353,6 +422,7 @@ impl InputSession {
     pub fn choose_candidate(&self, index: u32) -> SessionUpdate {
         let mut core = self.lock();
         let index = index as usize;
+        let stays = core.stays;
         if let View::Converting { conversion, focus } = &mut core.view {
             let last = conversion.segments.len() - 1;
             let choice = &mut conversion.segments[*focus];
@@ -361,6 +431,9 @@ impl InputSession {
             }
             choice.selected = index;
             conversion.is_settled = true;
+            if stays {
+                return core.update(String::new());
+            }
             if *focus < last {
                 *focus += 1;
                 return core.update(String::new());
@@ -473,6 +546,7 @@ impl InputSession {
 
     pub fn forget_candidate(&self, index: u32) -> SessionUpdate {
         let mut core = self.lock();
+        core.catch_up();
         let (reading, entries) = core.shown();
         if let Some(entry) = entries.get(index as usize).cloned() {
             core.converter.forget(&reading, &entry.surface);
@@ -546,6 +620,7 @@ impl Core {
         self.live_held = false;
         self.just_committed = false;
         self.before_commit = None;
+        self.history.clear();
         self.offers = self.build_offers();
         self.update(committed)
     }
@@ -557,6 +632,16 @@ impl Core {
         self.live_held = false;
         self.origin = None;
         self.refined.clear();
+        self.history.clear();
+        self.stays = false;
+    }
+
+    /// 変換を取りやめて読みに戻す。すぐ自動でやり直さない
+    fn back_to_reading(&mut self) {
+        self.view = View::Typing;
+        self.live_held = true;
+        self.history.clear();
+        self.stays = false;
     }
 
     /// 見えているとおりに確定し、確定した文字列を返す
@@ -626,7 +711,7 @@ impl Core {
             return;
         };
         let (sizes, surfaces): (Vec<_>, Vec<_>) = was.segments.into_iter().unzip();
-        let Some(conversion) = self.convert_again(was.reading, &sizes, &surfaces) else {
+        let Some(conversion) = self.convert_again(&was.reading, &sizes, &surfaces) else {
             return;
         };
         self.view = match was.focus {
@@ -641,13 +726,12 @@ impl Core {
     /// 文節の長さを決めて変換し直し、先頭から `surfaces` の表記を選ぶ
     fn convert_again(
         &mut self,
-        reading: String,
+        reading: &str,
         sizes: &[usize],
         surfaces: &[String],
     ) -> Option<Conversion> {
-        let sizes = sizes.iter().map(|&s| u8::try_from(s).ok());
-        let segments = self.convert_fully(&reading, &sizes.collect::<Option<Vec<_>>>()?);
-        let mut conversion = Conversion::new(reading, segments);
+        let segments = self.convert_fully(reading, &bytes(sizes)?);
+        let mut conversion = Conversion::new(reading.to_string(), segments);
         for (choice, surface) in conversion.segments.iter_mut().zip(surfaces) {
             choice.select(surface);
         }
@@ -675,7 +759,7 @@ impl Core {
         let (sizes, surfaces): (Vec<_>, Vec<_>) = was.segments.into_iter().unzip();
         if self.text.is_english() {
             self.start_conversion();
-        } else if let Some(conversion) = self.convert_again(was.reading, &sizes, &[]) {
+        } else if let Some(conversion) = self.convert_again(&was.reading, &sizes, &[]) {
             self.view = View::Converting { conversion, focus };
         }
         if let View::Converting { conversion, .. } = &mut self.view {
@@ -709,10 +793,43 @@ impl Core {
             return;
         }
         self.just_committed = true;
-        let ids: Option<Vec<i32>> = conversion.segments.iter().map(|c| c.entry().id).collect();
+        let ids = self.engine_ids(conversion);
         match ids {
             Some(ids) => self.converter.commit_conversion(&ids),
             None => self.teach(&conversion.reading, &conversion.text(), false),
+        }
+    }
+
+    /// エンジンに確定を伝えるための、文節ごとの候補の番号
+    fn engine_ids(&mut self, conversion: &Conversion) -> Option<Vec<i32>> {
+        if !self.is_engine_ahead {
+            return conversion.segments.iter().map(|c| c.entry().id).collect();
+        }
+        // 番号は最後に変換した結果のものなので、同じ区切りで変換し直して、表記から探す
+        let segments = self.convert(&conversion.reading, &bytes(&conversion.sizes())?)?;
+        if segments.len() != conversion.segments.len() {
+            return None;
+        }
+        let id = |(segment, choice): (&Segment, &Choice)| {
+            let surface = &choice.entry().surface;
+            segment.entries.iter().find(|e| e.surface == *surface)?.id
+        };
+        segments.iter().zip(&conversion.segments).map(id).collect()
+    }
+
+    /// エンジンの最後の変換を、いま見せているものにそろえる
+    fn catch_up(&mut self) {
+        if !self.is_engine_ahead {
+            return;
+        }
+        let (View::Live(conversion) | View::Converting { conversion, .. }) = &self.view else {
+            return;
+        };
+        let reading = conversion.reading.clone();
+        if let Some(sizes) = bytes(&conversion.sizes()) {
+            self.convert(&reading, &sizes);
+            // 番号は変わっているかもしれないので、確定するときにもう一度調べる
+            self.is_engine_ahead = true;
         }
     }
 
@@ -796,6 +913,7 @@ impl Core {
 
     /// 変換エンジンの結果に、自前の候補と固定した候補を加える
     fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+        self.is_engine_ahead = false;
         let mut segments = self.converter.convert(reading, sizes)?;
         let is_whole = segments.len() == 1;
         for Segment { reading, entries } in &mut segments {
@@ -846,13 +964,113 @@ impl Core {
             .map(|c| c.entry().surface.clone())
             .collect();
         // 前の文節で選んだものは残す
-        let Some(conversion) = self.convert_again(reading, &sizes, &kept) else {
+        let Some(conversion) = self.convert_again(&reading, &sizes, &kept) else {
             return;
         };
-        self.view = View::Converting {
-            focus: focus.min(conversion.segments.len() - 1),
-            conversion,
+        let focus = focus.min(conversion.segments.len() - 1);
+        let next = View::Converting { conversion, focus };
+        self.history.push(std::mem::replace(&mut self.view, next));
+    }
+
+    /// 画面に文節として見せているもの。続きを打っている間は、変換し直すまで見せない
+    fn segments(&self) -> Option<&Conversion> {
+        match &self.view {
+            View::Converting { conversion, .. } => Some(conversion),
+            View::Live(conversion) if self.live_tail().is_some_and(|t| t.is_empty()) => {
+                Some(conversion)
+            }
+            _ => None,
+        }
+    }
+
+    fn focus_at(&mut self, index: usize) {
+        let Some(shown) = self.segments().and_then(|c| c.segments.get(index)) else {
+            return;
         };
+        let surface = shown.entry().surface.clone();
+        if matches!(&self.view, View::Live(conversion) if conversion.segments.len() == 1) {
+            // 1つの文節なら、定型文や打ったままの綴りも選べるように候補を作り直す
+            self.start_conversion();
+            if let View::Converting { conversion, .. } = &mut self.view
+                && let [only] = conversion.segments.as_mut_slice()
+            {
+                only.select(&surface);
+            }
+        }
+        self.view = match std::mem::replace(&mut self.view, View::Typing) {
+            View::Live(mut conversion) | View::Converting { mut conversion, .. } => {
+                conversion.is_settled = true;
+                View::Converting {
+                    focus: index.min(conversion.segments.len() - 1),
+                    conversion,
+                }
+            }
+            View::Typing => View::Typing,
+        };
+        self.stays = true;
+    }
+
+    /// `index` 番目から `count` 個の文節を、`sizes` の返す長さに分け直したもの。ほかの文節の表記は残す
+    fn recut(
+        &mut self,
+        index: usize,
+        count: usize,
+        sizes: impl FnOnce(&[usize]) -> Option<Vec<usize>>,
+    ) -> Option<Conversion> {
+        // 英語は文節に分けない
+        if self.text.is_english() {
+            return None;
+        }
+        let shown = self.segments()?;
+        let old = shown.sizes();
+        let new = sizes(old.get(index..index + count)?)?;
+        let kept: Vec<String> = views(&shown.segments)
+            .into_iter()
+            .map(|v| v.surface)
+            .collect();
+        let added = new.len();
+        let all = [&old[..index], &new, &old[index + count..]].concat();
+        let reading = shown.reading.clone();
+        let mut next = self.convert_again(&reading, &all, &kept[..index])?;
+        if next.sizes() != all {
+            return None;
+        }
+        let later = next.segments[index + added..].iter_mut();
+        for (choice, surface) in later.zip(&kept[index + count..]) {
+            choice.select(surface);
+        }
+        Some(next)
+    }
+
+    /// `index` 番目の文節を `size` 文字にし、次の文節との区切りを動かしたもの
+    fn moved(&mut self, index: usize, size: usize) -> Option<Conversion> {
+        let sizes = |v: &[usize]| {
+            let total = v[0] + v[1];
+            (0 < size && size < total && size != v[0]).then(|| vec![size, total - size])
+        };
+        let mut next = self.recut(index, 2, sizes)?;
+        let text = |c: &[Choice]| -> String { views(c).into_iter().map(|v| v.surface).collect() };
+        let before = text(&self.segments()?.segments[index..index + 2]);
+        let pair = &mut next.segments[index..index + 2];
+        // 「は着物を」のように、動かしても文字が変わらない候補が先頭に来ることがある。変わる候補を選ぶ
+        if text(pair) == before {
+            let head = pair[0].entry().surface.clone();
+            let changes = |e: &Entry| head.clone() + &e.surface != before;
+            pair[1].selected = pair[1]
+                .segment
+                .entries
+                .iter()
+                .position(changes)
+                .unwrap_or(0);
+        }
+        Some(next)
+    }
+
+    /// 区切りを直したものに替える。元の表示へ戻せるようにしておく
+    fn replace(&mut self, conversion: Conversion, focus: usize) {
+        let next = View::Converting { conversion, focus };
+        self.history.push(std::mem::replace(&mut self.view, next));
+        self.stays = true;
     }
 
     fn transliterate(&mut self, form: Form) {
@@ -1007,6 +1225,8 @@ impl Core {
             language: self.text.language(),
             live_after_ms: self.wants_live().then_some(self.live.delay_ms),
             is_refined: false,
+            segments: self.segments().map_or(Vec::new(), |c| views(&c.segments)),
+            can_undo_segments: !self.history.is_empty(),
         };
         let (reading, entries) = self.shown();
         update.candidates = candidates(entries, &self.pinned(&reading));
@@ -1055,6 +1275,12 @@ impl Conversion {
             .iter()
             .map(|c| c.entry().surface.as_str())
             .collect()
+    }
+
+    /// 文節ごとの読みの文字数
+    fn sizes(&self) -> Vec<usize> {
+        let size = |c: &Choice| c.segment.reading.chars().count();
+        self.segments.iter().map(size).collect()
     }
 
     fn is_refined(&self) -> bool {
@@ -1193,6 +1419,19 @@ fn candidates(entries: &[Entry], pinned: &[&str]) -> Vec<Candidate> {
         is_learned: e.is_learned,
     };
     entries.iter().map(candidate).collect()
+}
+
+fn views(choices: &[Choice]) -> Vec<SegmentView> {
+    let view = |c: &Choice| SegmentView {
+        reading: c.segment.reading.clone(),
+        surface: c.entry().surface.clone(),
+    };
+    choices.iter().map(view).collect()
+}
+
+/// 変換エンジンに渡す文節の長さ
+fn bytes(sizes: &[usize]) -> Option<Vec<u8>> {
+    sizes.iter().map(|&s| u8::try_from(s).ok()).collect()
 }
 
 fn is_short(reading: &str) -> bool {

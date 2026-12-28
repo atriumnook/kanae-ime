@@ -20,7 +20,8 @@ pub use forms::Form;
 pub use mozc::MozcError;
 pub use romaji::{RomajiResult, RomajiRule, convert_romaji};
 pub use session::{
-    Candidate, InputSession, LiveSettings, Phase, Phrase, Pin, SessionUpdate, TextRange,
+    Candidate, InputSession, LiveSettings, Phase, Phrase, Pin, SegmentView, SessionUpdate,
+    TextRange,
 };
 pub use tables::{
     LetterLayout, TableError, letter_layout_to_json, parse_letter_layout, parse_romaji_rules,

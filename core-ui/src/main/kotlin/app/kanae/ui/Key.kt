@@ -272,10 +272,10 @@ private suspend fun AwaitPointerEventScope.repeatUntilUp(down: PointerInputChang
 }
 
 /** 指を追うのが終わったわけ。[isUp] でなければ、ほかの操作に横取りされた */
-private class Lift(val isUp: Boolean)
+internal class Lift(val isUp: Boolean)
 
 /** 指が離れるまで追い、動くたびに、押した位置からの移動量を渡す。離した位置も渡す。 */
-private suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChange, onMove: (Offset) -> Unit): Lift {
+internal suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChange, onMove: (Offset) -> Unit): Lift {
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return Lift(isUp = false)
         if (change.isConsumed) return Lift(isUp = false)

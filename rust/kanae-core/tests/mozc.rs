@@ -352,3 +352,88 @@ fn one_learned_word_can_be_forgotten() {
         s.reset();
     }
 }
+
+fn cut(u: &SessionUpdate) -> String {
+    let surfaces: Vec<_> = u.segments.iter().map(|s| s.surface.as_str()).collect();
+    surfaces.join("|")
+}
+
+#[test]
+fn segments_are_cut_where_they_are_told() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    kana(s, "ここではきものをぬぐ");
+    assert_eq!(cut(&s.convert_live()), "ここでは|着物を|脱ぐ");
+    // 先頭の候補が「は着物を」で文字が変わらなくても、変わるものを選ぶ
+    let two = s.preview_boundary(0, 3);
+    let u = s.move_boundary(0, 3);
+    assert_eq!(u.segments[..2], two);
+    assert_eq!(u.segments[1].reading, "はきものを");
+    assert_ne!(u.composing, "ここでは着物を脱ぐ");
+    s.choose_candidate(index(&u, "履物を"));
+    assert_eq!(s.commit().committed, "ここで履物を脱ぐ");
+}
+
+/// 長い文のどの区切りでも、言われたとおりに分かれ、残した文節は変わらず、画面を待たせない
+#[test]
+fn every_boundary_can_be_moved_joined_and_split() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    let reading = "あしたのごごにきょうとのかいぎしつでしりょうをくばる";
+    kana(s, reading);
+    let before = s.convert_live();
+    let count = before.segments.len();
+    assert!(count >= 5, "{}", cut(&before));
+    let sizes = |u: &SessionUpdate| -> Vec<usize> {
+        u.segments
+            .iter()
+            .map(|s| s.reading.chars().count())
+            .collect()
+    };
+    let old = sizes(&before);
+    let mut slowest = std::time::Duration::ZERO;
+    let mut check = |i: usize, taken: usize, new: Vec<usize>, act: &dyn Fn() -> SessionUpdate| {
+        let start = std::time::Instant::now();
+        let u = act();
+        slowest = slowest.max(start.elapsed());
+        assert_eq!(sizes(&u), [&old[..i], &new, &old[i + taken..]].concat());
+        assert_eq!(u.segments[..i], before.segments[..i]);
+        assert_eq!(u.segments[i + new.len()..], before.segments[i + taken..]);
+        assert_eq!(s.undo_segments().segments, before.segments);
+    };
+    for i in 0..count - 1 {
+        let total = old[i] + old[i + 1];
+        for size in (1..total).filter(|&n| n != old[i]) {
+            check(i, 2, vec![size, total - size], &|| {
+                s.move_boundary(i as u32, size as u32)
+            });
+        }
+        check(i, 2, vec![total], &|| s.join_segments(i as u32));
+    }
+    for (i, &size) in old.iter().enumerate() {
+        for at in 1..size {
+            check(i, 1, vec![at, size - at], &|| {
+                s.split_segment(i as u32, at as u32)
+            });
+        }
+    }
+    eprintln!("いちばん遅い操作 {slowest:?}");
+    assert!(slowest.as_millis() < 100, "{slowest:?}");
+}
+
+/// 指で動かしている間に試しに変換しても、確定で覚えるのは見えているもの
+#[test]
+fn a_preview_does_not_disturb_what_is_learned() {
+    let Some(f) = open() else { return };
+    let s = &f.session;
+    kana(s, "かいぎしつにいく");
+    s.convert_live();
+    let u = s.focus_segment_at(0);
+    s.choose_candidate(index(&u, "カイギシツニ"));
+    s.preview_boundary(0, 3);
+    assert_eq!(s.commit().committed, "カイギシツニ行く");
+    kana(s, "かいぎしつにいく");
+    assert_eq!(cut(&s.next_candidate()), "カイギシツニ|行く");
+    s.cancel();
+    s.reset();
+}

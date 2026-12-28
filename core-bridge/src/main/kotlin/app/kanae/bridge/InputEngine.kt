@@ -25,6 +25,18 @@ interface InputEngine : AutoCloseable {
     fun focusSegment(forward: Boolean): EngineState
     /** 変換中に、選んでいる文節の区切りを1文字動かす */
     fun resizeSegment(longer: Boolean): EngineState
+    /** 見えている文節を直接選ぶ。このあと [chooseCandidate] は、次へ進まずその文節にとどまる */
+    fun focusSegmentAt(index: Int): EngineState
+    /** [index] 番目の文節を読みで [size] 文字にし、次の文節との区切りを動かす。ほかの文節の表記は変えない */
+    fun moveBoundary(index: Int, size: Int): EngineState
+    /** [moveBoundary] をしたら、その2つの文節がどうなるか。動かせなければ空 */
+    fun previewBoundary(index: Int, size: Int): List<Segment>
+    /** [index] 番目の文節と次の文節をつなぐ */
+    fun joinSegments(index: Int): EngineState
+    /** [index] 番目の文節を、読みの [at] 文字目の後ろで2つに分ける */
+    fun splitSegment(index: Int, at: Int): EngineState
+    /** 区切りを直す前に戻す */
+    fun undoSegments(): EngineState
     /** [EngineState.liveAfterMs] だけ待ってから呼ぶ */
     fun convertLive(): EngineState
     /** 変換中はその文節の候補を決めて次の文節へ。それ以外では全体をその候補で確定する */
@@ -111,6 +123,9 @@ data class Candidate(
     val isPhrase: Boolean = false,
 )
 
+/** 変換した文節の、読みと、いま選んでいる表記 */
+data class Segment(val reading: String, val text: String)
+
 /** [reading] を打ったとき、[text] をいつも先頭に出す */
 data class Pin(val reading: String, val text: String)
 
@@ -139,4 +154,8 @@ data class EngineState(
     val liveAfterMs: Long? = null,
     /** [Refiner] が選び直した表記が入っている */
     val isRefined: Boolean = false,
+    /** 変換した文節。続きを打っている間と、変換していない間は空 */
+    val segments: List<Segment> = emptyList(),
+    /** [InputEngine.undoSegments] で、区切りを直す前に戻せる */
+    val canUndoSegments: Boolean = false,
 )

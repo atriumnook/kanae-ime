@@ -7,6 +7,7 @@ import app.kanae.bridge.ffi.ConverterKind
 import app.kanae.bridge.ffi.InputSession
 import app.kanae.bridge.ffi.LanguageGuess
 import app.kanae.bridge.ffi.MozcException
+import app.kanae.bridge.ffi.SegmentView
 import app.kanae.bridge.ffi.SessionUpdate
 import app.kanae.bridge.ffi.Zenz
 import app.kanae.bridge.ffi.Form as FfiForm
@@ -33,6 +34,12 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun cancel() = session.cancel().toState()
     override fun focusSegment(forward: Boolean) = session.focusSegment(forward).toState()
     override fun resizeSegment(longer: Boolean) = session.resizeSegment(longer).toState()
+    override fun focusSegmentAt(index: Int) = session.focusSegmentAt(index.toUInt()).toState()
+    override fun moveBoundary(index: Int, size: Int) = session.moveBoundary(index.toUInt(), size.toUInt()).toState()
+    override fun previewBoundary(index: Int, size: Int) = session.previewBoundary(index.toUInt(), size.toUInt()).map { it.toSegment() }
+    override fun joinSegments(index: Int) = session.joinSegments(index.toUInt()).toState()
+    override fun splitSegment(index: Int, at: Int) = session.splitSegment(index.toUInt(), at.toUInt()).toState()
+    override fun undoSegments() = session.undoSegments().toState()
     override fun convertLive() = session.convertLive().toState()
     override fun chooseCandidate(index: Int) = session.chooseCandidate(index.toUInt()).toState()
     override fun commit() = session.commit().toState()
@@ -113,6 +120,10 @@ private fun SessionUpdate.toState() = EngineState(
     },
     liveAfterMs = liveAfterMs?.toLong(),
     isRefined = isRefined,
+    segments = segments.map { it.toSegment() },
+    canUndoSegments = canUndoSegments,
 )
+
+private fun SegmentView.toSegment() = Segment(reading, surface)
 
 private fun FfiCandidate.toCandidate() = Candidate(surface, kind == CandidateKind.CORRECTION, isPinned, isLearned, kind == CandidateKind.PHRASE)
