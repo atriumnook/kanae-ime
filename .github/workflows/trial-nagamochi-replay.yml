@@ -1,8 +1,9 @@
-# 実際の変換と同じ手順で、1文あたりの時間を比べる。trial-nagamochi ブランチだけで動かす
-name: nagamochi の1文の速さ
+# v0.11 に入れた nagamochi を v0.10 の Zenz と比べる。trial-nagamochi ブランチだけで動かす
+name: v0.11 の正しさ、時間、メモリ
 on:
   push:
     branches: [trial-nagamochi]
+    paths: [trial/nagamochi/v011/**, .github/workflows/trial-nagamochi-replay.yml]
 
 permissions:
   contents: read
@@ -10,6 +11,10 @@ permissions:
 concurrency:
   group: trial-nagamochi-replay
   cancel-in-progress: true
+
+env:
+  OLD: 196794383b96550111b19d56535809e41fbb8f58
+  NEW: v0.11-nagamochi
 
 jobs:
   mozc:
@@ -35,35 +40,54 @@ jobs:
           path: native/mozc-bridge/out-linux
           retention-days: 3
 
+  hard:
+    name: 難問400問の正しさ
+    needs: mozc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.NEW }}", path: app }
+      - uses: actions/download-artifact@v4
+        with: { name: mozc-linux, path: mozc }
+      - run: command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+      - run: trial/nagamochi/fetch.sh "$RUNNER_TEMP/t"; app/native/zenz-bridge/fetch-model.sh; app/native/zenz-bridge/build.sh linux
+      - run: |
+          cd app/rust
+          sed -i 's/for with_context in \[true, false\]/for with_context in [true]/' kanae-core/examples/zenz_bench.rs
+          cargo run -q --release --example zenz_bench -- "$GITHUB_WORKSPACE/mozc/libkanae_mozc.so" \
+            ../native/zenz-bridge/out-linux/libkanae_zenz.so ../native/zenz-bridge/model/nagamochi.gguf "$RUNNER_TEMP/t/hard.json" ../native/zenz-bridge/examples.tsv | grep -v '→'
+
   trace:
     needs: mozc
     strategy:
       matrix:
-        model: [zenz, nagamochi]
+        include:
+          - { name: old, ref: 196794383b96550111b19d56535809e41fbb8f58, abi: 1, model: zenz }
+          - { name: new, ref: v0.11-nagamochi, abi: 2, model: nagamochi }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", path: app }
       - uses: actions/download-artifact@v4
-        with:
-          name: mozc-linux
-          path: native/mozc-bridge/out-linux
+        with: { name: mozc-linux, path: mozc }
       - run: command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
-      - run: trial/nagamochi/fetch.sh "$RUNNER_TEMP/t" && cp native/zenz-bridge/model/zenz.gguf "$RUNNER_TEMP/t/zenz.gguf"
+      - run: trial/nagamochi/fetch.sh "$RUNNER_TEMP/t"; app/native/zenz-bridge/fetch-model.sh; app/native/zenz-bridge/build.sh linux
       - run: |
-          cmake -S trial/nagamochi -B new -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$RUNNER_TEMP/t/llama" > /dev/null
-          cmake --build new --target kanae_zenz | tail -1
-          sed -i -e 's/^const MARGINS: .*/const MARGINS: [f32; 1] = [2.0];/' -e 's/for with_context in \[true, false\]/for with_context in [true]/' rust/kanae-core/examples/zenz_bench.rs
-          : > none.tsv
-          cd rust
-          KANAE_TRACE="$GITHUB_WORKSPACE/trace-${{ matrix.model }}.txt" cargo run -q --release --example zenz_bench -- \
-            "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$GITHUB_WORKSPACE/new/libkanae_zenz.so" \
-            "$RUNNER_TEMP/t/${{ matrix.model }}.gguf" "$RUNNER_TEMP/t/items.json" "$GITHUB_WORKSPACE/none.tsv" | grep 差
+          g++ -std=c++17 -O1 -shared -fPIC -DABI=${{ matrix.abi }} -o trace.so trial/nagamochi/v011/trace.cc -ldl
+          cp trial/nagamochi/v011/calls.rs app/rust/kanae-core/examples/calls.rs
+          export KANAE_REAL="$GITHUB_WORKSPACE/app/native/zenz-bridge/out-linux/libkanae_zenz.so"
+          cd app/rust
+          for kind in sentence typing; do
+            KANAE_TRACE="$GITHUB_WORKSPACE/${{ matrix.name }}-$kind.txt" cargo run -q --release --example calls -- "$GITHUB_WORKSPACE/mozc/libkanae_mozc.so" \
+              "$GITHUB_WORKSPACE/trace.so" ../native/zenz-bridge/model/${{ matrix.model }}.gguf "$RUNNER_TEMP/t/items.json" $kind
+          done
+          wc -l "$GITHUB_WORKSPACE"/*-{sentence,typing}.txt
       - uses: actions/upload-artifact@v4
-        with:
-          name: trace-${{ matrix.model }}
-          path: trace-*.txt
-          retention-days: 3
+        with: { name: "calls-${{ matrix.name }}", path: "${{ matrix.name }}-*.txt", retention-days: 3 }
 
   replay:
     needs: trace
@@ -74,29 +98,28 @@ jobs:
           - { os: ubuntu-24.04, arch: -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON }
           - { os: ubuntu-24.04-arm, arch: -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+i8mm+fp16 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.OLD }}", path: old }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.NEW }}", path: new }
       - uses: actions/download-artifact@v4
-        with: { pattern: trace-*, merge-multiple: true }
+        with: { pattern: calls-*, merge-multiple: true }
       - run: command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
-      - run: trial/nagamochi/fetch.sh "$RUNNER_TEMP/t"
       - run: |
-          git init -q "$RUNNER_TEMP/old"
-          git -C "$RUNNER_TEMP/old" fetch -q --depth 1 https://github.com/ggml-org/llama.cpp "$(cat native/zenz-bridge/LLAMA_COMMIT)"
-          git -C "$RUNNER_TEMP/old" checkout -q FETCH_HEAD
-          mkdir only; cp trial/nagamochi/{CMakeLists.txt,exports.lds,kanae_zenz.h} only/; python3 trial/nagamochi/zenz_only.py only/kanae_zenz.cc
-          build() { cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$3" ${{ matrix.arch }} > /dev/null; cmake --build "$2" --target kanae_zenz | tail -1; }
-          build native/zenz-bridge b-now "$RUNNER_TEMP/old"
-          build only b-only "$RUNNER_TEMP/t/llama"
-          build trial/nagamochi b-new "$RUNNER_TEMP/t/llama"
+          for v in old new; do
+            (cd $v/native/zenz-bridge && ./fetch-model.sh && sed -i 's/^    build "$out" libkanae_zenz.so$/    build "$out" libkanae_zenz.so $ARCH/' build.sh && ARCH="${{ matrix.arch }}" ./build.sh linux | tail -2)
+          done
+          python3 -I new/native/zenz-bridge/check.py new/native/zenz-bridge/out-linux/libkanae_zenz.so new/native/zenz-bridge/model/nagamochi.gguf 2>/dev/null
       - name: measure
         run: |
-          z=native/zenz-bridge/model/zenz.gguf
-          run() { printf '%s: ' "== $1"; python3 -I trial/nagamochi/replay.py "$2/libkanae_zenz.so" "$3" "$4"; }
+          run() { printf '%s: ' "== $1"; python3 -I trial/nagamochi/v011/replay.py "$2/native/zenz-bridge/out-linux/libkanae_zenz.so" "$2"/native/zenz-bridge/model/*.gguf "$3" $4; }
           lscpu | grep -E 'Model name|^CPU\(s\)'
           for i in 1 2; do
-            run "今の Zenz" b-now $z trace-zenz.txt
-            run "Zenz のまま llama.cpp だけ新しく" b-only $z trace-zenz.txt
-            run "nagamochi" b-new "$RUNNER_TEMP/t/nagamochi.gguf" trace-nagamochi.txt
+            run "v0.10 Zenz 空白キー" old old-sentence.txt 300
+            run "v0.11 nagamochi 空白キー" new new-sentence.txt 300
+            run "v0.10 Zenz 打っている間" old old-typing.txt 1500
+            run "v0.11 nagamochi 打っている間" new new-typing.txt 1500
           done
