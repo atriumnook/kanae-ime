@@ -282,7 +282,10 @@ def mozc():
 
 
 def segments():
-    """文節の区切りを、押してつなぐ、引いて動かす、1文字ずつ開いて分ける、元に戻す"""
+    """文節の区切りを、押してつなぐ、引いて動かす、1文字ずつ開いて分ける、元に戻す。
+
+    mozc() より先に行う。あちらは「きものを」を選んで覚えさせるので、初めの変換が変わる。
+    """
     size, density = PHONE
     dp = density / 160
     open_app(size, density)
@@ -310,9 +313,9 @@ def segments():
     tap(key("空白"))
     whole = "ここでは", "着物を", "脱ぐ"
     boxes = [n.box for n in expect(*whole)]
-    print(f"  文節の高さ {(boxes[0][3] - boxes[0][1]) / dp:.0f}dp、区切りに触れる幅 {(boundary(0).box[2] - boundary(0).box[0]) / dp:.0f}dp")
+    print(f"  文節の高さ {(boxes[0][3] - boxes[0][1]) / dp:.0f}dp")
     shoot("segments")
-    log_picture("segments", boxes[0][1] - round(70 * dp), round(170 * dp))
+    log_picture("segments")
 
     tap(boundary(1))
     expect("ここでは", "着物を脱ぐ")
@@ -326,7 +329,7 @@ def segments():
         shell(f"input motionevent MOVE {x - round(step * dp)} {y}")
     time.sleep(1)
     shoot("segments-drag")
-    log_picture("segments-drag", boxes[0][1] - round(70 * dp), round(170 * dp))
+    log_picture("segments-drag")
     expect_text(0, "ここでは着物を脱ぐ")
     shell(f"input motionevent UP {x - round(16 * dp)} {y}")
     wait("動いた区切り", lambda ns: any(n.description == "文節 ここで" for n in ns))
@@ -793,12 +796,12 @@ def shoot(name):
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=file, timeout=60, check=True)
 
 
-def log_picture(name, top, height):
-    """画面の一部を、縦横半分の白黒にしてログに出す。画像を取り出せないときに、ログだけで見るため"""
+def log_picture(name):
+    """画面を、縦横半分の白黒にしてログに出す。画像を取り出せないときに、ログだけで見るため"""
     raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60, check=True).stdout
     width, full = struct.unpack("<II", raw[:8])
     pixels = raw[len(raw) - width * full * 4:]
-    rows = [b"\0" + pixels[(y * width) * 4 + 1:(y + 1) * width * 4:8] for y in range(max(0, top), min(full, top + height), 2)]
+    rows = [b"\0" + pixels[(y * width) * 4 + 1:(y + 1) * width * 4:8] for y in range(0, full, 2)]
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]) - 1, len(rows), 8, 0, 0, 0, 0)) \
@@ -904,7 +907,7 @@ def main():
     shell("logcat -c")
     try:
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (start, zenz, mozc, segments, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

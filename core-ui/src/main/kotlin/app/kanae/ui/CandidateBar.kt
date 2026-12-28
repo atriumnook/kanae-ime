@@ -28,6 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,7 +144,11 @@ internal fun BarButton(description: String, onClick: () -> Unit, height: Dp = 44
 @Composable
 private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, onHold: (Int) -> Unit, height: Dp, modifier: Modifier) {
     val listState = rememberLazyListState()
+    // 押して選んだ候補は見えているので、並びを動かさない
+    var tapped by remember { mutableStateOf<Pair<List<CandidateItem>, Int>?>(null) }
     LaunchedEffect(state.candidates, state.selected, state.numberedFrom) {
+        if (tapped == state.candidates to state.selected) return@LaunchedEffect
+        tapped = null
         // 番号の付いた9つが、できるだけ入るように出す
         state.numberedFrom?.let { from ->
             listState.scrollToItem(from)
@@ -154,6 +162,7 @@ private fun Candidates(state: KeyboardUiState, onAction: (KeyAction) -> Unit, on
     LazyRow(modifier.fillMaxHeight(), listState) {
         itemsIndexed(state.candidates) { index, candidate ->
             CandidateChip(candidate, index == state.selected, height, state.numberOf(index), { onHold(index) }) {
+                tapped = state.candidates to index
                 onAction(KeyAction.ChooseCandidate(index))
             }
         }

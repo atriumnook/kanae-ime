@@ -476,6 +476,11 @@ class KeyboardViewTest {
         val other = controller.uiState.candidates[1].text
         candidate(other).tap()
         assertEquals(last to other, controller.uiState.focusedSegment to controller.uiState.segments[last].text)
+        // 並びは動かず、先頭の候補にすぐ戻せる
+        val first = controller.uiState.candidates[0].text
+        candidate(first).assertIsDisplayed()
+        candidate(first).tap()
+        assertEquals(first, controller.uiState.segments[last].text)
         assertEquals("", sink.text)
     }
 
