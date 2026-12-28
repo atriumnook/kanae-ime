@@ -1,5 +1,5 @@
-# Zenz を足すと変換がどれだけ良くなるかを測る。端末での速さは測れない
-name: Zenz の変換の良さ
+# AI変換を足すと変換がどれだけ良くなるかを測る。端末での速さは測れない
+name: AI変換の良さ
 on:
   pull_request:
     paths: [native/zenz-bridge/**, rust/kanae-core/src/zenz.rs, rust/kanae-core/examples/**, .github/workflows/zenz-bench.yml]
@@ -22,7 +22,7 @@ jobs:
         id: result
         with:
           path: bench.txt
-          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'native/mozc-bridge/kanae_mozc.*', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/examples.tsv') }}
+          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/check.py', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'native/mozc-bridge/kanae_mozc.*', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/examples.tsv') }}
       - if: steps.result.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -53,12 +53,13 @@ jobs:
         working-directory: rust
         env:
           KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
-          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/zenz.gguf
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
         shell: bash
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/items.json" \
             https://raw.githubusercontent.com/azooKey/AJIMEE-Bench/401666cd56d1a570c2021798b64b6da4396bfd45/JWTD_v2/v1/evaluation_items.json
           echo "e9eb668fd6aa14b1e26436f429b5550108af0a1dfd443b8cea0bcb3ab3028fca  $RUNNER_TEMP/items.json" | sha256sum -c
+          python3 -I ../native/zenz-bridge/check.py "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL"
           cargo test --test zenz
           cargo run --release --example zenz_bench -- \
             "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \

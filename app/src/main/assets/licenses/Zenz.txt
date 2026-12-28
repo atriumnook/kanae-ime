@@ -1,9 +1,0 @@
-zenz-v3-small (GGUF, Q5_K_M)
-
-作者: Keita Miwa (Miwa-Keita)
-入手元: https://huggingface.co/Miwa-Keita/zenz-v3-small-gguf (d48369e21adb9f49903eb7c54be1a1d9723eb805)
-ライセンス: Creative Commons 表示 - 継承 4.0 国際 (CC BY-SA 4.0)
-https://creativecommons.org/licenses/by-sa/4.0/legalcode.ja
-
-Kanae はこのモデルのファイルを変更せずに収めています。
-作者が Kanae を推奨しているわけではありません。モデルは現状のまま提供され、保証はありません。

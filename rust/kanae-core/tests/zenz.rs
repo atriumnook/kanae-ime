@@ -1,4 +1,4 @@
-//! 本物の Zenz とつないだ試験。
+//! 本物の言語モデルとつないだ試験。
 //!
 //! `native/zenz-bridge/build.sh linux` で作った .so とモデルの場所を、KANAE_ZENZ_LIBRARY と KANAE_ZENZ_MODEL に入れて動かす。
 //! なければ何も確かめずに通る。どの表記を選ぶかはモデルしだいなので、どのモデルでも守ることだけを確かめる。

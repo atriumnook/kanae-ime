@@ -1,4 +1,4 @@
-//! Mozc だけのときと、Zenz で選び直したときの、変換の良さと速さを比べる。
+//! Mozc だけのときと、AI変換で選び直したときの、変換の良さと速さを比べる。
 //!
 //! 使い方: cargo run --release --example zenz_bench -- <libkanae_mozc.so> <libkanae_zenz.so> <モデル> <evaluation_items.json> <文の一覧.tsv>
 //!
@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use kanae_core::{InputSession, Zenz};
 use serde::Deserialize;
 
-const MARGINS: [f32; 4] = [0.0, 0.5, 1.0, 2.0];
+const MARGINS: [f32; 5] = [0.0, 0.5, 1.0, 2.0, 3.0];
+/// 変わった文を1つずつ出す差。本体と同じ値
+const SHOWN: f32 = 1.0;
 const NO_LIMIT_MS: u32 = 60_000;
 
 #[derive(Deserialize)]
@@ -99,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 worse.count(),
                 summary(times),
             );
-            if with_context && margin == 2.0 {
+            if with_context && margin == SHOWN {
                 for (item, (m, z)) in pairs().filter(|(_, (m, z))| m != z) {
                     let mark = |o: &str| if item.is_right(o) { "○" } else { "×" };
                     println!("    {}{m} → {}{z}", mark(m), mark(z));
@@ -110,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let write = |i: &Item| zenz.write(&i.input, &context(i)).unwrap_or_default();
         let written: Vec<_> = items.iter().map(write).collect();
         println!(
-            "Zenz だけで書いたとき: {} / {}  1文 {} ms",
+            "モデルだけで書いたとき: {} / {}  1文 {} ms",
             right(&written),
             items.len(),
             start.elapsed().as_millis() / items.len() as u128,

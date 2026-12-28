@@ -36,7 +36,7 @@ jobs:
           retention-days: 14
 
   zenz:
-    name: Zenz を arm64 向けにビルドする
+    name: AI変換の部分を arm64 向けにビルドする
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

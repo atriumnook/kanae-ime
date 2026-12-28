@@ -25,7 +25,8 @@ using Clock = std::chrono::steady_clock;
 
 // 文脈40字、読み60字、変換結果60字に、比べる候補の分を足しても余る大きさ
 constexpr uint32_t kContext = 512;
-constexpr uint32_t kMaxCandidates = 16;
+// kanae-core の MAX_COMPARED と同じ。1つ増やすごとに、計算に使うメモリが約 2.4MB 増える
+constexpr uint32_t kMaxCandidates = 8;
 
 struct FreeModel { void operator()(llama_model* m) const { llama_model_free(m); } };
 struct FreeContext { void operator()(llama_context* c) const { llama_free(c); } };
@@ -79,9 +80,21 @@ struct KanaeZenz {
   const llama_vocab* vocab;
   int32_t n_vocab;
   llama_token eos;
+  llama_token reading_mark;
   llama_batch batch;
   // 系列 0 に読み込んである字の並び
   Tokens read;
+
+  // 途中の状態の控え。計算をやめて系列を捨てても残るように、llama.cpp の外に置く
+  struct Saved {
+    Tokens tokens;
+    std::vector<uint8_t> state;
+  };
+  // 前の文まで、読みまで、変換結果の途中まで。次のキーを打つと読みが、次の文節に進むと変換結果が変わる
+  enum { kContextEnd, kReadingEnd, kResult, kSavedCount };
+  Saved saved[kSavedCount];
+
+  llama_memory_t Memory() const { return llama_get_memory(context.get()); }
   Clock::time_point deadline;
   const int32_t* stop = nullptr;
 
@@ -98,7 +111,7 @@ struct KanaeZenz {
 
   // 途中でやめると、読み込んだ範囲がわからなくなるので、全部捨てる
   bool Fail() {
-    llama_kv_cache_clear(context.get());
+    llama_memory_clear(Memory(), true);
     read.clear();
     return false;
   }
@@ -135,18 +148,50 @@ struct KanaeZenz {
     return !Stopped() && llama_decode(context.get(), batch) == 0;
   }
 
+  // 系列 0 を、読み終えている字の続きの end 番目の手前まで進め、そこの状態を控える
+  bool Advance(const Tokens& tokens, size_t end, Saved& slot) {
+    if (read.size() < end) {
+      batch.n_tokens = 0;
+      for (size_t i = read.size(); i < end; ++i) Add(tokens[i], i, 0, false);
+      if (!Decode()) return Fail();
+      read.assign(tokens.begin(), tokens.begin() + end);
+    }
+    if (slot.tokens == read) return true;
+    slot.tokens.clear();
+    slot.state.resize(llama_state_seq_get_size(context.get(), 0));
+    if (llama_state_seq_get_data(context.get(), slot.state.data(), slot.state.size(), 0) == 0) return Fail();
+    slot.tokens = read;
+    return true;
+  }
+
   // 系列 0 を tokens にする。from 番目より後ろは、その次の字の確率も求める。
-  // 求めた確率は、batch の中で最後の (tokens.size() - from) 個にある
-  bool Load(const Tokens& tokens, size_t from) {
-    size_t same = 0;
-    while (same < read.size() && same < tokens.size() && read[same] == tokens[same]) ++same;
-    // 確率が要る字は、前に読んでいても読み直す
-    same = std::min(same, from);
+  // 求めた確率は、batch の中で最後の (tokens.size() - from) 個にある。prompt は、変換結果の手前までの字の数。
+  //
+  // nagamochi は再帰型で、読んだ分の一部だけを取り消すことができない。控えのうち使える一番長いものから読み直す
+  bool Load(const Tokens& tokens, size_t from, size_t prompt) {
     if (tokens.size() >= kContext) return false;
-    llama_kv_cache_seq_rm(context.get(), 0, same, -1);
-    read.resize(same);
+    const auto fits = [&](const Tokens& t) {
+      return t.size() <= from && std::equal(t.begin(), t.end(), tokens.begin());
+    };
+    const Saved* best = nullptr;
+    size_t base = fits(read) ? read.size() : 0;
+    for (const Saved& s : saved) {
+      if (fits(s.tokens) && s.tokens.size() > base) best = &s, base = s.tokens.size();
+    }
+    if (best || read.size() != base) {
+      llama_memory_seq_rm(Memory(), 0, -1, -1);
+      read.clear();
+      if (best) {
+        if (llama_state_seq_set_data(context.get(), best->state.data(), best->state.size(), 0) == 0) return Fail();
+        read = best->tokens;
+      }
+    }
+    // 読みの始まりの印の手前
+    const size_t context_end = std::find(tokens.begin(), tokens.begin() + prompt, reading_mark) - tokens.begin();
+    if (read.size() < context_end && context_end < from && !Advance(tokens, context_end, saved[kContextEnd])) return false;
+    if (from > 0 && !Advance(tokens, from, saved[from < prompt ? kReadingEnd : kResult])) return false;
     batch.n_tokens = 0;
-    for (size_t i = same; i < tokens.size(); ++i) Add(tokens[i], i, 0, i >= from);
+    for (size_t i = from; i < tokens.size(); ++i) Add(tokens[i], i, 0, true);
     if (!Decode()) return Fail();
     read = tokens;
     return true;
@@ -173,7 +218,7 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
   llama_log_set(Log, nullptr);
   llama_model_params model_params = llama_model_default_params();
   model_params.n_gpu_layers = 0;
-  // Zenz のファイルが名乗る区切り方「gpt2-small-japanese-char」を、元の llama.cpp は知らない。
+  // ファイルが名乗る区切り方「gpt2-small-japanese-char」を、llama.cpp は知らない。
   // 語彙は1文字ずつで、文字をまたぐつなぎ方がないので、ふつうの gpt-2 の区切り方で同じ結果になる。
   llama_model_kv_override overrides[2] = {};
   overrides[0].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
@@ -195,11 +240,13 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
   auto* h = new KanaeZenz{};
   h->vocab = llama_model_get_vocab(model.get());
   h->n_vocab = llama_vocab_n_tokens(h->vocab);
-  // Zenz のファイルに書いてある終わりの印の番号は、1つずれて <s> を指している。文字で探す
+  // 終わりの印は、ファイルに書いてある番号に頼らず、文字で探す。前に使っていた Zenz では1つずれていた
   h->eos = llama_vocab_eos(h->vocab);
   for (int i = 0; i < h->n_vocab; ++i) {
     if (std::strcmp(llama_vocab_get_text(h->vocab, i), "</s>") == 0) h->eos = i;
   }
+  const Tokens mark = h->Tokenize("\uEE00");
+  h->reading_mark = mark.size() == 1 ? mark[0] : LLAMA_TOKEN_NULL;
   h->batch = llama_batch_init(kContext, 0, 1);
   h->model = std::move(model);
   h->context = std::move(context);
@@ -209,16 +256,20 @@ KanaeZenz* kanae_zenz_open(const char* path, int threads) {
 
 void kanae_zenz_close(KanaeZenz* h) { delete h; }
 
-int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* text, float* gaps, KanaeZenzLimit limit) {
+int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* prefix, const char* text, float* gaps,
+                    KanaeZenzLimit limit) {
   h->Begin(limit);
   Tokens tokens = h->Prompt(prompt);
+  const size_t prompt_size = tokens.size();
+  const Tokens before = h->Tokenize(Normalize(prefix));
+  tokens.insert(tokens.end(), before.begin(), before.end());
   const size_t start = tokens.size();
   const std::string body = text;
   // 整えると長さが変わる字があると、どの字の値か決められない
   if (Normalize(body) != body) return 0;
   const Tokens rest = h->Tokenize(body);
   tokens.insert(tokens.end(), rest.begin(), rest.end());
-  if (!h->Load(tokens, start - 1)) return 0;
+  if (start == 0 || !h->Load(tokens, start - 1, prompt_size)) return 0;
   std::fill(gaps, gaps + body.size() + 1, 0.f);
   const int first = h->batch.n_tokens - static_cast<int>(rest.size()) - 1;
   size_t at = 0;
@@ -240,6 +291,7 @@ int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const
   h->Begin(limit);
   if (count == 0 || count > kMaxCandidates) return 0;
   Tokens tokens = h->Prompt(prompt);
+  const size_t prompt_size = tokens.size();
   const Tokens before = h->Tokenize(Normalize(prefix));
   tokens.insert(tokens.end(), before.begin(), before.end());
 
@@ -253,20 +305,19 @@ int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const
   }
   size_t total = tokens.size();
   for (const Tokens& c : all) total += c.size();
-  if (all.size() != count || total >= kContext) return 0;
+  if (all.size() != count || tokens.empty() || total >= kContext) return 0;
 
-  if (!h->Load(tokens, tokens.size() - 1)) return 0;
+  if (!h->Load(tokens, tokens.size() - 1, prompt_size)) return 0;
   const float* first = h->Logits(h->batch.n_tokens - 1);
   for (size_t i = 0; i < count; ++i) scores[i] = h->LogProbability(first, all[i][0]);
 
   // 共通の部分は系列 0 のものを借り、候補ごとの続きだけを 1 回にまとめて計算する
-  llama_context* context = h->context.get();
   h->batch.n_tokens = 0;
   std::vector<int> heads(count);
   for (size_t i = 0; i < count; ++i) {
     const Tokens& c = all[i];
     heads[i] = h->batch.n_tokens;
-    llama_kv_cache_seq_cp(context, 0, i + 1, 0, -1);
+    llama_memory_seq_cp(h->Memory(), 0, i + 1, -1, -1);
     const size_t needed = ends ? c.size() : c.size() - 1;
     for (size_t k = 0; k < needed; ++k) h->Add(c[k], tokens.size() + k, i + 1, true);
   }
@@ -275,7 +326,7 @@ int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const
     const Tokens& c = all[i];
     for (size_t k = 1; k < c.size(); ++k) scores[i] += h->LogProbability(h->Logits(heads[i] + k - 1), c[k]);
     if (ends) scores[i] += h->LogProbability(h->Logits(heads[i] + c.size() - 1), h->eos);
-    llama_kv_cache_seq_rm(context, i + 1, -1, -1);
+    llama_memory_seq_rm(h->Memory(), i + 1, -1, -1);
   }
   return 1;
 }
@@ -283,8 +334,9 @@ int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const
 int kanae_zenz_write(KanaeZenz* h, const char* prompt, char* out, size_t size, KanaeZenzLimit limit) {
   h->Begin(limit);
   Tokens tokens = h->Prompt(prompt);
+  const size_t prompt_size = tokens.size();
   std::string text;
-  while (h->Load(tokens, tokens.size() - 1)) {
+  while (!tokens.empty() && h->Load(tokens, tokens.size() - 1, prompt_size)) {
     const float* logits = h->Logits(h->batch.n_tokens - 1);
     const llama_token next = std::max_element(logits, logits + h->n_vocab) - logits;
     if (next == h->eos) {

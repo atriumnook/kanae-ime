@@ -1,4 +1,5 @@
-//! 文脈に合う表記を選び直す。言語モデル Zenz は `libkanae_zenz.so`(native/zenz-bridge)を実行時に読み込んで使う。
+//! 文脈に合う表記を選び直す。言語モデル nagamochi は `libkanae_zenz.so`(native/zenz-bridge)を実行時に読み込んで使う。
+//! v0.10 までのモデル Zenz の名前が、型やファイルの名前に残っている。
 //!
 //! 選ぶのは変換エンジンが出した候補の中からだけなので、読みと違う文にはならない。
 
@@ -13,12 +14,12 @@ use libloading::Library;
 use crate::dictionary::to_katakana;
 
 /// `kanae_zenz.h` の KANAE_ZENZ_ABI と同じ値
-const ABI: u32 = 1;
+const ABI: u32 = 2;
 /// モデルが学習したときの文脈の長さ
 const CONTEXT_CHARS: usize = 40;
 /// 差がこれより小さければ、変換エンジンの選んだ表記のままにする。
-/// 1.0 でも正解の数は変わらないが、合っていた変換を悪くすることが増える(examples/zenz_bench.rs)
-const MARGIN: f32 = 2.0;
+/// これより小さくしても、正解の増え方は止まり、合っていた変換を悪くすることは減らない(examples/zenz_bench.rs)
+const MARGIN: f32 = 1.0;
 /// 前に自分で選んだ表記は、はっきり合わないときだけ替える
 const LEARNED_MARGIN: f32 = 4.0;
 
@@ -32,9 +33,9 @@ pub enum ZenzError {
 impl std::fmt::Display for ZenzError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::LibraryNotFound => "Zenz のライブラリを読めません",
-            Self::VersionMismatch => "Zenz のライブラリの版が合いません",
-            Self::BrokenModel => "Zenz のモデルを読めません",
+            Self::LibraryNotFound => "AI変換のライブラリを読めません",
+            Self::VersionMismatch => "AI変換のライブラリの版が合いません",
+            Self::BrokenModel => "AI変換のモデルを読めません",
         })
     }
 }
@@ -83,8 +84,8 @@ struct Limit<'a> {
 
 /// 言語モデル。どちらも、途中でやめたら None
 trait Model {
-    /// 各文字について、一番ありそうな字との対数確率の差。字の先頭のバイトの位置に置く
-    fn read(&mut self, prompt: &str, text: &str, limit: &Limit) -> Option<Vec<f32>>;
+    /// `prefix` に続く `text` の各文字について、一番ありそうな字との対数確率の差。字の先頭のバイトの位置に置く
+    fn read(&mut self, prompt: &str, prefix: &str, text: &str, limit: &Limit) -> Option<Vec<f32>>;
     /// `prefix` の次に各候補が来る対数確率。`ends` なら、そこで文が終わることも含める
     fn score(
         &mut self,
@@ -107,13 +108,15 @@ fn choose(
     let prompt = prompt(context, &draft.reading);
     let segments = &draft.segments;
     let mut chosen: Vec<&str> = segments.iter().map(|s| s.surface.as_str()).collect();
-    let mut gaps = model.read(&prompt, &chosen.concat(), limit);
+    // gaps は base バイト目から先の値
+    let mut gaps = model.read(&prompt, "", &chosen.concat(), limit);
+    let mut base = 0;
     let mut at = 0;
     for (i, segment) in segments.iter().enumerate() {
         let Some(known) = &gaps else { break };
         let end = at + chosen[i].len();
         // モデルも同じ字を選ぶ文節は、比べるまでもない
-        if !segment.others.is_empty() && known[at..end].iter().any(|&gap| gap > 0.0) {
+        if !segment.others.is_empty() && known[at - base..end - base].iter().any(|&gap| gap > 0.0) {
             let candidates: Vec<&str> = std::iter::once(chosen[i])
                 .chain(segment.others.iter().map(String::as_str))
                 .collect();
@@ -131,7 +134,13 @@ fn choose(
             if let Some(best) = best.filter(|&b| scores[b] - scores[0] > margin) {
                 chosen[i] = candidates[best];
                 // 前が替わると、続きのありそうな字も変わる
-                gaps = model.read(&prompt, &chosen.concat(), limit);
+                if segments[i + 1..].iter().any(|s| !s.others.is_empty()) {
+                    base = at + chosen[i].len();
+                    let (prefix, rest) = chosen.split_at(i + 1);
+                    gaps = model.read(&prompt, &prefix.concat(), &rest.concat(), limit);
+                } else {
+                    break;
+                }
             }
         }
         at += chosen[i].len();
@@ -241,8 +250,14 @@ impl From<&Limit<'_>> for NativeLimit {
 /// `kanae_zenz.h` の関数。順番も同じにしてある
 struct Api {
     close: unsafe extern "C" fn(Handle),
-    read:
-        unsafe extern "C" fn(Handle, *const c_char, *const c_char, *mut f32, NativeLimit) -> c_int,
+    read: unsafe extern "C" fn(
+        Handle,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+        *mut f32,
+        NativeLimit,
+    ) -> c_int,
     score: unsafe extern "C" fn(
         Handle,
         *const c_char,
@@ -323,13 +338,15 @@ impl Native {
 // SAFETY(以下の呼び出し共通): handle は open が返したもので、Drop まで有効。文字列は呼び出しの間だけ使われる。
 // 書き込み先は、kanae_zenz.h にある個数だけ取ってある
 impl Model for Native {
-    fn read(&mut self, prompt: &str, text: &str, limit: &Limit) -> Option<Vec<f32>> {
+    fn read(&mut self, prompt: &str, prefix: &str, text: &str, limit: &Limit) -> Option<Vec<f32>> {
         let mut gaps = vec![0.0; text.len() + 1];
-        let (prompt, text) = (CString::new(prompt).ok()?, CString::new(text).ok()?);
+        let (prompt, prefix) = (CString::new(prompt).ok()?, CString::new(prefix).ok()?);
+        let text = CString::new(text).ok()?;
         let ok = unsafe {
             (self.api.read)(
                 self.handle.as_ptr(),
                 prompt.as_ptr(),
+                prefix.as_ptr(),
                 text.as_ptr(),
                 gaps.as_mut_ptr(),
                 limit.into(),
@@ -400,13 +417,16 @@ mod tests {
     }
 
     impl Model for Fake {
-        fn read(&mut self, _: &str, text: &str, _: &Limit) -> Option<Vec<f32>> {
+        fn read(&mut self, _: &str, prefix: &str, text: &str, _: &Limit) -> Option<Vec<f32>> {
             self.spend()?;
-            let same =
-                |(at, c): (usize, char)| self.answer[at.min(self.answer.len())..].starts_with(c);
+            let same = |at: usize, c: char| {
+                self.answer
+                    .get(at..)
+                    .is_some_and(|rest| rest.starts_with(c))
+            };
             let mut gaps = vec![0.0; text.len() + 1];
             for (at, c) in text.char_indices() {
-                if !self.answer.is_char_boundary(at) || !same((at, c)) {
+                if !same(prefix.len() + at, c) {
                     gaps[at] = 1.0;
                 }
             }

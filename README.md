@@ -9,12 +9,12 @@
 ```sh
 native/mozc-bridge/build.sh         # 変換エンジン。初回だけ、10分以上かかる
 native/zenz-bridge/build.sh         # AI変換を動かす部分
-native/zenz-bridge/fetch-model.sh   # AI変換のモデル(72MB)
+native/zenz-bridge/fetch-model.sh   # AI変換のモデル(79MB)
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。Mozc と Zenz は時間がかかるので別にしてある([native/mozc-bridge](native/mozc-bridge/README.md)、[native/zenz-bridge](native/zenz-bridge/README.md))。
+Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。Mozc とAI変換の部分は時間がかかるので別にしてある([native/mozc-bridge](native/mozc-bridge/README.md)、[native/zenz-bridge](native/zenz-bridge/README.md))。
 
 ## 試験
 

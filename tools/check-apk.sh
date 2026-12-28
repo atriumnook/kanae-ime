@@ -11,9 +11,10 @@ permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
 
-licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary Zenz llama.cpp)
+licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary nagamochi llama.cpp)
 libraries=(libkanae_core libkanae_mozc libjnidispatch libkanae_zenz libkanae_zenz_fast)
-unzip -l "$apk" assets/zenz.gguf >/dev/null || fail "Zenz のモデルがない"
+unzip -l "$apk" assets/nagamochi.gguf >/dev/null || fail "変換モデルがない"
+if unzip -l "$apk" assets/zenz.gguf >/dev/null; then fail "前の変換モデルが残っている"; fi
 for name in "${licenses[@]}"; do
     unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
 done

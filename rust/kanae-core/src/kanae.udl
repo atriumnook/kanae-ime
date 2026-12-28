@@ -85,7 +85,7 @@ dictionary SessionUpdate {
   LanguageGuess language;
   // この時間だけ次の操作がなければ convert_live を呼ぶ。呼ばなくてよければ null
   u32? live_after_ms;
-  // Zenz が選び直した表記が入っている
+  // AI変換が選び直した表記が入っている
   boolean is_refined;
   // 変換した文節。続きを打っている間と、変換していない間は空
   sequence<SegmentView> segments;
@@ -134,7 +134,7 @@ enum MozcError { "LibraryNotFound", "VersionMismatch", "BrokenData" };
 [Error]
 enum ZenzError { "LibraryNotFound", "VersionMismatch", "BrokenModel" };
 
-// ある時点の変換の写し。Zenz が選び直している間も、入力は続けられる
+// ある時点の変換の写し。AI変換が選び直している間も、入力は続けられる
 interface Draft {
   // 計算の途中なら、やめさせる
   void stop();

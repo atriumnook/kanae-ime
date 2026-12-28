@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// 変換モデル Zenz。APK に入れる
+// 変換モデル nagamochi。APK に入れる
 val zenz = rootProject.layout.projectDirectory.dir("native/zenz-bridge")
 
 android {
@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "app.kanae.ime"
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "0.11.0"
         resValue("string", "app_name", "Kanae")
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -27,7 +27,7 @@ android {
 }
 
 val checkZenz by tasks.registering {
-    val needed = listOf("out/arm64-v8a/libkanae_zenz.so", "out/arm64-v8a/libkanae_zenz_fast.so", "model/zenz.gguf").map { zenz.file(it).asFile }
+    val needed = listOf("out/arm64-v8a/libkanae_zenz.so", "out/arm64-v8a/libkanae_zenz_fast.so", "model/nagamochi.gguf").map { zenz.file(it).asFile }
     doLast {
         for (file in needed) check(file.exists()) { "$file がない。先に native/zenz-bridge の build.sh と fetch-model.sh を動かす" }
     }

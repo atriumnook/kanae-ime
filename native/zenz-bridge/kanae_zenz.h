@@ -1,4 +1,4 @@
-// かな漢字変換用の言語モデル Zenz を、llama.cpp の CPU の計算で動かす薄い窓口。
+// かな漢字変換用の言語モデルを、llama.cpp の CPU の計算で動かす薄い窓口。
 // 文字列はすべて NUL で終わる UTF-8。同じハンドルを2つのスレッドから同時に使わないこと。
 #ifndef KANAE_ZENZ_H_
 #define KANAE_ZENZ_H_
@@ -13,7 +13,7 @@ extern "C" {
 typedef struct KanaeZenz KanaeZenz;
 
 // 境界の形を変えたら上げる。呼ぶ側は一致しなければ使わない。
-#define KANAE_ZENZ_ABI 1
+#define KANAE_ZENZ_ABI 2
 uint32_t kanae_zenz_abi(void);
 
 // model は GGUF のファイル。threads が 0 以下なら、速いコアの数から決める。読めなければ NULL。
@@ -30,13 +30,14 @@ typedef struct KanaeZenzLimit {
 // 次の3つは、できたら 1、やめたか、長すぎて入らなければ 0 を返す。
 // 前に呼んだときと同じ先頭の分は、計算を省く。
 
-// prompt の続きを text として読み、各文字について「モデルが一番ありそうと思う字」との対数確率の差を書く。
+// prompt と prefix の続きを text として読み、各文字について「モデルが一番ありそうと思う字」との対数確率の差を書く。
 // 差が 0 なら、モデルも同じ字を選ぶ。gaps は text のバイト数 + 1 個で、字の先頭のバイトの位置に値を、
 // それ以外に 0 を置く。最後の 1 個は、そこで文が終わることについての差。
-int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* text, float* gaps, KanaeZenzLimit limit);
+int kanae_zenz_read(KanaeZenz* h, const char* prompt, const char* prefix, const char* text, float* gaps,
+                    KanaeZenzLimit limit);
 
 // prompt の続きが prefix のとき、その次に各候補が来る対数確率を書く。
-// candidates は count 個を 0x1F で区切る。ends が 0 以外なら、候補のあとで文が終わることも含める。
+// candidates は count 個(8 個まで)を 0x1F で区切る。ends が 0 以外なら、候補のあとで文が終わることも含める。
 int kanae_zenz_score(KanaeZenz* h, const char* prompt, const char* prefix, const char* candidates, size_t count,
                      int ends, float* scores, KanaeZenzLimit limit);
 

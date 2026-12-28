@@ -92,7 +92,7 @@ private class RustDraft(val ffi: FfiDraft) : Draft {
 }
 
 /**
- * 端末の中で動く変換モデル Zenz。[fastLibrary] は新しい CPU 用で、この端末で動くならそちらを使う。
+ * 端末の中で動く変換モデル。[fastLibrary] は新しい CPU 用で、この端末で動くならそちらを使う。
  * 作るときにモデルを読み込む。読めなければ [app.kanae.bridge.ffi.ZenzException] を投げる。
  */
 class ZenzRefiner(library: String, fastLibrary: String, model: String) : Refiner {

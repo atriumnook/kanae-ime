@@ -213,7 +213,7 @@ private fun ConversionItems(settings: AppSettings, change: (AppSettings) -> Unit
     SwitchRow("自動大文字変換", typing.autoCapitalize, "文頭を大文字にする") { change(settings.copy(typing = typing.copy(autoCapitalize = it))) }
     SectionTitle("AI変換")
     SwitchRow(
-        "AI変換(Zenz)", settings.zenz, if (isZenzBroken) "Zenzを読み込めませんでした" else "直前の文に合う候補を優先\n※省電力モード中は停止",
+        "AI変換(nagamochi)", settings.zenz, if (isZenzBroken) "nagamochiを読み込めませんでした" else "直前の文に合う候補を優先\n※省電力モード中は停止",
     ) { change(settings.copy(zenz = it)) }
 }
 

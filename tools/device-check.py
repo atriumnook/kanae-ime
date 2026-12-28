@@ -115,7 +115,7 @@ def press_all(kana, density):
 
 
 def converted():
-    """変換が済んだこと。画面には出さず、読み上げで伝える。Zenz が選び直したときは、そちらの名前になる"""
+    """変換が済んだこと。画面には出さず、読み上げで伝える。AI変換が選び直したときは、そちらの名前になる"""
     return wait("変換の表示", lambda ns: next((n for n in ns if n.description in ("Mozc 変換", "AI 適用済み") and n.package == PACKAGE), None))
 
 
@@ -358,7 +358,7 @@ def segments():
 def zenz():
     """端末内AI: 打っている間の選び直し"""
     size, density = PHONE
-    print("AI変換(Zenz)")
+    print("AI変換(nagamochi)")
     shell("settings put global kanae_zenz_patience 60")
     try:
         open_app(size, density)

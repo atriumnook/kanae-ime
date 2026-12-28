@@ -19,11 +19,13 @@ import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
- * キーボードと設定画面で共有する変換モデル。70MB ほどあるので1つだけ読み込み、アプリが裏に回ったら手放す。
+ * キーボードと設定画面で共有する変換モデル nagamochi。80MB ほどあるので1つだけ読み込み、アプリが裏に回ったら手放す。
  * 読み込みも計算も、専用のスレッド1つで順番に行う。
  */
 internal object SharedZenz {
-    private const val MODEL = "zenz.gguf"
+    private const val MODEL = "nagamochi.gguf"
+    /** v0.10 までに取り出してある、前のモデル */
+    private const val OLD_MODEL = "zenz.gguf"
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "zenz") }
     private val main = Handler(Looper.getMainLooper())
     /** [worker] だけが触る */
@@ -60,17 +62,18 @@ internal object SharedZenz {
             ZenzRefiner("libkanae_zenz.so", "libkanae_zenz_fast.so", unpack(context).path).also { refiner = it }
         } catch (e: IOException) {
             // 空き容量が足りないときなど。次に開いたときにやり直せる
-            Log.e("Kanae", "Zenz のモデルを書き出せない", e)
+            Log.e("Kanae", "変換モデルを書き出せない", e)
             null
         } catch (e: ZenzException) {
             isBroken = true
-            Log.e("Kanae", "Zenz を使えない", e)
+            Log.e("Kanae", "変換モデルを使えない", e)
             null
         }
     }
 
     /** モデルはファイルからしか読めないので、APK から取り出す。バックアップには入らない場所に置く */
     private fun unpack(context: Context): File {
+        File(context.noBackupFilesDir, OLD_MODEL).delete()
         val size = context.assets.openFd(MODEL).use { it.length }
         val file = File(context.noBackupFilesDir, MODEL)
         if (file.length() == size) return file
