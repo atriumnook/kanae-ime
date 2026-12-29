@@ -119,7 +119,6 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions: { contents: read, actions: read }
     env:
       # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
       IMAGE: system-images;android-34;google_apis;x86_64
@@ -153,14 +152,6 @@ jobs:
           done
           tail -50 emulator.log; exit 1
       - run: python3 -u tools/device-check.py kanae.apk
-      # 一度だけの確認。デバッグビルドの v0.12 にリリースビルドを上書きし、学習が残ることを見る
-      - if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 52502987590 -R "$GITHUB_REPOSITORY" -n kanae-apk -D old
-          adb uninstall app.kanae.ime || true
-          python3 -u tools/device-check.py kanae.apk old/kanae.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with:

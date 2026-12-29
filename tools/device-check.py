@@ -219,6 +219,10 @@ def first():
 def upgrade():
     """前の版で覚えた語が、新しい版を上書きで入れても残っている"""
     print("前の版からの更新")
+    # ジェスチャーナビゲーションだと、一番下の「わ」のフリックがホームの操作に取られることがある
+    shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
+    time.sleep(10)
+    print("  ナビゲーション:", shell("settings get secure navigation_mode"))
     other = "講演" if first() != "講演" else "公園"
     open_app(*PHONE)
     choose(other)
