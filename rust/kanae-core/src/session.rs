@@ -118,6 +118,8 @@ struct Core {
     stays: bool,
     /// エンジンが最後に変換したのは、いま見せているものではない
     is_engine_ahead: bool,
+    /// 濁点と小文字を省いた読みでも引く
+    is_loose: bool,
 }
 
 /// 確定する前の状態。候補はエンジンが確定を境に忘れるので、読みと選んでいた表記だけを残す
@@ -214,6 +216,7 @@ impl InputSession {
                 history: Vec::new(),
                 stays: false,
                 is_engine_ahead: false,
+                is_loose: false,
             }),
         }
     }
@@ -601,7 +604,9 @@ impl InputSession {
     }
 
     pub fn set_loose(&self, is_loose: bool) {
-        self.lock().converter.set_loose(is_loose);
+        let mut core = self.lock();
+        core.is_loose = is_loose;
+        core.converter.set_loose(is_loose);
     }
 
     pub fn undo_learning(&self) -> bool {
@@ -958,10 +963,38 @@ impl Core {
     fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
         self.is_engine_ahead = false;
         let mut segments = self.converter.convert(reading, sizes)?;
+        if self.is_loose && segments.iter().any(is_guess) {
+            segments = self.convert_as_typed(reading, sizes).unwrap_or(segments);
+        }
         let is_whole = segments.len() == 1;
         for Segment { reading, entries } in &mut segments {
             self.supplement.add(reading, is_whole, entries);
             self.add_pins(reading, entries);
+        }
+        Some(segments)
+    }
+
+    /// 打っていない濁点や小文字が勝手に付かないよう、区切りと1番目は打ったとおりの読みで決め、
+    /// 省いたとみなした語は2番目からに回す
+    fn convert_as_typed(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+        self.converter.set_loose(false);
+        let typed = self.converter.convert(reading, sizes);
+        self.converter.set_loose(true);
+        let typed = typed?;
+        let sizes: Vec<_> = typed.iter().map(|s| s.reading.chars().count()).collect();
+        // 確定で使う番号は最後の変換のものなので、省いた読みの語も入る変換をあとにする
+        let mut segments = self.converter.convert(reading, &bytes(&sizes)?)?;
+        if segments.len() != typed.len() {
+            return None;
+        }
+        for (segment, typed) in segments.iter_mut().zip(typed) {
+            let first = typed.entries.into_iter().next()?;
+            let entries = &mut segment.entries;
+            let first = match entries.iter().position(|e| e.surface == first.surface) {
+                Some(at) => entries.remove(at),
+                None => Entry { id: None, ..first },
+            };
+            entries.insert(0, first);
         }
         Some(segments)
     }
@@ -1553,6 +1586,12 @@ fn utf16_len(choices: &[Choice]) -> u32 {
 }
 
 /// 濁点・半濁点・小文字キー。標準的なフリック入力と同じ順に巡回する。
+/// 打ったとおりの読みではない語が、1番目に来ている
+fn is_guess(segment: &Segment) -> bool {
+    let first = segment.entries.first();
+    first.is_some_and(|e| e.kind == CandidateKind::Correction)
+}
+
 fn next_modified(c: char) -> char {
     const CYCLES: &[&str] = &[
         "かが",
@@ -1595,4 +1634,98 @@ fn next_modified(c: char) -> char {
             })
         })
         .unwrap_or(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「だいかく」を、省いた読みでも引くなら「大学」、引かないなら「大」「角」と変換する
+    #[derive(Default)]
+    struct Fake {
+        is_loose: bool,
+        committed: Arc<Mutex<Vec<i32>>>,
+    }
+
+    fn entry(id: i32, surface: &str, kind: CandidateKind) -> Entry {
+        Entry {
+            id: Some(id),
+            ..Entry::own(surface, kind)
+        }
+    }
+
+    impl Converter for Fake {
+        fn kind(&self) -> ConverterKind {
+            ConverterKind::Mozc
+        }
+        fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+            use CandidateKind::{Correction, Dictionary};
+            assert_eq!(reading, "だいかく");
+            let segment = |reading: &str, entries| Segment {
+                reading: reading.into(),
+                entries,
+            };
+            Some(match (self.is_loose, sizes) {
+                (true, []) => vec![segment(reading, vec![entry(0, "大学", Correction)])],
+                (true, _) => vec![
+                    segment("だい", vec![entry(0, "大", Dictionary)]),
+                    segment(
+                        "かく",
+                        vec![entry(0, "学", Correction), entry(1, "角", Dictionary)],
+                    ),
+                ],
+                (false, _) => vec![
+                    segment("だい", vec![entry(0, "大", Dictionary)]),
+                    segment("かく", vec![entry(0, "角", Dictionary)]),
+                ],
+            })
+        }
+        fn predict(&mut self, _: &str) -> Vec<Entry> {
+            Vec::new()
+        }
+        fn commit_conversion(&mut self, ids: &[i32]) {
+            *self.committed.lock().unwrap() = ids.to_vec();
+        }
+        fn commit_prediction(&mut self, _: i32) {}
+        fn commit_text(&mut self, _: &str, _: &str, _: bool) {}
+        fn undo_learning(&mut self) {}
+        fn forget(&mut self, _: &str, _: &str) {}
+        fn set_words(&mut self, _: &[UserWord]) -> usize {
+            0
+        }
+        fn reading_of(&mut self, _: &str) -> Option<String> {
+            None
+        }
+        fn reset_context(&mut self) {}
+        fn set_private(&mut self, _: bool) {}
+        fn set_loose(&mut self, is_loose: bool) {
+            self.is_loose = is_loose;
+        }
+        fn save(&mut self) {}
+        fn clear_learning(&mut self) {}
+    }
+
+    #[test]
+    fn never_adds_marks_that_were_not_typed() {
+        let fake = Fake::default();
+        let committed = fake.committed.clone();
+        let s = InputSession::with(Box::new(fake));
+        s.set_loose(true);
+        s.set_live(LiveSettings {
+            enabled: true,
+            delay_ms: 250,
+            min_chars: 3,
+        });
+        s.input_kana("た".into());
+        s.toggle_modifier();
+        for c in ["い", "か", "く"] {
+            s.input_kana(c.into());
+        }
+        assert_eq!(s.convert_live().composing, "大角", "自動変換");
+        assert_eq!(s.next_candidate().composing, "大角", "変換キー");
+        let u = s.focus_segment(true);
+        assert_eq!(u.candidates[1].surface, "学", "省いたとみなした語も選べる");
+        assert_eq!(s.commit().committed, "大角");
+        assert_eq!(*committed.lock().unwrap(), [0, 1], "選んだ語を学習する");
+    }
 }

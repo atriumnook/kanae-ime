@@ -278,6 +278,19 @@ def mozc():
     tap(candidate("学校"))
     expect_text(0, "学校")
 
+    print("打っていない濁点を、勝手に付けない")
+    open_app(size, density)
+    press_all("た", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("いかく", density)
+    for step in ("自動変換", "変換キー"):
+        if step == "変換キー":
+            tap(key("空白"))
+        time.sleep(3)
+        text = wait("欄1", lambda ns: fields(ns) and fields(ns)[0].text)
+        assert text and "学" not in text, f"{step}で、打っていない濁点が付いた: {text}"
+        print(f"  {step}: {text}")
+
     print("学習と取り消し")
     open_app(size, density)
 
