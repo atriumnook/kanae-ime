@@ -842,14 +842,15 @@ def wide_keys(size, density):
     open_app(size, density, landscape=True)
     tap(key("フル配列に切り替え"))
     key("Tab")
-    pitch = (key("p").box[0] - key("q").box[0]) / 9 * 160 / density
-    print(f"  フル配列のキーの間隔 {pitch:.0f}dp")
-    assert 85 < pitch < 100, "PC のキーの間隔から離れている"
+    # wm size で頼んだ大きさどおりとは限らないので、画面の幅との比で見る
+    pitch, width = (key("p").box[0] - key("q").box[0]) / 9, max(n.box[2] for n in screen())
+    print(f"  フル配列のキーの間隔 {pitch:.0f}px、画面の幅 {width}px")
+    assert abs(width / pitch - 14) < 0.2, "横に14個分の並びになっていない"
     shoot("tablet-wide")
     for c in ("r", "a", "長音", "m", "e", "n", "n"):
         tap(key(c))
-    tap(candidate("ラーメン"))
     expect_text(0, "ラーメン")
+    tap(key("確定"))
     tap(key("分割配列に切り替え"))
     key("フル配列に切り替え")
 
