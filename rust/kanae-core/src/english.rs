@@ -45,7 +45,7 @@ fn starting_with(prefix: &str) -> &'static [Word] {
     &words[start..start + len]
 }
 
-fn has_prefix(word: &str, prefix: &str) -> bool {
+pub(crate) fn has_prefix(word: &str, prefix: &str) -> bool {
     word.get(..prefix.len())
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }
@@ -58,6 +58,16 @@ fn find(word: &str) -> Option<&'static Word> {
 
 pub(crate) fn is_word(word: &str) -> bool {
     find(word).is_some()
+}
+
+/// 英単語か、その打ちかけ
+pub(crate) fn is_prefix(typed: &str) -> bool {
+    !starting_with(typed).is_empty()
+}
+
+/// 1か所直せば英単語になるか。1000回ほど辞書を引くので、打鍵ごとに何度も呼ばない
+pub(crate) fn is_misspelled(typed: &str) -> bool {
+    typed.len() <= MAX_WORD && !corrections(typed).is_empty()
 }
 
 /// `word` の続きと、間違いを直したもの。`own` は自分で登録した語で、当てはまれば先に出す

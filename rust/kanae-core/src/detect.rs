@@ -3,10 +3,19 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
+use crate::english;
 use crate::romaji::{Table, parse};
 
 /// ローマ字としても読めてしまうが、英語として打つことが多い語
 const ENGLISH_WORDS: &str = include_str!("../data/english_words.txt");
+/// 2列目が、技術用語や商品名の英字の表記
+const ENGLISH_TERMS: &str = include_str!("../data/english_terms.tsv");
+
+/// 読めない綴りがあっても、かながこの数だけあれば、日本語の打ち間違いとみなす。
+/// 読めない英字1つにつき、かなが `KANA_PER_LETTER` 以上あることも条件にする。
+/// 英単語の打ち間違いと未知の英単語が日本語に化けず、短い文節の打ち間違いも拾える値を、例文で測って決めた
+const MIN_KANA: usize = 4;
+const KANA_PER_LETTER: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageGuess {
@@ -26,11 +35,24 @@ fn english_words() -> &'static HashSet<&'static str> {
     })
 }
 
-pub fn detect_language(input: String) -> LanguageGuess {
-    guess(&Table::builtin(), &input)
+fn english_terms() -> &'static [&'static str] {
+    static T: OnceLock<Vec<&'static str>> = OnceLock::new();
+    T.get_or_init(|| {
+        ENGLISH_TERMS
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| l.split('\t').nth(1))
+            .collect()
+    })
 }
 
-pub(crate) fn guess(table: &Table, input: &str) -> LanguageGuess {
+pub fn detect_language(input: String) -> LanguageGuess {
+    guess(&Table::builtin(), &[], "", &input)
+}
+
+/// `input` がどちらの言語か。`before` はその前に続いている、かなに決まった部分。
+/// `own` は自分で登録した英字の語
+pub(crate) fn guess(table: &Table, own: &[String], before: &str, input: &str) -> LanguageGuess {
     if !input.chars().any(|c| c.is_ascii_alphabetic()) {
         return LanguageGuess::Undecided;
     }
@@ -42,11 +64,39 @@ pub(crate) fn guess(table: &Table, input: &str) -> LanguageGuess {
         return LanguageGuess::English;
     }
     let parsed = parse(table, input);
-    if parsed.unreadable {
-        LanguageGuess::English
+    if parsed.unreadable > 0 {
+        let kana = count_kana(before) + count_kana(&parsed.kana);
+        let has_enough_kana = kana >= MIN_KANA.max(parsed.unreadable * KANA_PER_LETTER);
+        if has_enough_kana && !is_like_english(own, before.is_empty(), input) {
+            LanguageGuess::Japanese
+        } else {
+            LanguageGuess::English
+        }
     } else if parsed.kana.is_empty() {
         LanguageGuess::Undecided
     } else {
         LanguageGuess::Japanese
     }
+}
+
+/// 拍の数に近づけるため、小さい字は数えない
+fn count_kana(text: &str) -> usize {
+    let is_kana =
+        |c: &char| !c.is_ascii() && c.is_alphabetic() && !"ぁぃぅぇぉゃゅょゎ".contains(*c);
+    text.chars().filter(is_kana).count()
+}
+
+/// ローマ字として読めない `input` を、英語として打っていそうか
+fn is_like_english(own: &[String], is_whole: bool, input: &str) -> bool {
+    if input.contains(|c: char| c.is_ascii_uppercase()) || english::is_word(input) {
+        return true;
+    }
+    // 日本語の途中なら、たまたま英単語の始まりや打ち間違いと重なっただけとみなす
+    is_whole
+        && (english::is_prefix(input)
+            || own.iter().any(|w| english::has_prefix(w, input))
+            || english_terms()
+                .iter()
+                .any(|w| english::has_prefix(w, input))
+            || english::is_misspelled(input))
 }

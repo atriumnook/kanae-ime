@@ -569,3 +569,76 @@ fn katakana_words_offer_their_english_spelling() {
     let u = kana(&s, "さーばー");
     assert!(position(&u, "server") <= 1, "{:?}", u.candidates);
 }
+
+// ---- ローマ字の打ち間違い ----
+
+#[test]
+fn a_typo_leaves_only_the_unreadable_letter() {
+    let s = session();
+    let u = ascii(&s, "kyouhakypotoniikimasu");
+    assert_eq!(u.composing, "きょうはkyぽとにいきます");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+}
+
+/// 空白キーは、英字のまま確定せずに変換する
+#[test]
+fn space_converts_around_a_typo() {
+    let s = session();
+    let u = ascii(&s, "kyouhaiitenkdesu");
+    assert_eq!(u.composing, "きょうはいいてんkです");
+    let u = s.next_candidate();
+    assert_eq!((u.committed.as_str(), u.phase), ("", Phase::Converting));
+    assert!(u.composing.starts_with("今日はいい"), "{}", u.composing);
+}
+
+/// 間違えた所まで消せば、残った子音の続きから打ち直せる
+#[test]
+fn a_typo_can_be_fixed_after_deleting_back_to_it() {
+    let s = session();
+    ascii(&s, "kyouhaiitenkdesu");
+    s.backspace();
+    assert_eq!(s.backspace().composing, "きょうはいいてんk");
+    let u = ascii(&s, "idesu");
+    assert_eq!(u.composing, "きょうはいいてんきです");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+    // 消したあとにもう一度間違えても、同じ文の続きとみなす
+    s.backspace();
+    s.backspace();
+    let u = ascii(&s, "dsu");
+    assert_eq!(u.composing, "きょうはいいてんきdす");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+}
+
+#[test]
+fn a_typo_is_not_learned() {
+    let s = session();
+    ascii(&s, "kyouhaiitenkdesu");
+    s.commit();
+    assert!(!s.undo_learning());
+    ascii(&s, "kyouhaiitenkdesu");
+    s.next_candidate();
+    s.commit();
+    assert!(!s.undo_learning());
+    ascii(&s, "kyouhaiitenkidesu");
+    s.commit();
+    assert!(s.undo_learning());
+}
+
+/// 知らない英単語を日本語とみなしても、綴りは見える所に出す。登録してあれば英語とみなす
+#[test]
+fn unknown_english_is_offered_as_typed_until_registered() {
+    let s = session();
+    let word = "sakuraqkana";
+    let u = ascii(&s, word);
+    assert_eq!(u.language, LanguageGuess::Japanese);
+    assert!(position(&u, word) <= 4, "{:?}", u.candidates);
+    s.reset();
+    s.set_words(vec![UserWord {
+        reading: "さくら".into(),
+        surface: "SakuraqKana".into(),
+        pos: "名詞".into(),
+    }]);
+    let u = ascii(&s, word);
+    assert_eq!(u.language, LanguageGuess::English);
+    assert_eq!(u.composing, word);
+}

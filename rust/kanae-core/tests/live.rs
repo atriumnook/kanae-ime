@@ -65,6 +65,13 @@ fn table_of_inputs_and_what_the_screen_shows() {
         ("kyouhat_", "今日はt", "きょうはt", Live),
         ("kyoukon_", "今日こn", "きょうこn", Live),
         ("kyoukonki_", "今日今期", "きょうこんき", Live),
+        // ローマ字: 打ち間違いで読めない綴りがあっても、前後は変換する
+        (
+            "kyouhaiitenkdesu_",
+            "今日はいいてんkです",
+            "きょうはいいてんkです",
+            Live,
+        ),
         // 英語は変換しない
         ("Kotlin_", "Kotlin", "", Typing),
         // 空白キーは、見えている変換のまま文節を選べる状態に入る
