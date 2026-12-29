@@ -91,6 +91,10 @@ class SettingsActions(
     val openLayouts: () -> Unit = {},
     val clearLearning: () -> Unit = {},
     val readSpeed: () -> Unit = {},
+    /** 入力の遅延のほかに、AI変換の時間、メモリ、電池も写す */
+    val copySpeed: () -> Unit = {},
+    /** 消して、ここから測り直す */
+    val clearSpeed: () -> Unit = {},
     val copyCrashes: () -> Unit = {},
     val clearCrashes: () -> Unit = {},
 )
@@ -263,6 +267,10 @@ private fun OtherItems(typing: TypingSettings, change: (TypingSettings) -> Unit,
     val speed = status.speed
     PlainRow("入力の遅延", if (speed == null) "計測データなし" else "中央値 ${speed.median} ms、95% ${speed.slow} ms(直近${speed.count}回)") {
         TextButton(actions.readSpeed) { Text("更新") }
+    }
+    PlainRow("計測結果", "入力内容は含まれません") {
+        TextButton(actions.copySpeed) { Text("コピー") }
+        TextButton(actions.clearSpeed) { Text("リセット") }
     }
     PlainRow("クラッシュログ", "${status.crashes}件(入力内容は含まれません)") {
         if (status.crashes > 0) {

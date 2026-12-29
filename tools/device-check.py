@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
-使い方: tools/device-check.py <apk>
+使い方: tools/device-check.py <apk> [<前の版のapk>]
+前の版を渡すと、前の版で覚えた学習が、上書きで更新したあとも残ることだけを確かめる。
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import base64
@@ -199,6 +200,47 @@ def start():
     print("  選んだあとは、案内が消えてキーボードが出る")
 
 
+def choose(text):
+    press_all("こうえん", PHONE[1])
+    tap(key("空白"))
+    tap(candidate(text))
+
+
+def first():
+    """欄を空にしてから変換し、先頭の候補を見る"""
+    open_app(*PHONE)
+    press_all("こうえん", PHONE[1])
+    time.sleep(1)
+    tap(key("空白"))
+    time.sleep(1)
+    return fields(screen())[0].text
+
+
+def upgrade():
+    """前の版で覚えた語が、新しい版を上書きで入れても残っている"""
+    print("前の版からの更新")
+    # ジェスチャーナビゲーションだと、一番下の「わ」のフリックがホームの操作に取られることがある
+    shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
+    time.sleep(10)
+    print("  ナビゲーション:", shell("settings get secure navigation_mode"))
+    other = "講演" if first() != "講演" else "公園"
+    open_app(*PHONE)
+    choose(other)
+    assert first() == other, "前の版で学習していない"
+    # Mozc は、キーボードを閉じたときに学習を書き出す
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+
+    def version():
+        return shell(f"dumpsys package {PACKAGE} | grep -m1 versionName").strip()
+
+    before = version()
+    print(adb("install", "-r", "-t", sys.argv[1]))
+    after = first()
+    assert after == other, f"更新したら学習が消えた: {after}"
+    print(f"  {before} → {version()}: {after} のまま")
+
+
 def mozc():
     """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動や更新のあとの学習"""
     size, density = PHONE
@@ -237,20 +279,6 @@ def mozc():
 
     print("学習と取り消し")
     open_app(size, density)
-
-    def choose(text):
-        press_all("こうえん", density)
-        tap(key("空白"))
-        tap(candidate(text))
-
-    def first():
-        # 欄を空にしてから変換し、先頭の候補を見る
-        open_app(size, density)
-        press_all("こうえん", density)
-        time.sleep(1)
-        tap(key("空白"))
-        time.sleep(1)
-        return fields(screen())[0].text
 
     before = first()
     other = "講演" if before != "講演" else "公園"
@@ -731,6 +759,28 @@ def look():
         shoot(f"look-{name}")
 
 
+def speed():
+    """打ったあと、計測結果をコピーして欄に貼り、中身を見る"""
+    size, density = PHONE
+    print("計測結果")
+    open_app(size, density)
+    press_all("かなかな", density)
+    tap(key("空白"))
+    tap(key("確定"))
+    settings_item(size, "その他", "計測結果")
+    tap(min((n for n in screen() if n.text == "コピー" and n.package == PACKAGE), key=lambda n: n.box[1]))
+    shoot("speed")
+    # 欄は上にあるので、タブを開き直して先頭に戻す
+    open_tab("外観")
+    open_tab("その他")
+    tap(wait("テキストの欄", lambda ns: fields(ns))[0])
+    shell("input keyevent KEYCODE_PASTE")
+    text = wait("貼った計測結果", lambda ns: next((n.text for n in fields(ns) if "計測時間" in n.text), None))
+    print(text)
+    assert "計測データなし" not in text.split("入力の遅延")[1].splitlines()[0], "打ったのに、遅延を測れていない"
+    assert "かな" not in text and "仮名" not in text, "打った文字が入っている"
+
+
 def troubles():
     """わざと落とし、記録が残って、打った文字が入らないことを見る"""
     size, density = PHONE
@@ -743,8 +793,9 @@ def troubles():
     open_app(size, density)
     press_all("か", density)
     tap(key("確定"))
-    settings_item(size, "その他", "クラッシュログ")
-    shown("1件(入力内容は含まれません)")
+    # 行の下の端まで画面に入れる
+    note = "1件(入力内容は含まれません)"
+    settings_item(size, "その他", note, lambda ns: next((n for n in ns if n.text == note and n.package == PACKAGE), None))
     shoot("troubles")
     tap(shown("削除"))
     shown("0件(入力内容は含まれません)")
@@ -933,13 +984,15 @@ def crashed():
 
 def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
-    print(adb("install", "-r", "-t", sys.argv[1]))
+    print(adb("install", "-r", "-t", sys.argv[-1]))
     shell("settings put secure show_ime_with_hard_keyboard 1")
     settle()
     shell("logcat -c")
     try:
+        everything = (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, speed, troubles, locked)
+        checks = (start, upgrade) if len(sys.argv) > 2 else everything
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in checks if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

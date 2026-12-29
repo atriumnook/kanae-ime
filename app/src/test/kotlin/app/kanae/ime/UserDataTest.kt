@@ -80,5 +80,7 @@ class UserDataTest {
         assertEquals(KeyTimer.Summary(100, 51, 96), timer.summary())
         repeat(500) { timer.add(7) }
         assertEquals(KeyTimer.Summary(200, 7, 7), timer.summary())
+        timer.clear()
+        assertNull(timer.summary())
     }
 }
