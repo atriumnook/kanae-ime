@@ -642,3 +642,63 @@ fn unknown_english_is_offered_as_typed_until_registered() {
     assert_eq!(u.language, LanguageGuess::English);
     assert_eq!(u.composing, word);
 }
+
+#[test]
+fn caret_moves_inside_the_reading_and_edits_there() {
+    let s = session();
+    kana(&s, "きう");
+    let u = s.move_caret(-1);
+    assert_eq!((u.composing.as_str(), u.caret), ("きう", Some(1)));
+    let u = kana(&s, "よ");
+    assert_eq!((u.composing.as_str(), u.caret), ("きよう", Some(2)));
+    let u = s.toggle_modifier();
+    assert_eq!((u.composing.as_str(), u.caret), ("きょう", Some(2)));
+    assert_eq!(surfaces(&u)[0], "今日");
+    // 末尾まで戻ると、ふつうの入力に戻る
+    assert_eq!(s.move_caret(5).caret, None);
+    assert_eq!(kana(&s, "と").composing, "きょうと");
+}
+
+#[test]
+fn caret_stops_at_both_ends_and_backspace_deletes_before_it() {
+    let s = session();
+    kana(&s, "あきう");
+    assert_eq!(s.move_caret(-1).caret, Some(2));
+    let u = s.backspace();
+    assert_eq!((u.composing.as_str(), u.caret), ("あう", Some(1)));
+    assert_eq!(s.move_caret(-9).caret, Some(0));
+    assert_eq!(s.backspace().composing, "あう");
+    assert_eq!(s.commit().committed, "あう");
+}
+
+#[test]
+fn romaji_can_be_inserted_at_the_caret() {
+    let s = session();
+    ascii(&s, "kixu");
+    s.reset();
+    ascii(&s, "kiu");
+    s.move_caret(-1);
+    let u = ascii(&s, "ny");
+    assert_eq!((u.composing.as_str(), u.caret), ("きnyう", Some(3)));
+    let u = ascii(&s, "o");
+    assert_eq!((u.composing.as_str(), u.caret), ("きにょう", Some(3)));
+}
+
+#[test]
+fn converting_and_undo_take_the_whole_reading() {
+    let s = session();
+    kana(&s, "きょう");
+    s.move_caret(-2);
+    let u = s.next_candidate();
+    assert_eq!((u.composing.as_str(), u.caret), ("今日", None));
+    // 変換中は動かない
+    assert_eq!(s.move_caret(-1).phase, Phase::Converting);
+    s.commit();
+    assert_eq!(s.undo_commit().unwrap().composing, "今日");
+    s.cancel();
+    s.move_caret(-1);
+    assert_eq!(s.choose_candidate(0).committed, "今日");
+    // 英語と判定した綴りの中は動かない
+    ascii(&s, "github");
+    assert_eq!(s.move_caret(-1).caret, None);
+}

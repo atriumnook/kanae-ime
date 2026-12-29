@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -18,18 +20,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
- * 5列×4段。中央3列が文字、左列が切り替えとカーソル、右列が編集。
- * 日本語・英字・数字で、同じ場所に同じ役割を置く。
+ * 5列×4段。中央3列が文字、左列が切り替え、右列が編集。
+ * 日本語・英字・数字で、同じ場所に同じ役割を置く。左列の上2つは、打っている間と変換中で役割が変わる。
  */
 @Composable
-internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> Unit, keyHeight: Dp, taps: MultiTap = remember { MultiTap() }) {
+internal fun FlickKeyboard(
+    state: KeyboardUiState,
+    onKeyAction: (KeyAction) -> Unit,
+    keyHeight: Dp,
+    taps: MultiTap = remember { MultiTap() },
+    /** 両端の列の幅の、文字のキーに対する割合 */
+    side: Float = SIDE_COLUMN,
+    /** 文字と右列の間と、変換と確定の間に足すすき間 */
+    safeGap: Dp = 0.dp,
+) {
     val onAction: (KeyAction) -> Unit = { taps.stop(); onKeyAction(it) }
     val pad = when {
         state.pane != Pane.NUMBERS -> if (state.layout == KeyboardLayout.FLICK_LATIN) FlickPad.LATIN else FlickPad.KANA
@@ -38,10 +47,11 @@ internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> U
     Row(Modifier.fillMaxWidth().height(keyHeight * 4)) {
         // 配列が変わったら別のキーとして作り直し、押しかけの指で次の配列の文字を打たせない
         key(pad) {
-            Column(Modifier.weight(SIDE_COLUMN)) { LeftKeys(state, pad, onAction) }
+            Column(Modifier.weight(side)) { LeftKeys(state, pad, onAction) }
             Column(Modifier.weight(TEXT_COLUMNS)) { TextKeys(state, pad, taps, onAction, onKeyAction) }
         }
-        Column(Modifier.weight(SIDE_COLUMN)) {
+        if (safeGap > 0.dp) Spacer(Modifier.width(safeGap))
+        Column(Modifier.weight(side)) {
             BackspaceKey(onAction, Modifier.weight(1f))
             SpaceKey(
                 {
@@ -53,7 +63,7 @@ internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> U
                 Modifier.weight(1f),
                 KeyStyle.FUNCTION,
             )
-            TapKey(state.enterDescription, KeyStyle.ACCENT, { onAction(KeyAction.Enter) }, Modifier.weight(2f), sound = KeySound.ENTER) {
+            TapKey(state.enterDescription, KeyStyle.ACCENT, { onAction(KeyAction.Enter) }, Modifier.weight(2f).padding(top = safeGap), sound = KeySound.ENTER) {
                 state.enterLabel?.let { label -> FunctionLabel(label, it) } ?: KeyIconImage(KeyIcon.ENTER, it)
             }
         }
@@ -62,15 +72,13 @@ internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> U
 
 private const val SIDE_COLUMN = 0.85f
 private const val TEXT_COLUMNS = 3f
-/** 横に並べる数字キーを、かなのキーと同じ幅にするための割合 */
-internal const val NUMBERS_SHARE = TEXT_COLUMNS / (TEXT_COLUMNS + SIDE_COLUMN * 2)
 
-/** かなや英字の12キーと並べて出す数字 */
+/** かなや英字の12キーと並べて出す数字。広いので、払うと入る記号も下に書く */
 @Composable
 internal fun NumberKeys(state: KeyboardUiState, onAction: (KeyAction) -> Unit) = Column {
     numberRows(state).forEach { row ->
         Row(Modifier.weight(1f)) {
-            row.forEach { key -> TextKey(key, { onAction(textAction(it, FlickPad.NUMBERS, state)) }, Modifier.weight(1f), latin = false) }
+            row.forEach { key -> TextKey(key, { onAction(textAction(it, FlickPad.NUMBERS, state)) }, Modifier.weight(1f), latin = false, listsFlicks = true) }
         }
     }
 }
@@ -81,9 +89,24 @@ private enum class FlickPad { KANA, LATIN, NUMBERS }
 
 @Composable
 private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction: (KeyAction) -> Unit) {
+    if (!state.isDirectInput) {
+        val key = Modifier.weight(1f)
+        when {
+            state.isConverting -> FunctionKey("読み", "読みに戻す", key) { onAction(KeyAction.BackToReading) }
+            state.isComposing -> FunctionKey("カナ", "カタカナにする", key) { onAction(KeyAction.Katakana) }
+            else -> TapKey("確定を取り消す", KeyStyle.FUNCTION, { onAction(KeyAction.UndoCommit) }, key) {
+                KeyIconImage(KeyIcon.UNDO, if (state.canUndoCommit) it else it.copy(alpha = 0.4f))
+            }
+        }
+        if (state.isConverting) FunctionKey("前候補", "前の候補", key) { onAction(KeyAction.PreviousCandidate) }
+        else FunctionKey("記号", SYMBOLS_KEY, key, waits = true) { onAction(KeyAction.ShowPane(Pane.SYMBOLS)) }
+        FunctionKey("あa1", KINDS_KEY, key, waits = true) { onAction(KeyAction.NextKind) }
+        FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, key) { onAction(KeyAction.ToggleLanguage) }
+        return
+    }
+    // 数字やパスワードの欄には変換も言語もないので、カーソルを動かすキーを置く
     if (pad == FlickPad.NUMBERS) {
-        val label = if (state.isJapanese && !state.isDirectInput) "あ" else "ABC"
-        FunctionKey(label, "文字に戻る", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.LETTERS)) }
+        FunctionKey("ABC", "文字に戻る", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.LETTERS)) }
     } else {
         FunctionKey("123", "数字に切り替え", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
     }
@@ -92,13 +115,9 @@ private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction
             onAction(horizontalArrow(direction, state.isConverting))
         }
     }
-    when {
-        // 数字の欄には言語も絵文字も要らないので、残りの3つを広げる
-        state.isDirectInput -> Unit
-        pad == FlickPad.NUMBERS -> FunctionKey(KeyIcon.EMOJI, SYMBOLS_KEY, Modifier.weight(1f)) { onAction(KeyAction.ShowPane(Pane.SYMBOLS)) }
-        else -> FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, Modifier.weight(1f)) { onAction(KeyAction.ToggleLanguage) }
-    }
 }
+
+internal const val KINDS_KEY = "日本語、数字、英字の切り替え"
 
 @Composable
 private fun ColumnScope.TextKeys(
@@ -109,6 +128,7 @@ private fun ColumnScope.TextKeys(
     /** 続けて押しているかの記録を保ったまま送る */
     onTap: (KeyAction) -> Unit,
 ) {
+    val marks = LocalTyping.current.flickMarks && pad == FlickPad.KANA
     val multiTap = LocalTyping.current.multiTap && pad != FlickPad.NUMBERS
     val upper = pad == FlickPad.LATIN && state.shift != Shift.OFF
     val textKey: @Composable (FlickKey, Modifier) -> Unit = { key, modifier ->
@@ -120,7 +140,7 @@ private fun ColumnScope.TextKeys(
                 multiTap && text == shown.center -> onTap(textAction(text, pad, state))
                 else -> onAction(textAction(text, pad, state))
             }
-        }, modifier, pad == FlickPad.LATIN)
+        }, modifier, pad == FlickPad.LATIN, marks && key != PUNCTUATION_KEY)
     }
     val rows = when (pad) {
         FlickPad.KANA -> KANA_KEYS
@@ -130,7 +150,9 @@ private fun ColumnScope.TextKeys(
     rows.forEach { row -> Row(Modifier.weight(1f)) { row.forEach { textKey(it, Modifier.weight(1f)) } } }
     when (pad) {
         FlickPad.KANA -> Row(Modifier.weight(1f)) {
-            FunctionKey("゛゜小", "濁点・半濁点・小文字", Modifier.weight(1f)) { onAction(KeyAction.Modifier) }
+            TapKey("濁点・半濁点・小文字", KeyStyle.FUNCTION, { onAction(KeyAction.Modifier) }, Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { VoiceMarks(it); FunctionLabel("小", it) }
+            }
             textKey(WA_KEY, Modifier.weight(1f))
             textKey(PUNCTUATION_KEY, Modifier.weight(1f))
         }
@@ -152,19 +174,25 @@ private fun textAction(text: String, pad: FlickPad, state: KeyboardUiState): Key
 }
 
 @Composable
-private fun TextKey(key: FlickKey, onText: (String) -> Unit, modifier: Modifier, latin: Boolean) {
+private fun TextKey(
+    key: FlickKey, onText: (String) -> Unit, modifier: Modifier, latin: Boolean, marks: Boolean = false, listsFlicks: Boolean = false,
+) {
     val guide = LocalTyping.current.flickGuide
-    FlickKeyCap(key, onText, modifier) { preview, color ->
+    FlickKeyCap(key, onText, modifier, marks) { preview, color ->
         if (preview != null) {
             Text(preview, color = color, fontSize = 28.sp)
+        } else if (listsFlicks) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(key.center, color = color, fontSize = 21.sp, lineHeight = 24.sp, maxLines = 1)
+                val others = listOfNotNull(key.left, key.up, key.right, key.down)
+                if (others.isNotEmpty()) Text(
+                    others.joinToString(""), color = color.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 0.08.em, lineHeight = 13.sp, maxLines = 1,
+                )
+            }
         } else if (!guide) {
             val label = key.loneLabel()
-            // 全角の句読点は右半分が空いているので、詰めて書く
-            val text = buildAnnotatedString {
-                append(label)
-                if (key == PUNCTUATION_KEY) addStyle(SpanStyle(letterSpacing = (-0.4).em), 0, 2)
-            }
-            Text(text, color = color, fontSize = if (label.length == 1) 21.sp else 17.sp, maxLines = 1)
+            if (key == PUNCTUATION_KEY) PunctuationMarks(color)
+            else Text(label, color = color, fontSize = if (label.length == 1) 21.sp else 17.sp, maxLines = 1)
         } else {
             Box(Modifier.fillMaxSize().padding(3.dp)) {
                 // 英字は g や j が下へはみ出すので、下の数字に重ならないよう小さくして少し上げる
@@ -204,7 +232,7 @@ private fun FunctionKey(
 
 @Composable
 private fun FunctionLabel(label: String, color: Color) =
-    Text(label, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    Text(label, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
 
 @Composable
 private fun FunctionKey(

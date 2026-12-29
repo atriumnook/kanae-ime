@@ -92,6 +92,7 @@ import app.kanae.ui.SegmentItem
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SplitMode
 import app.kanae.ui.SymbolBook
+import app.kanae.ui.Tool
 import app.kanae.ui.TypingSettings
 import app.kanae.ui.chosen
 import app.kanae.ui.kanaeTypography
@@ -200,7 +201,7 @@ class KeyboardViewTest {
 
     @Test fun `読み上げのメニューから、滑らせる操作と長押しができる`() {
         show(KeyboardUiState())
-        assertEquals(listOf("き", "く", "け", "こ"), spokenActions("か").map { it.label })
+        assertEquals(listOf("き", "く", "け", "こ", "が"), spokenActions("か").map { it.label })
         speak("か", "け"); speak("空白", "カーソルを左へ"); speak("削除", "1語消す")
         assertEquals(listOf(KeyAction.Kana("け"), KeyAction.MoveCursor(Direction.LEFT), KeyAction.DeleteWord), actions)
         assertTrue(spokenActions("濁点・半濁点・小文字").isEmpty())
@@ -257,7 +258,8 @@ class KeyboardViewTest {
             touch("日本語と英字の切り替え") { down(center); up() }
             when (layout) {
                 KeyboardLayout.FLICK_KANA, KeyboardLayout.FLICK_LATIN -> touch("QWERTYに切り替え") { down(center); up() }
-                KeyboardLayout.FULL_QWERTY -> touch("12キーに切り替え") { down(center); up() }
+                // ツールバーのほかに、キーの段にもある
+                KeyboardLayout.FULL_QWERTY -> rule.onAllNodesWithContentDescription("12キーに切り替え").onLast().tap()
                 KeyboardLayout.SPLIT_QWERTY, KeyboardLayout.WIDE_QWERTY -> actions += KeyAction.ToggleQwerty
             }
             assertEquals("$layout", listOf(KeyAction.ToggleLanguage, KeyAction.ToggleQwerty), actions)
@@ -287,9 +289,11 @@ class KeyboardViewTest {
     }
 
     @Test fun `変換中は矢印が区切り、空白のスワイプが文節の移動になる`() {
-        show(KeyboardUiState(isComposing = true, isConverting = true))
+        show(KeyboardUiState(layout = KeyboardLayout.SPLIT_QWERTY, isTablet = true, isComposing = true, isConverting = true), widthDp = 360)
         touch("文節を短く") { down(center); up() }
         touch("文節を長く") { down(center); up() }
+        state = KeyboardUiState(isComposing = true, isConverting = true)
+        rule.waitForIdle()
         flick("空白", 30f, 0f)
         assertEquals(
             listOf(KeyAction.ResizeSegment(longer = false), KeyAction.ResizeSegment(longer = true), KeyAction.FocusSegment(forward = true)),
@@ -313,7 +317,7 @@ class KeyboardViewTest {
         var text = ""
         override fun commit(text: String) { this.text += text }
         var pending = ""
-        override fun setComposing(text: String, focus: IntRange?) { pending = text }
+        override fun setComposing(text: String, focus: IntRange?, caret: Int?) { pending = text }
         override fun finishComposing() = Unit
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = text.takeLast(max)
@@ -329,6 +333,7 @@ class KeyboardViewTest {
     }
 
     private companion object {
+        const val KINDS = "日本語、数字、英字の切り替え"
         val SYMBOLS = SymbolBook.parse(File(System.getProperty("core-ui")).resolve("../../../../app/src/main/assets/symbols.tsv").canonicalFile.readText())
     }
 
@@ -390,11 +395,13 @@ class KeyboardViewTest {
 
     @Test fun `数字の画面へ移って打ち、文字へ戻る`() {
         drive()
-        tap("数字に切り替え", "1", "0", "文字に戻る", "確定")
-        assertEquals("10", sink.text)
-        tap("数字に切り替え")
+        // 日本語、数字、英字の順に替わる。打ちかけの読みはそのまま続けられる
+        tap(KINDS, "1", "0", KINDS, "a", KINDS)
+        assertEquals("10a", sink.text)
+        rule.onNodeWithContentDescription("あ").assertExists()
+        tap(KINDS)
         flick("2", -40f, 0f)
-        assertEquals("10¥", sink.text)
+        assertEquals("10a¥", sink.text)
     }
 
     @Test fun `電話番号の欄は最初からテンキー`() {
@@ -567,10 +574,139 @@ class KeyboardViewTest {
         rule.onNodeWithContentDescription("あ").assertExists()
     }
 
-    @Test fun `確定した直後だけ、道具の段に取り消しが出る`() {
-        drive { "きょう".forEach { onAction(KeyAction.Kana(it.toString())) } }
+    @Test fun `左上の2つのキーは、打つ前、入力中、変換中で役割が変わる`() {
+        val controller = drive()
+        tap("か", "確定", "確定を取り消す")
+        assertEquals("か", controller.uiState.reading)
         rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
-        tap("確定", "確定を取り消す", "確定", "改行")
+        tap("カタカナにする", "確定")
+        assertEquals("カ", sink.text)
+        "きょう".forEach { controller.onAction(KeyAction.Kana(it.toString())) }
+        rule.waitForIdle()
+        tap("空白")
+        val first = controller.uiState.selected
+        tap("空白", "前の候補")
+        assertEquals(first, controller.uiState.selected)
+        tap("読みに戻す")
+        assertEquals("きょう" to false, sink.pending to controller.uiState.isConverting)
+        tap("確定", "絵文字・顔文字・記号")
+        assertEquals(Pane.SYMBOLS, controller.uiState.pane)
+    }
+
+    @Test fun `空白の長押しで上下左右に動かし、動かさずに離せば空白`() {
+        show(KeyboardUiState())
+        rule.mainClock.autoAdvance = false
+        val space = rule.onNodeWithContentDescription("空白")
+        space.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        rule.onNodeWithText("指を動かすとカーソルが動く").assertExists()
+        space.performTouchInput { moveBy(Offset(-30.dp.toPx(), 0f)); moveBy(Offset(0f, -30.dp.toPx())); up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf(Direction.LEFT, Direction.LEFT, Direction.UP).map { KeyAction.MoveCursor(it) }, actions)
+        rule.onNodeWithText("指を動かすとカーソルが動く").assertDoesNotExist()
+        actions.clear()
+        space.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        space.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf<KeyAction>(KeyAction.Space), actions)
+    }
+
+    @Test fun `長押しのまま端に寄せると、離すまで動き続ける`() {
+        show(KeyboardUiState())
+        rule.mainClock.autoAdvance = false
+        val space = rule.onNodeWithContentDescription("空白")
+        space.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(400)
+        space.performTouchInput { moveTo(Offset(right - 2f, centerY)) }
+        rule.mainClock.advanceTimeBy(100)
+        val before = actions.size
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue("$before ${actions.size}", actions.size - before in 4..9)
+        assertTrue(actions.all { it == KeyAction.MoveCursor(Direction.RIGHT) })
+        space.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(500)
+        val after = actions.size
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals(after, actions.size)
+    }
+
+    @Test fun `読みの途中に字を足して、続けて変換できる`() {
+        val controller = drive()
+        "きう".forEach { controller.onAction(KeyAction.Kana(it.toString())) }
+        rule.waitForIdle()
+        flick("空白", -15f, 0f)
+        flick("や", 0f, 40f)
+        tap("濁点・半濁点・小文字")
+        assertEquals("きょう", sink.pending)
+        tap("空白")
+        assertTrue(controller.uiState.isConverting)
+        assertEquals("きょう", controller.uiState.segments.joinToString("") { it.reading })
+    }
+
+    @Test fun `空白を上へ滑らせると半角の空白、削除を右へ滑らせると確定の取り消し`() {
+        show(KeyboardUiState())
+        flick("空白", 0f, -40f); flick("削除", 35f, 0f)
+        assertEquals(listOf(KeyAction.Literal(" "), KeyAction.UndoCommit), actions)
+    }
+
+    @Test fun `払って戻すか直角に曲げると、濁点か小文字になる`() {
+        show(KeyboardUiState())
+        fun trace(key: String, by: List<Offset>) = touch(key) { down(center); by.forEach { step -> repeat(4) { moveBy(step / 4f) } }; up() }
+        trace("か", listOf(Offset(-40f, 0f), Offset(40f, 0f)))
+        trace("か", listOf(Offset(-40f, 0f), Offset(0f, 40f)))
+        // 斜めに払っただけなら濁らない
+        trace("か", listOf(Offset(-40f, 25f)))
+        trace("た", listOf(Offset(0f, -40f), Offset(40f, 0f)))
+        trace("、", listOf(Offset(-40f, 0f), Offset(40f, 0f)))
+        assertEquals("がぎきっ、", actions.joinToString("") { (it as KeyAction.Kana).text })
+    }
+
+    @Test fun `打っている間は、メニューでツールバー、もう1度で一覧、字を打つと候補に戻る`() {
+        val controller = drive()
+        tap("か", "ツールバーを出す")
+        rule.onNodeWithContentDescription("候補をすべて見る").assertDoesNotExist()
+        tap("候補に戻る")
+        rule.onNodeWithContentDescription("候補をすべて見る").assertExists()
+        tap("ツールバーを出す", "あ")
+        rule.onNodeWithContentDescription("候補をすべて見る").assertExists()
+        tap("ツールバーを出す", "ツールの一覧")
+        rule.onNodeWithContentDescription("あ").assertDoesNotExist()
+        rule.onNodeWithText("絵文字・記号").tap()
+        // 打ちかけの字は確定してから開く
+        assertEquals("かあ" to Pane.SYMBOLS, sink.text to controller.uiState.pane)
+        settings = settings.copy(menuWhileTyping = false)
+        tap("文字に戻る", "か")
+        rule.onNodeWithContentDescription("ツールバーを出す").assertDoesNotExist()
+    }
+
+    @Test fun `ツールは、2つ続けて押すと入れ替わる`() {
+        drive()
+        fun swap() = (actions.last() as KeyAction.SetTools).tools
+        tap("ツールの一覧")
+        rule.onNodeWithText("並べ替え").tap()
+        tap("片手で使う")
+        rule.onNodeWithText("代わりに置くものを押す").assertExists()
+        rule.onNodeWithText("テーマ").tap()
+        assertEquals(listOf(Tool.CLIPBOARD, Tool.LAYOUT, Tool.THEME, Tool.DICTIONARY), swap())
+        settings = settings.withTools(isTablet = false, swap())
+        rule.waitForIdle()
+        rule.onNodeWithText("片手モード").tap()
+        tap("コピーした文と定型文")
+        assertEquals(listOf(Tool.ONE_HAND, Tool.LAYOUT, Tool.THEME, Tool.DICTIONARY), swap())
+        rule.onNodeWithText("完了").tap()
+        rule.onNodeWithText("設定").tap()
+        assertEquals(KeyAction.OpenSettings, actions.last())
+        rule.onNodeWithContentDescription("あ").assertExists()
+    }
+
+    @Test fun `12キーでない配列では、確定した直後だけツールバーに取り消しが出る`() {
+        drive { onAction(KeyAction.ToggleQwerty); "きょう".forEach { onAction(KeyAction.Kana(it.toString())) } }
+        rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
+        tap("確定", "確定を取り消す", "確定")
+        // 続けて押した確定は、改行にしない
+        Thread.sleep(350)
+        tap("改行")
         rule.onNodeWithContentDescription("確定を取り消す").assertDoesNotExist()
     }
 
@@ -629,12 +765,12 @@ class KeyboardViewTest {
         rule.onNodeWithText("片手モード").assertExists()
         tablet = true
         rule.onNodeWithText("片手モード").assertDoesNotExist()
-        rule.onNodeWithText("12キーの位置").assertDoesNotExist()
+        rule.onNodeWithText("12キーの配置").assertDoesNotExist()
         rule.onAllNodesWithText("12キー").onFirst().performClick()
         assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
-        rule.onNodeWithText("右").performClick()
+        rule.onNodeWithText("両手で持つ").performClick()
         rule.onNodeWithText("常に分割").performScrollTo().performClick()
-        assertEquals(Hand.RIGHT to SplitMode.ALWAYS, app.typing.hand to app.typing.split)
+        assertEquals(true to SplitMode.ALWAYS, app.typing.tabletHold to app.typing.split)
         app = app.copy(typing = app.typing.copy(floating = true))
         rule.onAllNodesWithText("12キー").onFirst().performScrollTo().performClick()
         assertEquals(QwertyChoice(), app.typing.qwerty)
@@ -647,7 +783,7 @@ class KeyboardViewTest {
         rule.setContent {
             MaterialTheme {
                 Box(Modifier.requiredWidth(widthDp.dp)) {
-                    KeyboardView(controller.uiState, { actions += it; controller.onAction(it); if (it is KeyAction.SetHand) settings = settings.copy(hand = it.hand) }, settings = settings)
+                    KeyboardView(controller.uiState, { actions += it; controller.onAction(it); if (it == KeyAction.ToggleHold) settings = settings.copy(tabletHold = !settings.tabletHold) }, settings = settings)
                 }
             }
         }
@@ -658,18 +794,14 @@ class KeyboardViewTest {
 
     @Test fun `タブレットの数字キーは、かなの反対の端に並び、読みに続けて入る`() {
         tablet(1000, landscape = true) { onAction(KeyAction.ToggleQwerty) }
-        val origin = box("1").left
-        assertTrue("${box("あ").left}", box("あ").left - box("3").right > 48.dp)
-        assertTrue("かなと同じ幅", abs((box("1").width - box("あ").width).value) < 1f)
+        assertTrue("${box("あ").left}", box("あ").left - box("3").right > 20.dp)
         tap("3", "は", "確定")
         assertEquals("3は", sink.text)
-        tap("右へ寄せる")
-        assertEquals(origin, box("1").left)
-        tap("中央へ戻す", "左へ寄せる")
-        assertTrue(box("1").left > box("削除").right)
+        tap("両手で持つ配置")
+        assertTrue("かなと同じ幅", abs((box("1").width - box("あ").width).value) < 1f)
         tap("9")
         assertEquals(KeyAction.Kana("9"), actions.last())
-        tap("数字に切り替え")
+        tap(KINDS)
         rule.onAllNodesWithContentDescription("1").assertCountEquals(1)
     }
 
@@ -681,15 +813,22 @@ class KeyboardViewTest {
         rule.onNodeWithContentDescription("Tab").assertDoesNotExist()
     }
 
-    @Test fun `タブレットの12キーは、左右の空きから1段ずつ寄せる`() {
+    @Test fun `タブレットの12キーは、机に置く配置と両手で持つ配置を切り替える`() {
         tablet(1000, landscape = true)
         tap("12キーに切り替え", "あ", "確定")
         assertEquals("あ", sink.text)
         actions.clear()
-        tap("右へ寄せる")
-        rule.onNodeWithContentDescription("右へ寄せる").assertDoesNotExist()
-        tap("中央へ戻す", "左へ寄せる", "中央へ戻す")
-        assertEquals(listOf(Hand.RIGHT, Hand.BOTH, Hand.LEFT, Hand.BOTH), actions.map { (it as KeyAction.SetHand).hand })
+        // 端の余白と、右列の手前のすき間は、押しても反応しない
+        val desk = box("あ").width
+        assertTrue(box("1").left > 100.dp)
+        val gap = box("さ").right
+        assertTrue("${box("削除").left - gap}", abs((box("削除").left - gap).value - 8f) < 1f)
+        tap("両手で持つ配置")
+        assertTrue(box("あ").width < desk)
+        assertEquals(57f, box("1").left.value, 3f)
+        tap("両手で持つ配置")
+        assertEquals(desk, box("あ").width)
+        assertEquals(List(2) { KeyAction.ToggleHold }, actions.toList())
         tap("QWERTYに切り替え")
         rule.onNodeWithContentDescription("q").assertExists()
     }
@@ -771,7 +910,7 @@ class KeyboardViewTest {
                 Font(File(fonts, "ibm_plex_sans_jp_medium.ttf"), FontWeight.Medium),
             ),
         )
-        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), colors: ColorScheme? = null, above: Int = 0, setup: KeyboardController.() -> Unit) {
+        fun shot(name: String, w: Int, h: Int, dark: Boolean, live: Boolean = false, settings: TypingSettings = TypingSettings(), colors: ColorScheme? = null, above: Int = 0, taps: List<Offset> = emptyList(), setup: KeyboardController.() -> Unit) {
             val controller = KeyboardController(engine().apply { setLive(LiveSettings(enabled = live)) }, FakeSink(), NoDelay())
             controller.setup()
             val scene = ImageComposeScene(w * 2, (h + above) * 2, Density(2f)) {
@@ -783,6 +922,10 @@ class KeyboardViewTest {
             }
             // 選んだ文節まで送る動きが終わるのを待つ
             (0..60).forEach { scene.render(it * 16_000_000L) }
+            taps.forEachIndexed { i, at ->
+                scene.sendPointerEvent(PointerEventType.Press, at * 2f); scene.sendPointerEvent(PointerEventType.Release, at * 2f)
+                scene.render(970_000_000L + i * 10_000_000)
+            }
             File(out, "$name.png").writeBytes(scene.render(1_000_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             scene.close()
         }
@@ -814,7 +957,14 @@ class KeyboardViewTest {
         val numbers = KeyAction.ShowPane(Pane.NUMBERS)
         val symbols = KeyAction.ShowPane(Pane.SYMBOLS)
         shot("phone-idle", 360, 272, dark = false) {}
+        val menu = Offset(24f, 30f)
+        shot("phone-tools", 360, 272, dark = false, taps = listOf(menu)) {}
+        shot("phone-tools-arrange", 360, 272, dark = false, taps = listOf(menu, Offset(320f, 80f), Offset(80f, 30f))) {}
+        shot("phone-tools-typing", 360, 272, dark = false, taps = listOf(menu)) { kana("きょう"); onAction(KeyAction.Space) }
+        shot("tablet-tools", 1280, 338, dark = false, taps = listOf(menu)) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleQwerty) }
         shot("phone-numbers", 360, 272, dark = false) { onAction(numbers) }
+        shot("phone-composing-idle-left", 360, 272, dark = false) { kana("きょう") }
+        shot("phone-guide", 360, 272, dark = false, settings = TypingSettings(flickGuide = true)) {}
         shot("phone-number-field", 360, 272, dark = false) { startField(FieldPolicy.of(0x2, 5)) }
         shot("phone-phone-field", 360, 272, dark = true) { startField(FieldPolicy.of(0x3, 6)) }
         shot("phone-search", 360, 272, dark = false) { startField(FieldPolicy.of(0x1, 3)) }
@@ -878,15 +1028,16 @@ class KeyboardViewTest {
         }
         shot("tablet-emoji", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); onAction(symbols) }
         fun KeyboardController.tabletKeys(landscape: Boolean) { setScreen(tablet = true, landscape = landscape); onAction(KeyAction.ToggleQwerty) }
-        shot("tablet-12keys", 1280, 264, dark = false) { tabletKeys(true); kana("きょう") }
-        shot("tablet-12keys-right", 1280, 264, dark = true, settings = TypingSettings(hand = Hand.RIGHT)) { tabletKeys(true) }
-        shot("tablet-12keys-portrait", 800, 264, dark = false) { tabletKeys(false) }
-        shot("tablet-12keys-narrow", 600, 264, dark = false, settings = TypingSettings(hand = Hand.LEFT)) { tabletKeys(false) }
+        shot("tablet-12keys", 1280, 338, dark = false) { tabletKeys(true); kana("きょう") }
+        shot("tablet-12keys-idle", 1280, 338, dark = false) { tabletKeys(true) }
+        shot("tablet-12keys-hold-idle", 1280, 304, dark = true, settings = TypingSettings(tabletHold = true)) { tabletKeys(true) }
+        shot("tablet-12keys-portrait", 800, 338, dark = false) { tabletKeys(false) }
+        shot("tablet-12keys-narrow", 600, 304, dark = false, settings = TypingSettings(tabletHold = true)) { tabletKeys(false) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
         shot("tablet-wide", 1280, 350, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit) }
         shot("tablet-wide-english", 1280, 350, dark = true) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit); onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ShiftLock) }
         shot("tablet-wide-emoji", 1280, 350, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit); onAction(symbols) }
-        shot("tablet-12keys-left", 1280, 264, dark = false, settings = TypingSettings(hand = Hand.LEFT)) { tabletKeys(true) }
+        shot("tablet-12keys-hold", 1280, 304, dark = false, settings = TypingSettings(tabletHold = true)) { tabletKeys(true); kana("ここではきものをぬぐ"); onAction(KeyAction.Space) }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
     }
 }

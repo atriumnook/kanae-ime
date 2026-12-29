@@ -6,8 +6,8 @@ import app.kanae.ui.Direction
 /** 入力先のアプリへの出口。本番では InputConnection、試験では偽物を使う。 */
 interface TextSink {
     fun commit(text: String)
-    /** [focus] は選んでいる文節の範囲。目立たせて見せる */
-    fun setComposing(text: String, focus: IntRange? = null)
+    /** [focus] は選んでいる文節の範囲。目立たせて見せる。[caret] は [text] の途中に置くカーソルの位置で、null なら末尾 */
+    fun setComposing(text: String, focus: IntRange? = null, caret: Int? = null)
     /**
      * 未確定の文字が入力先に残っていれば、そのまま確定する。
      *

@@ -7,6 +7,8 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.UnderlineSpan
 import android.view.KeyEvent
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import app.kanae.ime.TextSink
 import app.kanae.ui.Direction
 
@@ -18,9 +20,16 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         connection?.commitText(text, 1)
     }
 
-    override fun setComposing(text: String, focus: IntRange?) {
-        connection?.setComposingText(if (focus == null) text else highlight(text, focus), 1)
+    override fun setComposing(text: String, focus: IntRange?, caret: Int?) {
+        val c = connection ?: return
+        c.setComposingText(if (focus == null) text else highlight(text, focus), 1)
+        // setComposingText では、カーソルを文字の途中に置けない。末尾に置かれたので、そこから戻る
+        if (caret != null) endOfSelection(c)?.let { end -> (end - text.length + caret).let { c.setSelection(it, it) } }
     }
+
+    /** 欄の先頭から数えたカーソルの位置。わからなければ null */
+    private fun endOfSelection(c: InputConnection): Int? =
+        c.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)?.let { (it.startOffset + it.selectionEnd).takeIf { end -> end >= 0 } }
 
     override fun finishComposing() {
         connection?.finishComposingText()

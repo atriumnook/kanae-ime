@@ -2,8 +2,9 @@ package app.kanae.ui
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 
-/** 片手で使うときに、キーボードを寄せる側。タブレットでは12キーの位置で、[BOTH] は中央 */
+/** 片手で使うときに、キーボードを寄せる側。[BOTH] は寄せない。スマートフォンだけに効く */
 enum class Hand { BOTH, LEFT, RIGHT }
 
 /** 候補バーに並べる候補の大きさ。小さいほど、多く並ぶ */
@@ -49,7 +50,20 @@ data class TypingSettings(
     val candidateSize: CandidateSize = CandidateSize.SMALL,
     /** 12キーの四辺に、払うと入る字を小さく出す */
     val flickGuide: Boolean = false,
+    /** 12キーで、払って戻すか直角に曲げると、濁点か小文字にする */
+    val flickMarks: Boolean = true,
+    /** タブレットの12キーを、両手で持って打つ配置にする。切ると、机に置いて打つ配置 */
+    val tabletHold: Boolean = false,
+    /** 打っている間も、左端にツールのボタンを出す */
+    val menuWhileTyping: Boolean = true,
+    /** ツールバーに置くもの */
+    val tools: List<Tool> = Tool.PHONE,
+    val tabletTools: List<Tool> = Tool.TABLET,
 ) {
+    /** タブレットでは、浮かせていても同じ並びを使う */
+    fun toolsFor(state: KeyboardUiState) = if (state.canFloat) tabletTools else tools
+    fun withTools(isTablet: Boolean, next: List<Tool>) = if (isTablet) copy(tabletTools = next) else copy(tools = next)
+
     companion object {
         val HEIGHT_RANGE = 80..130
         val FLICK_RANGE = 8..28
@@ -73,4 +87,6 @@ interface KeyFeedback {
 }
 
 internal val LocalKeyFeedback = staticCompositionLocalOf<KeyFeedback> { KeyFeedback.None }
+/** キーの見た目と、触れる範囲の端とのすき間 */
+internal val LocalKeyGap = compositionLocalOf { 2.5.dp }
 internal val LocalTyping = compositionLocalOf { TypingSettings() }

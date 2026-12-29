@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -23,6 +27,8 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -36,7 +42,23 @@ import kotlin.math.abs
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_INTERVAL_MS = 50L
 internal val CURSOR_STEP = 14.dp
+internal val CURSOR_LINE_STEP = 28.dp
 internal val DELETE_STEP = 28.dp
+internal val HALF_SPACE_SWIPE = 24.dp
+internal const val CURSOR_HOLD_MS = 350L
+/** 長押しのカーソル移動で、指がここまで端に寄ったら、離すまで動かし続ける */
+private val EDGE = 34.dp
+private const val EDGE_INTERVAL_MS = 90L
+
+/** 空白の長押しで、カーソルを動かしている間のこと */
+internal class CursorMode {
+    var isMoving by mutableStateOf(false)
+    /** キーボードの左右の端。[LayoutCoordinates.positionInRoot] と同じ数え方 */
+    var left = 0f
+    var right = 0f
+}
+
+internal val LocalCursorMode = staticCompositionLocalOf { CursorMode() }
 
 /** 触れる範囲はマス全体、見た目はその内側。キーのすき間を押しても反応する。 */
 @Composable
@@ -51,6 +73,7 @@ internal fun KeyCap(
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val cursor = LocalCursorMode.current
     val (background, foreground) = when {
         pressed -> colors.primary to colors.onPrimary
         style == KeyStyle.CHARACTER -> colors.surface to colors.onSurface
@@ -67,7 +90,8 @@ internal fun KeyCap(
                 onClick { onClick(); true }
                 if (spokenActions.isNotEmpty()) customActions = spokenActions.map { CustomAccessibilityAction(it.name) { it.run(); true } }
             }
-            .padding(2.5.dp)
+            .padding(LocalKeyGap.current)
+            .alpha(if (cursor.isMoving) 0.12f else 1f)
             .clip(RoundedCornerShape(LocalTyping.current.radiusDp.dp))
             .background(background),
         contentAlignment = Alignment.Center,
@@ -121,6 +145,8 @@ internal fun FlickKeyCap(
     key: FlickKey,
     onText: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** 払って戻すか曲げると、濁点か小文字にする */
+    marks: Boolean = false,
     content: @Composable (preview: String?, contentColor: Color) -> Unit,
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
@@ -129,12 +155,12 @@ internal fun FlickKeyCap(
     val currentKey by rememberUpdatedState(key)
     val flickDp = LocalTyping.current.flickDp
     PressKey(
-        key.center, KeyStyle.CHARACTER, KeySound.STANDARD, { onText(key.center) }, modifier, flickDp, { content(preview, it) },
-        key.spokenActions(onText),
+        key.center, KeyStyle.CHARACTER, KeySound.STANDARD, { onText(key.center) }, modifier, flickDp to marks, { content(preview, it) },
+        key.spokenActions(onText) + if (marks && marked(key.center) != key.center) listOf(SpokenAction(spoken(marked(key.center))) { onText(marked(key.center)) }) else emptyList(),
     ) { down, order ->
-        val threshold = flickDp.dp.toPx()
+        val trace = FlickTrace(flickDp.dp.toPx(), marks)
         var offset = Offset.Zero
-        fun text() = currentKey.resolve(flickDirection(offset.x, offset.y, threshold))
+        fun text() = trace.text(currentKey, offset.x, offset.y)
         val press = order.press { currentOnText(text()) }
         preview = text()
         try {
@@ -152,7 +178,10 @@ internal fun FlickKeyCap(
     }
 }
 
-/** タップで空白・変換、左右スワイプでカーソル移動。変換中のスワイプは、選ぶ文節を隣へ移す。 */
+/**
+ * タップで空白・変換、左右スワイプでカーソル移動、上スワイプで半角の空白。変換中の左右スワイプは、選ぶ文節を隣へ移す。
+ * 長押しすると、離すまで上下左右にカーソルを動かせる。
+ */
 @Composable
 internal fun SpaceKey(
     label: @Composable (Color) -> Unit,
@@ -172,12 +201,26 @@ internal fun SpaceKey(
             SpokenAction("カーソルを右へ") { onAction(KeyAction.MoveCursor(Direction.RIGHT)) },
         )
     }
-    PressKey("空白", style, KeySound.SPACE, { onAction(KeyAction.Space) }, modifier, Unit, label, swipes) { down, order ->
+    val cursor = LocalCursorMode.current
+    var originX by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(cursor) { onDispose { cursor.isMoving = false } }
+    PressKey(
+        "空白", style, KeySound.SPACE, { onAction(KeyAction.Space) }, modifier.onGloballyPositioned { originX = it.positionInRoot().x }, Unit, label,
+        swipes + SpokenAction("半角の空白") { onAction(KeyAction.Literal(" ")) },
+    ) { down, order ->
         val converting = currentIsConverting
         val swipe = SpaceSwipe(CURSOR_STEP.toPx() * if (converting) 2 else 1)
         val press = order.press { currentOnAction(KeyAction.Space) }
+        var last = Offset.Zero
         try {
-            val lift = trackUntilUp(down) { offset ->
+            fun move(offset: Offset) {
+                last = offset
+                if (press.isOpen && -offset.y >= HALF_SPACE_SWIPE.toPx() && -offset.y > abs(offset.x)) {
+                    press.cancel()
+                    feedback.step()
+                    currentOnAction(KeyAction.Literal(" "))
+                    return
+                }
                 // 次のキーに触れて空白を入れたあとは、指が残っていてもカーソルを動かさない
                 val delta = if (press.isOpen || swipe.hasMoved) swipe.update(offset.x) else 0
                 if (delta != 0) {
@@ -190,26 +233,95 @@ internal fun SpaceKey(
                 }
                 repeat(abs(delta)) { currentOnAction(action) }
             }
+            var lift = withTimeoutOrNull(CURSOR_HOLD_MS) { trackUntilUp(down, ::move) }
+            if (lift == null) lift = if (!press.isOpen) trackUntilUp(down, ::move) else {
+                feedback.step()
+                cursor.isMoving = true
+                // 動かさずに離したら、タップと同じ
+                roam(down, last, { down.position.x + originX + it.x }, cursor) {
+                    // 変換中なら、読みに戻してからその中を動く
+                    if (converting && press.isOpen) currentOnAction(KeyAction.BackToReading)
+                    press.cancel()
+                    feedback.step()
+                    currentOnAction(KeyAction.MoveCursor(it))
+                }
+            }
             if (lift.isUp) press.settle()
         } finally {
+            cursor.isMoving = false
             press.cancel()
         }
     }
 }
 
-/** タップで1文字、押し続けるとくり返し、左へ滑らせると文節か単語をまとめて消す。 */
+/** 長押しのあと、離すまで [move] を呼ぶ。[start] は長押しになったときの指の位置で、[xOf] は指の、画面での横の位置 */
+private suspend fun AwaitPointerEventScope.roam(
+    down: PointerInputChange, start: Offset, xOf: (Offset) -> Float, cursor: CursorMode, move: (Direction) -> Unit,
+): Lift {
+    var columns = 0
+    var lines = 0
+    var finger = start
+    val step = CURSOR_STEP.toPx()
+    fun update(offset: Offset) {
+        finger = offset
+        val x = ((offset.x - start.x) / step).toInt()
+        val y = ((offset.y - start.y) / CURSOR_LINE_STEP.toPx()).toInt()
+        val (dx, dy) = x - columns to y - lines
+        columns = x
+        lines = y
+        repeat(abs(dx)) { move(if (dx < 0) Direction.LEFT else Direction.RIGHT) }
+        repeat(abs(dy)) { move(if (dy < 0) Direction.UP else Direction.DOWN) }
+    }
+    fun edge(): Direction? = when {
+        // 空白キーは端の近くにあるので、動かし始めるまでは端とみなさない
+        abs(finger.x - start.x) < step -> null
+        xOf(finger) > cursor.right - EDGE.toPx() -> Direction.RIGHT
+        xOf(finger) < cursor.left + EDGE.toPx() -> Direction.LEFT
+        else -> null
+    }
+    var wait = REPEAT_DELAY_MS
+    while (true) {
+        var isUp: Lift? = null
+        val before = edge()
+        if (before == null) {
+            // 端に来たら、いったん戻って数え始める
+            isUp = trackUntil(down, ::update) { edge() != null }
+            wait = REPEAT_DELAY_MS
+        } else {
+            val result = withTimeoutOrNull(wait) { trackUntil(down, ::update) { edge() != before } ?: LEFT_EDGE }
+            when (result) {
+                null -> { move(before); wait = EDGE_INTERVAL_MS }
+                LEFT_EDGE -> wait = REPEAT_DELAY_MS
+                else -> isUp = result
+            }
+        }
+        if (isUp != null) return isUp
+    }
+}
+
+/** 端を離れた */
+private val LEFT_EDGE = Lift(isUp = false)
+
+/** タップで1文字、押し続けるとくり返し、左へ滑らせると文節か単語をまとめて消す。右へ滑らせると、直前の確定を取り消す。 */
 @Composable
 internal fun BackspaceKey(onAction: (KeyAction) -> Unit, modifier: Modifier = Modifier) {
     val currentOnAction by rememberUpdatedState(onAction)
     val feedback = LocalKeyFeedback.current
     PressKey(
         DELETE_KEY, KeyStyle.FUNCTION, KeySound.DELETE, { onAction(KeyAction.Backspace) }, modifier, Unit,
-        { KeyIconImage(KeyIcon.BACKSPACE, it) }, listOf(SpokenAction("1語消す") { onAction(KeyAction.DeleteWord) }),
+        { KeyIconImage(KeyIcon.BACKSPACE, it) }, 
+        listOf(SpokenAction("1語消す") { onAction(KeyAction.DeleteWord) }, SpokenAction("確定を取り消す") { onAction(KeyAction.UndoCommit) }),
     ) { down, order ->
         val step = DELETE_STEP.toPx()
         val press = order.press { currentOnAction(KeyAction.Backspace) }
         var words = 0
         fun swipe(offset: Offset) {
+            if (press.isOpen && offset.x >= step) {
+                press.cancel()
+                feedback.step()
+                currentOnAction(KeyAction.UndoCommit)
+                return
+            }
             val reached = (-offset.x / step).toInt()
             while (words < reached && (press.isOpen || words > 0)) {
                 press.cancel()
@@ -275,7 +387,11 @@ private suspend fun AwaitPointerEventScope.repeatUntilUp(down: PointerInputChang
 internal class Lift(val isUp: Boolean)
 
 /** 指が離れるまで追い、動くたびに、押した位置からの移動量を渡す。離した位置も渡す。 */
-internal suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChange, onMove: (Offset) -> Unit): Lift {
+internal suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChange, onMove: (Offset) -> Unit): Lift =
+    checkNotNull(trackUntil(down, onMove) { false })
+
+/** 指が離れるか、[isDone] になるまで追う。[isDone] で終わったら null */
+private suspend fun AwaitPointerEventScope.trackUntil(down: PointerInputChange, onMove: (Offset) -> Unit, isDone: () -> Boolean): Lift? {
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return Lift(isUp = false)
         if (change.isConsumed) return Lift(isUp = false)
@@ -283,5 +399,6 @@ internal suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChang
         change.consume()
         onMove(change.position - down.position)
         if (isUp) return Lift(isUp = true)
+        if (isDone()) return null
     }
 }

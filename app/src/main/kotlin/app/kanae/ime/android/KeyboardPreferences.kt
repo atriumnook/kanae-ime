@@ -24,6 +24,7 @@ import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shade
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SplitMode
+import app.kanae.ui.Tool
 import app.kanae.ui.TypingSettings
 
 /** 再起動してから、まだ一度もロックを外していない。アプリの保存場所は暗号化されたままで読めない */
@@ -167,6 +168,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         .putInt("floating_percent", value.floatingPercent)
         .putString("candidate_size", value.candidateSize.name)
         .putBoolean("flick_guide", value.flickGuide)
+        .putBoolean("flick_marks", value.flickMarks)
+        .putBoolean("tablet_hold", value.tabletHold)
+        .putBoolean("menu_while_typing", value.menuWhileTyping)
+        .putString("tools", value.tools.joinToString(","))
+        .putString("tablet_tools", value.tabletTools.joinToString(","))
         .putString("letters", value.letters.name)
         .putString("hard_letters", value.hardLetters.name)
         .apply()
@@ -198,6 +204,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
             floatingPercent = store.getInt("floating_percent", default.floatingPercent).coerceIn(TypingSettings.FLOATING_RANGE),
             candidateSize = CandidateSize.entries.find { it.name == store.getString("candidate_size", null) } ?: default.candidateSize,
             flickGuide = store.getBoolean("flick_guide", default.flickGuide),
+            flickMarks = store.getBoolean("flick_marks", default.flickMarks),
+            tabletHold = store.getBoolean("tablet_hold", default.tabletHold),
+            menuWhileTyping = store.getBoolean("menu_while_typing", default.menuWhileTyping),
+            tools = Tool.parse(store.getString("tools", null), default.tools),
+            tabletTools = Tool.parse(store.getString("tablet_tools", null), default.tabletTools),
             letters = letters("letters"),
             hardLetters = letters("hard_letters"),
         )
@@ -221,10 +232,10 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     companion object {
         private val SWITCHES = setOf(
             "qwerty_japanese", "qwerty_latin", "tablet_qwerty_japanese", "tablet_qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
-            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz", "flick_guide", "omit_marks",
+            "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz", "flick_guide", "flick_marks", "omit_marks", "tablet_hold", "menu_while_typing",
         )
         private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent", "clip_hours")
-        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "candidate_size", "split_mode")
+        private val TEXTS = setOf("hand", "shade", "letters", "hard_letters", "custom_letters", "romaji", "candidate_size", "split_mode", "tools", "tablet_tools")
 
         /** ロックを解除すると設定の置き場所が替わるので、読み直す */
         fun forget() { shared = null }

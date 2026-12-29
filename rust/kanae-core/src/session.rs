@@ -62,6 +62,7 @@ pub struct SessionUpdate {
     pub is_refined: bool,
     pub segments: Vec<SegmentView>,
     pub can_undo_segments: bool,
+    pub caret: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +140,8 @@ struct BeforeConversion {
 struct Text {
     kana: String,
     ascii: String,
+    /// カーソルを途中へ動かしたときの、カーソルより後ろの読み。末尾にあれば空
+    after: String,
     table: Arc<Table>,
     /// 登録した単語のうち、英字のもの
     own_english: Arc<[String]>,
@@ -250,6 +253,17 @@ impl InputSession {
             return core.update(String::new());
         }
         core.edit(Text::pop)
+    }
+
+    pub fn move_caret(&self, by: i32) -> SessionUpdate {
+        let mut core = self.lock();
+        if !matches!(core.view, View::Converting { .. }) && !core.text.is_english() {
+            // 変換した表記の途中には入れないので、読みに戻して見せる
+            core.back_to_reading();
+            core.text.move_caret(by);
+            core.offers = core.build_offers();
+        }
+        core.update(String::new())
     }
 
     pub fn next_candidate(&self) -> SessionUpdate {
@@ -446,6 +460,7 @@ impl InputSession {
         let Some(entry) = core.offers.get(index).cloned() else {
             return core.update(String::new());
         };
+        core.text.join();
         let reading = core.text.reading();
         let before = core.snapshot();
         // 間違えた綴りの読みは覚えない。綴りのまま選んだなら、間違いではなく知らない英単語
@@ -637,6 +652,7 @@ impl Core {
     fn clear(&mut self) {
         self.text.kana.clear();
         self.text.ascii.clear();
+        self.text.after.clear();
         self.view = View::Typing;
         self.offers.clear();
         self.live_held = false;
@@ -656,6 +672,7 @@ impl Core {
 
     /// 見えているとおりに確定し、確定した文字列を返す
     fn finish(&mut self) -> String {
+        self.text.join();
         let tail = self.live_tail();
         let before = self.snapshot();
         let is_mistyped = self.is_mistyped();
@@ -865,6 +882,7 @@ impl Core {
     }
 
     fn start_conversion(&mut self) {
+        self.text.join();
         let reading = self.text.reading();
         if reading.is_empty() {
             return;
@@ -1099,6 +1117,7 @@ impl Core {
     }
 
     fn transliterate(&mut self, form: Form) {
+        self.text.join();
         let reading = self.text.reading();
         let chars = reading.chars().count();
         if chars == 0 {
@@ -1156,6 +1175,7 @@ impl Core {
             && !self.live_held
             && !matches!(self.view, View::Converting { .. })
             && !self.text.is_english()
+            && self.text.after.is_empty()
             && (self.live.min_chars.max(1) as usize..=MAX_LIVE_CHARS).contains(&chars)
     }
 
@@ -1253,6 +1273,8 @@ impl Core {
             is_refined: false,
             segments: self.segments().map_or(Vec::new(), |c| views(&c.segments)),
             can_undo_segments: !self.history.is_empty(),
+            caret: (!self.text.after.is_empty())
+                .then(|| self.text.before_caret().encode_utf16().count() as u32),
         };
         let (reading, entries) = self.shown();
         update.candidates = candidates(entries, &self.pinned(&reading));
@@ -1346,6 +1368,7 @@ impl Text {
         Self {
             kana: String::new(),
             ascii: String::new(),
+            after: String::new(),
             table,
             own_english: Arc::new([]),
             judged: RefCell::new(None),
@@ -1353,6 +1376,10 @@ impl Text {
     }
 
     fn guess(&self) -> LanguageGuess {
+        // カーソルを動かせるのは、日本語として読めているときだけ
+        if !self.after.is_empty() {
+            return LanguageGuess::Japanese;
+        }
         let mut judged = self.judged.borrow_mut();
         if let Some((kana, ascii, language)) = &*judged
             && *kana == self.kana
@@ -1420,24 +1447,52 @@ impl Text {
         self.ascii.clear();
     }
 
+    /// カーソルを末尾に戻し、後ろの読みとつなぐ
+    fn join(&mut self) {
+        if !self.after.is_empty() {
+            self.fold_ascii();
+            self.kana.push_str(&std::mem::take(&mut self.after));
+        }
+    }
+
+    /// 読みの中で、カーソルを `by` 文字動かす。端では止まる
+    fn move_caret(&mut self, by: i32) {
+        self.fold_ascii();
+        for _ in 0..by.unsigned_abs() {
+            let moved = if by < 0 {
+                self.kana.pop().map(|c| self.after.insert(0, c))
+            } else {
+                (!self.after.is_empty()).then(|| self.kana.push(self.after.remove(0)))
+            };
+            if moved.is_none() {
+                break;
+            }
+        }
+    }
+
     /// 打ったままの綴り
     fn raw(&self) -> String {
-        format!("{}{}", self.kana, self.ascii)
+        format!("{}{}{}", self.kana, self.ascii, self.after)
     }
 
     /// 確定したときのかな読み
     fn reading(&self) -> String {
-        self.kana.clone() + &self.read(true).kana
+        self.kana.clone() + &self.read(true).kana + &self.after
     }
 
-    /// まだかなにできない末尾を除いた読み
+    /// カーソルより前の、まだかなにできない末尾を除いた読み
     fn settled(&self) -> String {
         self.kana.clone() + &self.read(false).kana
     }
 
     fn unconverted(&self) -> String {
+        self.before_caret() + &self.after
+    }
+
+    /// カーソルより前の、画面に見せている文字
+    fn before_caret(&self) -> String {
         if self.is_english() {
-            self.raw()
+            self.kana.clone() + &self.ascii
         } else {
             self.settled() + &self.read(false).pending
         }

@@ -91,6 +91,8 @@ dictionary SessionUpdate {
   sequence<SegmentView> segments;
   // undo_segments で、区切りを直す前に戻せる
   boolean can_undo_segments;
+  // 読みの途中へ動かしたカーソルの、composing の中での位置。末尾なら null
+  u32? caret;
 };
 
 dictionary LiveSettings {
@@ -165,6 +167,8 @@ interface InputSession {
   SessionUpdate input_ascii(string text);
   SessionUpdate toggle_modifier();
   SessionUpdate backspace();
+  // 読みの中で、カーソルを動かす。変換して見せているなら読みに戻す。変換中と、英語と判定した綴りでは動かさない
+  SessionUpdate move_caret(i32 by);
 
   // 変換を始める。変換中なら、選んでいる文節の次の候補へ
   SessionUpdate next_candidate();

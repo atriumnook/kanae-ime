@@ -36,6 +36,14 @@ sealed interface KeyAction {
     /** ケータイ打ちで、直前に打った1文字を [next] に替える */
     data class Retype(val next: KeyAction) : KeyAction
     data object Modifier : KeyAction
+    /** 変換中に、前の候補へ戻る */
+    data object PreviousCandidate : KeyAction
+    /** 未確定の文字を、全部カタカナにする */
+    data object Katakana : KeyAction
+    /** 変換をやめて読みに戻す */
+    data object BackToReading : KeyAction
+    /** 日本語、数字、英字の順に替える */
+    data object NextKind : KeyAction
     data object Backspace : KeyAction
     /** 文節か単語をひとまとまり消す */
     data object DeleteWord : KeyAction
@@ -55,7 +63,13 @@ sealed interface KeyAction {
     /** 絵文字・顔文字・記号の一覧から選んだもの。最近使ったものとして覚える */
     data class Symbol(val text: String) : KeyAction
     data class SetHand(val hand: Hand) : KeyAction
+    /** タブレットの12キーを、机に置いて打つ形と、両手で持って打つ形の間で替える */
+    data object ToggleHold : KeyAction
+    /** ツールバーに置くものを替える */
+    data class SetTools(val tools: List<Tool>) : KeyAction
     data object OpenSettings : KeyAction
+    /** 設定のテーマの所を開く */
+    data object OpenTheme : KeyAction
     /** 直前の確定を、確定する前の状態に戻す */
     data object UndoCommit : KeyAction
     /** 選んでいる範囲を変換し直す */
@@ -177,8 +191,14 @@ data class KeyboardUiState(
     val isBarOnly: Boolean = false,
     /** この番号の候補から、数字キーで選べる印を付ける */
     val numberedFrom: Int? = null,
+    /** 入力欄が替わるたびに増える。開いていたツールの一覧などを閉じる */
+    val field: Int = 0,
 ) {
     val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
+    /** タブレットの幅で出している12キー */
+    val isTabletPad get() = isTablet && !isBarOnly && (isFlick || pane == Pane.NUMBERS)
+    /** 左上に「確定を取り消す」のキーがある */
+    val hasUndoKey get() = !isBarOnly && !isDirectInput && (isFlick || pane == Pane.NUMBERS)
 }
 
 /** 読み上げと試験に使う名前。未確定の文字があるときは、アプリの動作ではなく確定になる */

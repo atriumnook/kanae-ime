@@ -32,6 +32,35 @@ private val CYCLES = mapOf(
     "あ" to "あいうえおぁぃぅぇぉ", "た" to "たちつてとっ", "や" to "やゆよゃゅょ", "わ" to "わをんーゎ〜",
 ).mapValues { (_, kana) -> kana.map(Char::toString) }
 
+/** 濁点か小文字にした字。なければ元の字 */
+internal fun marked(kana: String): String = MARKS[kana] ?: kana
+
+private val MARKS = "あぁいぃうぅえぇおぉかがきぎくぐけげこごさざしじすずせぜそぞただちぢつってでとどはばひびふぶへべほぼやゃゆゅよょわゎ"
+    .chunked(2).associate { it.take(1) to it.drop(1) }
+
+/**
+ * 指の動きから、入る字を決める。
+ * [marks] なら、払ってから元へ戻すと中央の字を、払ってから直角に曲げると払った字を、濁点か小文字にする。
+ */
+internal class FlickTrace(private val threshold: Float, private val marks: Boolean) {
+    private var direction: Direction? = null
+    /** 曲げずに、払った向きへ進んだ距離 */
+    private var reached = 0f
+
+    fun text(key: FlickKey, dx: Float, dy: Float): String {
+        val now = flickDirection(dx, dy, threshold)
+        if (!marks) return key.resolve(now)
+        val first = direction ?: now?.also { direction = it } ?: return key.center
+        val along = when (first) { Direction.LEFT -> -dx; Direction.RIGHT -> dx; Direction.UP -> -dy; Direction.DOWN -> dy }
+        val across = abs(if (first == Direction.LEFT || first == Direction.RIGHT) dy else dx)
+        if (along < threshold * 0.5f && across < threshold) return marked(key.center)
+        // 斜めに払っただけでは濁らせない。まっすぐ払ってから、同じくらい横へ曲げたときだけ
+        if (across < threshold * 0.6f) reached = maxOf(reached, along)
+        val isBent = reached >= threshold && across >= threshold * 1.3f
+        return key.resolve(first).let { if (isBent) marked(it) else it }
+    }
+}
+
 /** 同じキーを続けて押したかを見て、次に出す字を決める。 */
 class MultiTap(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private var key: FlickKey? = null
