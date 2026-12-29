@@ -469,8 +469,8 @@ def phone():
     for c in "ab1":
         tap(key(c))
     wait("伏せ字3つ", lambda ns: any(n.is_password and len(n.text) == 3 for n in fields(ns)), 15)
-    shown = [n.text for n in screen() if n.text in ("a", "ab", "ab1", "あb1")]
-    assert not shown, f"パスワードが候補に出ている: {shown}"
+    leaked = [n.text for n in screen() if n.text in ("a", "ab", "ab1", "あb1")]
+    assert not leaked, f"パスワードが候補に出ている: {leaked}"
     print("  伏せ字3文字、候補なし")
 
 
