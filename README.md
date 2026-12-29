@@ -1,6 +1,6 @@
 # Kanae
 
-完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.12.1(リリースビルドにし、実機で速さを測れるようにした)。
+完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.12.2(ローマ字を打ち間違えても、文全体が英字に戻らないようにした)。
 
 ## ビルド
 
