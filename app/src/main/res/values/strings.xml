@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtype_japanese">日本語</string>
+    <string name="exported">エクスポートしました(単語%1$d件、定型文%2$d件、固定%3$d件、設定)</string>
+    <string name="imported">%1$d件を追加しました(重複%2$d件、エラー%3$d行)</string>
+    <string name="table_rules">%1$d件の規則をインポートしました</string>
+    <string name="table_letters">「%1$s」をインポートしました</string>
+    <string name="table_saved">エクスポートしました</string>
+    <string name="table_bad_line">%1$d行目にエラーがあるため、インポートできませんでした</string>
+    <string name="table_bad">対応していない形式のファイルです</string>
+    <string name="file_failed">ファイルを読み書きできませんでした</string>
+</resources>

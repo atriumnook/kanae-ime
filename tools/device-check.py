@@ -1,0 +1,952 @@
+#!/usr/bin/env python3
+"""つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
+
+使い方: tools/device-check.py <apk>
+画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
+"""
+import base64
+import re
+import struct
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+import zlib
+from pathlib import Path
+
+PACKAGE = "app.kanae.ime"
+IME = f"{PACKAGE}/.android.KanaeInputMethodService"
+SETTINGS = f"{PACKAGE}/.android.SettingsActivity"
+PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
+TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
+SHOTS = Path("shots")
+
+
+def adb(*args, check=True):
+    run = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=180)
+    if check and run.returncode:
+        raise RuntimeError(f"adb {' '.join(args)}: {run.stdout}{run.stderr}")
+    return run.stdout.strip()
+
+
+def shell(command, check=True):
+    return adb("shell", command, check=check)
+
+
+class Node:
+    def __init__(self, element):
+        self.text = element.get("text", "")
+        self.description = element.get("content-desc", "")
+        self.type = element.get("class", "")
+        self.package = element.get("package", "")
+        self.is_password = element.get("password") == "true"
+        self.box = [int(n) for n in re.findall(r"-?\d+", element.get("bounds", ""))]
+
+    @property
+    def center(self):
+        left, top, right, bottom = self.box
+        return (left + right) // 2, (top + bottom) // 2
+
+
+def screen():
+    for _ in range(5):
+        # /sdcard は、再起動のあとロックを外すまで使えない
+        shell("rm -f /data/local/tmp/ui.xml; uiautomator dump --windows /data/local/tmp/ui.xml", check=False)
+        xml = shell("cat /data/local/tmp/ui.xml", check=False)
+        if xml.startswith("<"):
+            return [Node(e) for e in ET.fromstring(xml).iter("node")]
+        time.sleep(1)
+    raise RuntimeError("画面を読めない")
+
+
+def wait(what, find, seconds=30):
+    end = time.time() + seconds
+    while True:
+        nodes = screen()
+        found = find(nodes)
+        if found:
+            return found
+        if time.time() > end:
+            for n in nodes:
+                if n.text or n.description:
+                    print("   ", n.package, n.type, repr(n.text), repr(n.description), n.box)
+            raise AssertionError(f"{what} が見つからない")
+        time.sleep(0.5)
+
+
+def key(name):
+    return wait(f"キー {name}", lambda ns: next((n for n in ns if n.description == name and n.package == PACKAGE), None))
+
+
+def fields(nodes):
+    return [n for n in nodes if n.type == "android.widget.EditText"]
+
+
+def expect_text(index, expected):
+    wait(f"欄{index + 1}の「{expected}」", lambda ns: len(fields(ns)) > index and fields(ns)[index].text == expected, 15)
+    print(f"  欄{index + 1}: {expected}")
+
+
+def tap(node):
+    x, y = node.center
+    shell(f"input tap {x} {y}")
+
+
+def flick(name, dx, dy, density):
+    x, y = key(name).center
+    step = 40 * density // 160
+    shell(f"input swipe {x} {y} {x + dx * step} {y + dy * step} 120")
+
+
+def press_all(kana, density):
+    """かなを1文字ずつフリックで打つ"""
+    rows = {"あ": "あいうえお", "か": "かきくけこ", "さ": "さしすせそ", "た": "たちつてと", "な": "なにぬねの",
+            "は": "はひふへほ", "ま": "まみむめも", "ら": "らりるれろ", "や": "や ゆ よ", "わ": "わをんー"}
+    # 中央、左、上、右、下の順
+    moves = [(0, 0), (-1, 0), (0, -1), (1, 0), (0, 1)]
+    for c in kana:
+        name, index = next((k, row.index(c)) for k, row in rows.items() if c in row)
+        dx, dy = moves[index]
+        if index:
+            flick(name, dx, dy, density)
+        else:
+            tap(key(name))
+
+
+def converted():
+    """変換が済んだこと。画面には出さず、読み上げで伝える。AI変換が選び直したときは、そちらの名前になる"""
+    return wait("変換の表示", lambda ns: next((n for n in ns if n.description in ("Mozc 変換", "AI 適用済み") and n.package == PACKAGE), None))
+
+
+def shown(text):
+    return wait(f"「{text}」の表示", lambda ns: next((n for n in ns if n.text == text and n.package == PACKAGE), None))
+
+
+def candidate(text):
+    # 入力欄や、上の段の読みと同じ文字のことがある
+    return wait(f"候補 {text}", lambda ns: max(
+        (n for n in ns if n.text == text and n.type != "android.widget.EditText"), key=lambda n: n.box[1], default=None))
+
+
+def select_ime():
+    # 導入の直後は、システムがキーボードの一覧を作り直し終えていないことがある
+    for _ in range(30):
+        shell(f"ime enable {IME}; ime set {IME}", check=False)
+        if shell("settings get secure default_input_method") == IME:
+            return
+        time.sleep(2)
+    raise AssertionError("Kanae をキーボードとして選べない")
+
+
+def expect_ime():
+    current = shell("settings get secure default_input_method")
+    assert current == IME, f"別のキーボードに移っている: {current}"
+    print("  Kanae のまま")
+
+
+def open_app(size, density, landscape=False):
+    shell(f"wm size {size}; wm density {density}")
+    shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(landscape)}")
+    time.sleep(3)
+    select_ime()
+    start_settings()
+    tap(wait("下の入力欄", lambda ns: fields(ns))[0])
+
+
+def start_settings():
+    # 欄を空にするため画面を作り直す。強制停止すると、システムが別のキーボードへ戻してしまう
+    shell(f"am start -W -f 0x10008000 -n {SETTINGS}")
+
+
+def open_tab(name):
+    """設定のタブを開く。同じ文字のキーがあっても、上にある方を選ぶ"""
+    def find(ns):
+        found = [n for n in ns if n.text == name and n.package == PACKAGE]
+        return min(found, key=lambda n: n.box[1]) if found else None
+    tap(wait(f"タブ {name}", find))
+
+
+def find_password(nodes):
+    return next((n for n in fields(nodes) if n.is_password), None)
+
+
+def start():
+    """まだ使えないときの案内から、有効にする画面と、切り替える画面へ進む"""
+    size, density = PHONE
+    shell(f"wm size {size}; wm density {density}")
+    print("使い始めるまで")
+    shell(f"ime disable {IME}", check=False)
+    start_settings()
+    tap(shown("Kanaeを有効にする"))
+    wait("端末の設定", lambda ns: any(n.package == "com.android.settings" for n in ns))
+    print("  端末の設定が開いた")
+    for _ in range(30):
+        shell(f"ime enable {IME}", check=False)
+        if IME in shell("ime list -s"):
+            break
+        time.sleep(2)
+    start_settings()
+    tap(shown("Kanaeに切り替える"))
+    wait("入力方法の一覧", lambda ns: any(n.text == "Kanae" and n.package != PACKAGE for n in ns))
+    shoot("start")
+    press("BACK")
+    select_ime()
+    start_settings()
+    wait("下の入力欄", lambda ns: fields(ns))
+    assert not any(n.text.startswith("Kanaeに") for n in screen()), "使えるのに案内が残っている"
+    key("あ")
+    print("  選んだあとは、案内が消えてキーボードが出る")
+
+
+def mozc():
+    """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動や更新のあとの学習"""
+    size, density = PHONE
+    open_app(size, density)
+    print("Mozc の変換")
+    press_all("ここて", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("はきものをぬく", density)
+    tap(key("濁点・半濁点・小文字"))
+    # 手を止めると自動で変換される
+    expect_text(0, "ここでは着物を脱ぐ")
+    converted()
+    key("文節 着物を")
+    tap(key("空白"))
+    x, y = key("空白").center
+    shell(f"input swipe {x} {y} {x + 34 * density // 160} {y} 150")  # 次の文節へ
+    tap(candidate("きものを"))
+    expect_text(0, "ここではきものを脱ぐ")
+    tap(key("文節を短く"))
+    tap(key("文節を長く"))
+    tap(key("確定"))
+
+    print("もしかして")
+    open_app(size, density)
+    press_all("ふいんき", density)
+    shown("もしかして")
+    tap(candidate("雰囲気"))
+    expect_text(0, "雰囲気")
+
+    print("濁点と小文字の省略")
+    open_app(size, density)
+    press_all("かつこう", density)
+    tap(key("候補をすべて見る"))
+    tap(candidate("学校"))
+    expect_text(0, "学校")
+
+    print("学習と取り消し")
+    open_app(size, density)
+
+    def choose(text):
+        press_all("こうえん", density)
+        tap(key("空白"))
+        tap(candidate(text))
+
+    def first():
+        # 欄を空にしてから変換し、先頭の候補を見る
+        open_app(size, density)
+        press_all("こうえん", density)
+        time.sleep(1)
+        tap(key("空白"))
+        time.sleep(1)
+        return fields(screen())[0].text
+
+    before = first()
+    other = "講演" if before != "講演" else "公園"
+    print(f"  はじめ: {before}")
+    open_app(size, density)
+    choose(other)
+    tap(key("削除"))
+    after = first()
+    assert after == before, f"確定直後に消したのに学習が残っている: {after}"
+    print(f"  選んで消したあと: {after}")
+    open_app(size, density)
+    choose(other)
+    after = first()
+    assert after == other, f"学習していない: {after}"
+    print(f"  選んだあと: {after}")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    pid = shell(f"pidof {PACKAGE}")
+    shell(f"am force-stop {PACKAGE}")
+    time.sleep(2)
+    after = first()
+    assert shell(f"pidof {PACKAGE}") != pid, "再起動していない"
+    assert after == other, f"再起動したら学習が消えた: {after}"
+    print(f"  再起動したあと: {after}")
+    adb("install", "-r", "-t", sys.argv[1])
+    after = first()
+    assert after == other, f"上書きで入れ直したら学習が消えた: {after}"
+    print(f"  上書きで入れ直したあと: {after}")
+
+
+def segments():
+    """文節の区切りを、押してつなぐ、引いて動かす、1文字ずつ開いて分ける、元に戻す。
+
+    mozc() より先に行う。あちらは「きものを」を選んで覚えさせるので、初めの変換が変わる。
+    """
+    size, density = PHONE
+    dp = density / 160
+    open_app(size, density)
+    print("文節を直す")
+
+    def expect(*names):
+        def find(ns):
+            found = sorted((n for n in ns if n.description.startswith("文節 ") and n.package == PACKAGE), key=lambda n: n.box[0])
+            return [n.description[3:] for n in found] == list(names) and found
+        found = wait(f"文節 {names}", find)
+        print("  " + "|".join(names))
+        return found
+
+    def boundary(index):
+        def find(ns):
+            found = sorted((n for n in ns if "の区切り。" in n.description), key=lambda n: n.box[0])
+            return found[index] if len(found) > index else None
+        return wait(f"区切り{index + 1}", find)
+
+    press_all("ここて", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("はきものをぬく", density)
+    tap(key("濁点・半濁点・小文字"))
+    expect_text(0, "ここでは着物を脱ぐ")
+    tap(key("空白"))
+    whole = "ここでは", "着物を", "脱ぐ"
+    boxes = [n.box for n in expect(*whole)]
+    print(f"  文節の高さ {(boxes[0][3] - boxes[0][1]) / dp:.0f}dp")
+    shoot("segments")
+    log_picture("segments")
+
+    tap(boundary(1))
+    expect("ここでは", "着物を脱ぐ")
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+    gone("戻すボタンがないこと", "1つ前に戻す")
+
+    x, y = boundary(0).center
+    shell(f"input motionevent DOWN {x} {y}")
+    for step in (6, 12, 16):
+        shell(f"input motionevent MOVE {x - round(step * dp)} {y}")
+    time.sleep(1)
+    shoot("segments-drag")
+    log_picture("segments-drag")
+    expect_text(0, "ここでは着物を脱ぐ")
+    shell(f"input motionevent UP {x - round(16 * dp)} {y}")
+    wait("動いた区切り", lambda ns: any(n.description == "文節 ここで" for n in ns))
+    print("  動かしたあと:", fields(screen())[0].text)
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+
+    # 候補を選んでも、押した文節にとどまる
+    tap(key("文節 着物を"))
+    tap(candidate("きものを"))
+    expect_text(0, "ここではきものを脱ぐ")
+    tap(candidate("着物を"))
+    expect_text(0, "ここでは着物を脱ぐ")
+
+    hold(key("文節 着物を"))
+    shoot("segments-opened")
+    tap(key("「き」と「ものを」に分ける"))
+    wait("分けた文節", lambda ns: sum(n.description.startswith("文節 ") for n in ns) == 4)
+    print("  分けたあと:", fields(screen())[0].text)
+    tap(key("1つ前に戻す"))
+    expect(*whole)
+    tap(key("確定"))
+    expect_text(0, "ここでは着物を脱ぐ")
+
+
+def zenz():
+    """端末内AI: 打っている間の選び直し"""
+    size, density = PHONE
+    print("AI変換(nagamochi)")
+    shell("settings put global kanae_zenz_patience 60")
+    try:
+        open_app(size, density)
+        press_all("このくすりか", density)
+        tap(key("濁点・半濁点・小文字"))
+        wait("この薬が", lambda ns: fields(ns)[0].text == "この薬が", 90)
+        tap(key("確定"))
+        press_all("よくきく", density)
+        wait("選び直した変換", lambda ns: fields(ns)[0].text == "この薬がよく効く", 90)
+        key("AI 適用済み")
+        shoot("zenz-refined")
+    finally:
+        shell("settings delete global kanae_zenz_patience")
+
+
+def phone():
+    size, density = PHONE
+    open_app(size, density)
+    print("12キーフリック")
+    flick("か", -1, 0, density)  # き
+    flick("や", 0, 1, density)  # よ
+    tap(key("濁点・半濁点・小文字"))  # ょ
+    flick("あ", 0, -1, density)  # う
+    tap(candidate("今日"))
+    expect_text(0, "今日")
+    tap(key("は"))
+    expect_text(0, "今日は")
+    tap(key("確定"))
+    x, y = key("空白").center
+    shell(f"input swipe {x} {y} {x - 24 * density // 160} {y} 150")  # 1文字ぶん左へ
+    tap(key("削除"))
+    expect_text(0, "今は")
+
+    print("地球儀で英字の12キーへ")
+    tap(key("日本語と英字の切り替え"))
+    tap(key("シフト"))
+    tap(key("G"))
+    flick("g", 0, -1, density)  # i
+    tap(key("t"))
+    flick("@", 0, 1, density)  # 1
+    expect_text(0, "今Git1は")
+    tap(key("QWERTYに切り替え"))
+    tap(key("q"))
+    expect_text(0, "今Git1qは")
+    tap(key("12キーに切り替え"))
+    tap(key("日本語と英字の切り替え"))
+    key("あ")
+    expect_ime()
+
+    print("パスワード欄")
+    settings_item(size, "その他", "パスワードの欄", find_password)
+    for c in "ab1":
+        tap(key(c))
+    wait("伏せ字3つ", lambda ns: any(n.is_password and len(n.text) == 3 for n in fields(ns)), 15)
+    shown = [n.text for n in screen() if n.text in ("a", "ab", "ab1", "あb1")]
+    assert not shown, f"パスワードが候補に出ている: {shown}"
+    print("  伏せ字3文字、候補なし")
+
+
+def daily():
+    """毎日の打鍵: 数字の画面、絵文字、単語の削除、片手、候補の一覧"""
+    size, density = PHONE
+    open_app(size, density)
+    print("数字と絵文字")
+    tap(key("数字に切り替え"))
+    tap(key("1"))
+    tap(key("2"))
+    tap(key("文字に戻る"))
+    press_all("か", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("つ", density)
+    tap(key("空白"))
+    expect_text(0, "12月")
+    tap(key("確定"))
+    tap(key("絵文字・顔文字・記号"))
+    tap(shown("記号"))
+    tap(shown("矢印・番号"))
+    tap(candidate("→"))
+    tap(shown("絵文字"))
+    face = wait("絵文字", lambda ns: next(
+        (n for n in ns if n.package == PACKAGE and n.type != "android.widget.EditText" and n.text == "😀"), None))
+    tap(face)
+    expect_text(0, "12月→😀")
+    tap(key("文字に戻る"))
+
+    print("左スワイプの削除")
+    for rest in ("12月→", "12月", "12"):
+        x, y = key("削除").center
+        shell(f"input swipe {x} {y} {x - 40 * density // 160} {y} 200")
+        expect_text(0, rest)
+
+    print("片手と候補の一覧")
+    wide = key("あ").box
+    tap(key("片手で使う"))
+    narrow = wait("狭くなったキー", lambda ns: next(
+        (n for n in ns if n.description == "あ" and n.box[2] - n.box[0] < wide[2] - wide[0]), None))
+    assert narrow.box[0] > wide[0], "右に寄っていない"
+    tap(key("両手の幅に戻す"))
+    wait("元の幅のキー", lambda ns: next((n for n in ns if n.description == "あ" and n.box == wide), None))
+    press_all("かん", density)
+    tap(key("候補をすべて見る"))
+    key("候補の一覧を閉じる")
+    tap(candidate("缶"))
+    expect_text(0, "12缶")
+    key("あ")
+
+
+def hold_control(letter):
+    shell(f"input keycombination KEYCODE_CTRL_LEFT KEYCODE_{letter}")
+
+
+def words():
+    """単語登録、定型文、コピーした文、確定の取り消し、変換し直し、速さ"""
+    size, density = PHONE
+    open_app(size, density)
+    print("単語登録")
+    tap(key("コピーした文と定型文"))
+    tap(key("ユーザー辞書"))
+    tap(shown("単語を追加"))
+
+    def dialog_fields():
+        """品詞のボタンのすぐ上にある2つ"""
+        def find(ns):
+            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
+            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
+            return above[-2:] if above and len(above) >= 2 else None
+        return wait("語と読みの欄", find)
+
+    tap(dialog_fields()[0])
+    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
+    tap(key("日本語と英字の切り替え"))
+    shell("input text Kanae")
+    tap(dialog_fields()[1])
+    time.sleep(1)
+    press_all("かなえ", density)
+    tap(key("確定"))
+    tap(shown("保存"))
+    shown("かなえ　名詞")
+    open_app(size, density)
+    press_all("かなえ", density)
+    tap(candidate("Kanae"))
+    expect_text(0, "Kanae")
+
+    print("コピーした文と定型文")
+    hold_control("A")
+    key("選んだ語を単語登録")
+    hold_control("C")
+    tap(key("コピーした文と定型文"))
+    tap(key("定型文にする"))
+    open_app(size, density)
+    shell(f"am force-stop {PACKAGE}")
+    time.sleep(2)
+    open_app(size, density)
+    tap(key("コピーした文と定型文"))
+    tap(candidate("Kanae"))
+    expect_text(0, "Kanae")
+    tap(key("文字に戻る"))
+
+    print("確定の取り消しと、変換し直し")
+    open_app(size, density)
+    press_all("かなえ", density)
+    tap(key("空白"))
+    key("文節を短く")
+    converted = fields(screen())[0].text
+    tap(key("確定"))
+    tap(key("確定を取り消す"))
+    key("文節を短く")
+    expect_text(0, converted)
+    tap(key("確定"))
+    hold_control("A")
+    tap(key("選んだ所を変換し直す"))
+    key("文節を短く")
+    tap(key("確定"))
+    expect_text(0, converted)
+
+    print("速さ")
+    settings_item(size, "その他", "更新")
+    result = wait("測った結果", lambda ns: next((n.text for n in ns if n.text.startswith("中央値")), None))
+    print("  仮想端末での", result)
+
+
+def press(*names):
+    for name in names:
+        shell(f"input keyevent KEYCODE_{name}")
+
+
+def gone(what, name):
+    wait(what, lambda ns: not any(n.description == name and n.package == PACKAGE for n in ns))
+
+
+def hardware():
+    """外付けキーボード: 候補バーだけの表示、変換、字の種類、言語の切り替え、確定してからの矢印"""
+    size, density = TABLET
+    assert "qwerty" in shell("am get-config"), "仮想端末に外付けキーボードがない"
+    shell("settings put secure show_ime_with_hard_keyboard 0")
+    open_app(size, density)
+    print("外付けキーボード")
+    key("画面のキーを出す")
+    gone("画面のキーがないこと", "q")
+    shoot("bar")
+    shell("input text kyou")
+    expect_text(0, "今日")  # 自動変換
+    press("SPACE", "SPACE")
+    shoot("bar-candidates")
+    press("ESCAPE")
+    expect_text(0, "きょう")
+    press("F7")
+    expect_text(0, "キョウ")
+    press("ENTER", "DPAD_LEFT", "DEL")
+    expect_text(0, "キウ")
+    # 確定した直後の矢印で、入力欄がその文字を未確定に戻すことがある。毎回ではないので、くり返す
+    for times in range(1, 6):
+        shell("input text a")
+        press("DPAD_LEFT")
+        shell("input text i")
+        press("ENTER")
+        expect_text(0, "キ" + "い" * times + "あ" * times + "ウ")
+    press("ZENKAKU_HANKAKU")
+    shown("A")
+    shell("input text ok")
+    expect_text(0, "キいいいいいokあああああウ")
+    tap(key("画面のキーを出す"))
+    key("q")
+    tap(key("画面のキーをしまう"))
+    gone("画面のキーがないこと", "q")
+    # 閉じていても、打ち始めれば出る
+    press("BACK")
+    gone("候補バーがないこと", "画面のキーを出す")
+    press("ZENKAKU_HANKAKU")
+    shell("input text ka")
+    shown("か")
+    press("ENTER")
+    expect_text(0, "キいいいいいokかあああああウ")
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    expect_ime()
+
+
+def floating():
+    """タブレットで浮かせ、つまみで動かし、外のタップがアプリに届くことを見る"""
+    size, density = TABLET
+    open_app(size, density, landscape=True)
+    print("フローティング")
+    tap(key("キーボードを浮かせる"))
+    before = key("あ").box
+    x, y = key("動かすつまみ").center
+    shell(f"input swipe {x} {y} {x - 1000} {y - 60} 600")
+    after = wait("動いたキー", lambda ns: next((n for n in ns if n.description == "あ" and n.box[0] < before[0] - 500), None)).box
+    print(f"  「あ」の場所: {before[:2]} から {after[:2]}")
+    shoot("floating")
+    tap(key("か"))
+    expect_text(0, "か")
+    tap(key("確定"))
+    open_tab("その他")
+    tap(wait("パスワードの欄", find_password))
+    key("q")
+    print("  外のタップで、パスワード欄に移れた")
+    tap(wait("テキストの欄", lambda ns: next((n for n in fields(ns) if not n.is_password), None)))
+    tap(key("キーボードを下に戻す"))
+    gone("つまみがないこと", "動かすつまみ")
+
+
+def hold(node):
+    x, y = node.center
+    shell(f"input swipe {x} {y} {x} {y} 800")
+
+
+def settings_item(size, tab, text, find=None):
+    """キーボードを閉じ、タブを開いて、項目を押す"""
+    key("削除")  # 出る前に閉じようとすると、あとから出てくる
+    tap(key("キーボードを閉じる"))
+    gone("キーボードがないこと", "削除")
+    open_tab(tab)
+    tap(scroll_to(size, text, find or (lambda ns: next((n for n in ns if n.text == text), None))))
+
+
+def scroll_to(size, what, find, start=None, end=None):
+    """下へ送りながら探す。start と end は、指を置く場所と離す場所の y"""
+    x, y = (int(n) for n in size.split("x"))
+    for _ in range(25):
+        item = find(screen())
+        if item and item.center[1] < y * 9 // 10:
+            return item
+        shell(f"input swipe {x // 2} {start or y * 3 // 4} {x // 2} {end or y * 2 // 5} 800")
+        time.sleep(1)
+    raise AssertionError(f"「{what}」がない")
+
+
+def rules():
+    """英単語の候補、長押しの記号、候補の固定、キー配列"""
+    size, density = PHONE
+    open_app(size, density)
+    print("英単語の候補と、長押しの記号")
+    tap(key("日本語と英字の切り替え"))
+    tap(key("QWERTYに切り替え"))
+    for c in "keyb":
+        tap(key(c))
+    shoot("english")
+    tap(candidate("keyboard"))
+    for c in "ok":
+        tap(key(c))
+    hold(key("q"))
+    expect_text(0, "keyboard ok%")
+    tap(key("12キーに切り替え"))
+
+    print("候補の固定")
+    open_app(size, density)
+    press_all("き", density)
+    press_all("よ", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("う", density)
+    time.sleep(1)  # 自動変換が終わるまで、候補は並び替わる
+    def bar(ns):
+        """候補を、並んでいる順に"""
+        first = next((n for n in ns if n.text == "今日" and n.type != "android.widget.EditText"), None)
+        return first and sorted((n for n in ns if n.text and n.box[1] == first.box[1] and n.package == PACKAGE), key=lambda n: n.box[0])
+    second = wait("2つ以上の候補", lambda ns: len(bar(ns) or []) > 1 and bar(ns)[1])
+    print(f"  固定する候補: {second.text}")
+    hold(second)
+    shoot("candidate-menu")
+    tap(shown("先頭に固定"))
+    hold(wait("先頭に来た候補", lambda ns: bar(ns) and bar(ns)[0].text == second.text and bar(ns)[0]))
+    tap(shown("固定を解除"))
+    tap(key("確定"))
+
+    print("キー配列")
+    open_app(size, density)
+    settings_item(size, "その他", "配列とローマ字")
+    tap(shown("大西配列"))
+    shoot("layouts")
+    open_app(size, density)
+    tap(key("QWERTYに切り替え"))
+    q, l, i = (key(c).box for c in "qli")
+    assert q[1] == l[1] < i[1], "大西配列の並びになっていない"
+    for c in "kana":
+        tap(key(c))
+    expect_text(0, "かな")
+    tap(key("確定"))
+    tap(key("12キーに切り替え"))
+    settings_item(size, "その他", "配列とローマ字")
+    tap(shown("QWERTY"))
+
+
+def look():
+    """キーボードを出したまま、タブを替えて設定を変えると、すぐに伝わる"""
+    size, density = PHONE
+    open_app(size, density)
+    print("打ちながら変える設定")
+
+    def height():
+        top, bottom = key("あ").box[1::2]
+        return bottom - top
+
+    before = height()
+    # タブと入力欄の間だけが送れる。キーが高くなっても隠れないよう、入力欄から離れるまで少しずつ送る
+    top, bottom = shown("外観").box[3], fields(screen())[0].box[1]
+    print(f"  設定の見えている範囲 {top}〜{bottom}")
+    tap(scroll_to(size, "キーの高さを上げる", lambda ns: next(
+        (n for n in ns if n.description == "キーの高さを上げる" and top < n.box[1] and n.box[3] < bottom - 90), None), bottom - 30, bottom - 150))
+    wait("高くなったキー", lambda ns: height() > before)
+    tap(key("キーの高さを下げる"))
+    wait("元の高さのキー", lambda ns: height() == before)
+    shoot("settings-keys")
+    open_tab("変換")
+    shoot("settings-conversion")
+    open_tab("外観")
+    for choice, name in (("ブラック", "black"), ("端末の設定", "auto")):
+        tap(shown(choice))
+        key("あ")
+        time.sleep(1)
+        shoot(f"look-{name}")
+
+
+def troubles():
+    """わざと落とし、記録が残って、打った文字が入らないことを見る"""
+    size, density = PHONE
+    if crashed():
+        raise AssertionError("ここまでに、すでに落ちている")
+    print("不具合の記録")
+    shell(f"am crash {PACKAGE}")
+    time.sleep(3)
+    shell("logcat -b crash -c")
+    open_app(size, density)
+    press_all("か", density)
+    tap(key("確定"))
+    settings_item(size, "その他", "クラッシュログ")
+    shown("1件(入力内容は含まれません)")
+    shoot("troubles")
+    tap(shown("削除"))
+    shown("0件(入力内容は含まれません)")
+
+
+def user_state():
+    return next(iter(re.findall(r"RUNNING_(?:UN)?LOCKED", shell("dumpsys user"))), "")
+
+
+def locked():
+    """再起動し、ロックを外す前のパスワードを Kanae で打つ。外れたあとは、本物の変換に戻る"""
+    size, density = PHONE
+    open_app(size, density)
+    print("ロックを外す前")
+    shell("locksettings set-password abcd")
+    adb("reboot")
+    adb("wait-for-device")
+    for _ in range(60):
+        if shell("getprop sys.boot_completed", check=False) == "1":
+            break
+        time.sleep(3)
+    time.sleep(10)
+    assert user_state() == "RUNNING_LOCKED", f"ロックされていない: {user_state()}"
+    shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    for c in "abcd":
+        tap(key(c))
+    shoot("locked")
+    press("ENTER")
+    for _ in range(20):
+        if user_state() == "RUNNING_UNLOCKED":
+            break
+        time.sleep(2)
+    assert user_state() == "RUNNING_UNLOCKED", "Kanae で打ったパスワードで、ロックが外れない"
+    print("  Kanae で打って、ロックが外れた")
+    shell("locksettings clear --old abcd")
+    time.sleep(3)
+    open_app(size, density)
+    press_all("き", density)
+    press_all("よ", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("う", density)
+    converted()
+    candidate("今日")
+    wait("本物の変換", lambda ns: not any(n.text == "仮辞書" for n in ns))
+
+
+def shoot(name):
+    """あとで目で見るための画像"""
+    SHOTS.mkdir(exist_ok=True)
+    with open(SHOTS / f"{name}.png", "wb") as file:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=file, timeout=60, check=True)
+
+
+def log_picture(name):
+    """画面を、縦横半分の白黒にしてログに出す。画像を取り出せないときに、ログだけで見るため"""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60, check=True).stdout
+    width, full = struct.unpack("<II", raw[:8])
+    pixels = raw[len(raw) - width * full * 4:]
+    rows = [b"\0" + pixels[(y * width) * 4 + 1:(y + 1) * width * 4:8] for y in range(0, full, 2)]
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]) - 1, len(rows), 8, 0, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+    text = base64.b64encode(png).decode()
+    for at in range(0, len(text), 2000):
+        print(f"  画像 {name}: {text[at:at + 2000]}")
+
+
+def tablet():
+    size, density = TABLET
+    for landscape, name in ((True, "横"), (False, "縦")):
+        open_app(size, density, landscape)
+        print(f"タブレット {name}")
+        q, p, t, y = (key(c).box for c in "qpty")
+        gap, width = y[0] - t[2], q[2] - q[0]
+        print(f"  t と y の間 {gap}px、キーの幅 {width}px")
+        assert (gap > width) == landscape, "横は分割、縦は分割なしのはず"
+        for c in "kyou":
+            tap(key(c))
+        expect_text(0, "今日")  # 自動変換
+        tap(candidate("今日"))
+        expect_text(0, "今日")
+        tap(key("日本語と英字の切り替え"))
+        for c in "ok":
+            tap(key(c))
+        expect_text(0, "今日ok")
+        expect_ime()
+        if landscape:
+            wide_keys(size, density)
+        twelve_keys(size, density, landscape)
+
+
+def wide_keys(size, density):
+    """横のタブレットで、PC と同じ並びに替えて打つ"""
+    open_app(size, density, landscape=True)
+    tap(key("フル配列に切り替え"))
+    key("Tab")
+    # wm size で頼んだ大きさどおりとは限らないので、画面の幅との比で見る
+    pitch, width = (key("p").box[0] - key("q").box[0]) / 9, max(n.box[2] for n in screen())
+    print(f"  フル配列のキーの間隔 {pitch:.0f}px、画面の幅 {width}px")
+    assert abs(width / pitch - 14) < 0.2, "横に14個分の並びになっていない"
+    shoot("tablet-wide")
+    for c in ("r", "a", "長音", "m", "e", "n", "n"):
+        tap(key(c))
+    expect_text(0, "ラーメン")
+    tap(key("確定"))
+    tap(key("分割配列に切り替え"))
+    key("フル配列に切り替え")
+
+
+def twelve_keys(size, density, landscape):
+    """タブレットで12キーに替え、左右に寄せて打つ"""
+    open_app(size, density, landscape)
+    tap(key("12キーに切り替え"))
+    width = max(n.box[2] for n in screen())  # wm size で頼んだ大きさどおりとは限らない
+    left, right = key("数字に切り替え").box[0], key("削除").box[2]
+    print(f"  12キーの幅 {right - left}px、左の空き {left}px、右の空き {width - right}px")
+    assert 300 < (right - left) * 160 / density < 330, "12キーの幅が違う"
+    assert abs(left - (width - right)) < 20, "中央にない"
+    numbers = key("3").box[2]
+    print(f"  数字キー {key('1').box[0]}px から {numbers}px")
+    assert key("1").box[0] < 20 and numbers < key("左へ寄せる").box[0], "数字キーが端にない"
+    shoot(f"tablet-12keys-{'landscape' if landscape else 'portrait'}")
+    tap(key("右へ寄せる"))
+    wait("右へ寄った12キー", lambda ns: next((n for n in ns if n.description == "数字に切り替え" and n.box[0] > left), None))
+    tap(key("中央へ戻す"))
+    wait("中央へ戻った12キー", lambda ns: next((n for n in ns if n.description == "数字に切り替え" and n.box[0] == left), None))
+    tap(key("QWERTYに切り替え"))
+    key("q")
+    tap(key("12キーに切り替え"))
+    press_all("きのう", density)
+    tap(candidate("昨日"))
+    expect_text(0, "昨日")
+    tap(key("1"))
+    tap(key("2"))
+    press_all("か", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("つ", density)
+    tap(candidate("12月"))
+    expect_text(0, "昨日12月")
+    start_settings()
+    tap(wait("下の入力欄", lambda ns: fields(ns))[0])
+    tap(key("QWERTYに切り替え"))
+    key("q")
+
+
+def dark():
+    print("ダークテーマ")
+    shell("cmd uimode night yes")
+    phone()
+
+
+def passes(check):
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    try:
+        check()
+        return True
+    except Exception:
+        traceback.print_exc()
+        shoot(f"failure-{check.__name__}")
+        print("使用中:", shell("settings get secure default_input_method"), "/ 一覧:", shell("ime list -a -s"))
+        # 文字が抜けたとき、キーボードに指の動きが届いたかを見分ける
+        print(shell("cat /proc/loadavg; dumpsys input | grep -A12 RecentQueue | cut -c1-240", check=False))
+        print(shell("logcat -d | grep -iE 'InputMethodManager|kanae' | grep -v NodeInfoDumper | tail -40", check=False))
+        return False
+
+
+def settle():
+    """起動直後は裏の処理で混み、打った文字が抜けることがある。落ち着いてから始める"""
+    for _ in range(60):
+        load = float(shell("cat /proc/loadavg").split()[0])
+        if load < 4:
+            break
+        time.sleep(5)
+    print(f"負荷 {load} で始める")
+
+
+def crashed():
+    crash = shell("logcat -d -b crash", check=False)
+    anr = shell(f"logcat -d | grep -E 'ANR in {PACKAGE}' || true", check=False)
+    found = PACKAGE in crash or bool(anr)
+    if found:
+        print(crash[-6000:], anr)
+    return found
+
+
+def main():
+    print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
+    print(adb("install", "-r", "-t", sys.argv[1]))
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    settle()
+    shell("logcat -c")
+    try:
+        # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
+        failed = [check.__name__ for check in (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        if failed:
+            sys.exit(f"落ちた試験: {' '.join(failed)}")
+        print("OK")
+    finally:
+        if crashed():
+            sys.exit("Kanae が落ちたか、応答しなくなった")
+        print("クラッシュと ANR: なし")
+
+
+main()

@@ -1,0 +1,67 @@
+# AI変換を足すと変換がどれだけ良くなるかを測る。端末での速さは測れない
+name: AI変換の良さ
+on:
+  pull_request:
+    paths: [native/zenz-bridge/**, rust/kanae-core/src/zenz.rs, rust/kanae-core/examples/**, .github/workflows/zenz-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zenz-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # 中身が同じなら結果も同じなので、前の結果を出すだけにする
+      - uses: actions/cache@v4
+        id: result
+        with:
+          path: bench.txt
+          key: zenz-bench-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/kanae_zenz.*', 'native/zenz-bridge/check.py', 'native/zenz-bridge/model.sha256', 'native/mozc-bridge/MOZC_COMMIT', 'native/mozc-bridge/kanae_mozc.*', 'rust/kanae-core/src/zenz.rs', 'rust/kanae-core/src/session.rs', 'rust/kanae-core/examples/*', 'native/zenz-bridge/examples.tsv') }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: native/zenz-bridge/model
+          key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        run: native/zenz-bridge/fetch-model.sh
+      - if: steps.result.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        id: mozc
+        with:
+          path: native/mozc-bridge/out-linux
+          key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
+      - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
+        run: native/mozc-bridge/build.sh linux
+      # 30分かかるので、このあとで落ちても残す
+      - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/mozc-bridge/out-linux
+          key: ${{ steps.mozc.outputs.cache-primary-key }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        run: |
+          command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+          native/zenz-bridge/build.sh linux
+      # 問題は CC BY-SA 3.0。リポジトリには置かない
+      - if: steps.result.outputs.cache-hit != 'true'
+        working-directory: rust
+        env:
+          KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/items.json" \
+            https://raw.githubusercontent.com/azooKey/AJIMEE-Bench/401666cd56d1a570c2021798b64b6da4396bfd45/JWTD_v2/v1/evaluation_items.json
+          echo "e9eb668fd6aa14b1e26436f429b5550108af0a1dfd443b8cea0bcb3ab3028fca  $RUNNER_TEMP/items.json" | sha256sum -c
+          python3 -I ../native/zenz-bridge/check.py "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL"
+          cargo test --test zenz
+          cargo run --release --example zenz_bench -- \
+            "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
+            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/native/zenz-bridge/examples.tsv" | tee "$GITHUB_WORKSPACE/bench.txt"
+      - run: cat bench.txt

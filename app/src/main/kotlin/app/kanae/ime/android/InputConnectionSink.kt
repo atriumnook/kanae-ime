@@ -1,0 +1,90 @@
+package app.kanae.ime.android
+
+import android.inputmethodservice.InputMethodService
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.UnderlineSpan
+import android.view.KeyEvent
+import app.kanae.ime.TextSink
+import app.kanae.ui.Direction
+
+internal class InputConnectionSink(private val service: InputMethodService) : TextSink {
+    // 欄が替わるたびに別物になるので、持ち続けずに毎回取り直す
+    private val connection get() = service.currentInputConnection
+
+    override fun commit(text: String) {
+        connection?.commitText(text, 1)
+    }
+
+    override fun setComposing(text: String, focus: IntRange?) {
+        connection?.setComposingText(if (focus == null) text else highlight(text, focus), 1)
+    }
+
+    override fun finishComposing() {
+        connection?.finishComposingText()
+    }
+
+    /** 選んでいる文節に背景をつける。下線は、何も指定しない場合と同じものを自分で引く */
+    private fun highlight(text: String, focus: IntRange) = SpannableString(text).apply {
+        setSpan(UnderlineSpan(), 0, length, COMPOSING)
+        setSpan(BackgroundColorSpan(FOCUS_COLOR), focus.first, focus.last + 1, COMPOSING)
+    }
+
+    override fun endsWith(text: String) = connection?.getTextBeforeCursor(text.length, 0)?.toString() == text
+
+    /** キーイベントなら、範囲選択や絵文字の削除を入力先のアプリに任せられる */
+    override fun deleteBackward() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+
+    override fun textBefore(max: Int): String? {
+        val c = connection ?: return null
+        if (!c.getSelectedText(0).isNullOrEmpty()) return null
+        return c.getTextBeforeCursor(max, 0)?.toString()
+    }
+
+    override fun charAfter() = connection?.getTextAfterCursor(1, 0)?.firstOrNull()
+
+    override fun selectedText() = connection?.getSelectedText(0)?.toString().orEmpty()
+
+    override fun deleteBefore(length: Int) {
+        connection?.deleteSurroundingText(length, 0)
+    }
+
+    override fun wantsCapital(): Boolean {
+        val type = service.currentInputEditorInfo?.inputType ?: return false
+        return type and CAPS != 0 && (connection?.getCursorCapsMode(type) ?: 0) != 0
+    }
+
+    override fun moveCursor(direction: Direction) = service.sendDownUpKeyEvents(
+        when (direction) {
+            Direction.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            Direction.UP -> KeyEvent.KEYCODE_DPAD_UP
+            Direction.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+            Direction.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+        },
+    )
+
+    override fun pressTab() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
+
+    override fun performEnter() {
+        if (!service.sendDefaultEditorAction(true)) service.sendKeyChar('\n')
+    }
+
+    override fun batch(block: () -> Unit) {
+        val c = connection
+        c?.beginBatchEdit()
+        try {
+            block()
+        } finally {
+            c?.endBatchEdit()
+        }
+    }
+
+    private companion object {
+        const val CAPS = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        const val COMPOSING = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING
+        /** 明るい画面でも暗い画面でも字が読める、半透明の紫 */
+        const val FOCUS_COLOR = 0x597F67BE
+    }
+}

@@ -1,0 +1,98 @@
+package app.kanae.ui
+
+import app.kanae.ui.Direction.DOWN
+import app.kanae.ui.Direction.LEFT
+import app.kanae.ui.Direction.RIGHT
+import app.kanae.ui.Direction.UP
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FlickTest {
+    @Test fun `移動がしきい値未満ならタップ`() {
+        assertNull(flickDirection(0f, 0f, 20f))
+        assertNull(flickDirection(19f, -19f, 20f))
+    }
+
+    @Test fun `大きく動いた軸の向きになる`() {
+        assertEquals(LEFT, flickDirection(-20f, 0f, 20f))
+        assertEquals(RIGHT, flickDirection(50f, 30f, 20f))
+        assertEquals(UP, flickDirection(10f, -40f, 20f))
+        assertEquals(DOWN, flickDirection(-30f, 31f, 20f))
+    }
+
+    @Test fun `四辺に字を出さないとき、英字と記号は続けて書く`() {
+        assertEquals("か", KANA_KEYS[0][1].loneLabel())
+        assertEquals("、。?!", PUNCTUATION_KEY.loneLabel())
+        assertEquals(listOf("@#/_", "abc", "ABC"), listOf(LATIN_KEYS[0][0], LATIN_KEYS[0][1], LATIN_KEYS[0][1].uppercase()).map { it.loneLabel() })
+        assertEquals(listOf("1", "()[]"), listOf(NUMBER_KEYS[0][0], NUMBER_KEYS[3][0]).map { it.loneLabel() })
+        assertEquals(listOf("*", "0", "#"), keypadKeys(Keypad.PHONE).last().map { it.loneLabel() })
+    }
+
+    @Test fun `標準のフリック方向に五十音が並ぶ`() {
+        val a = KANA_KEYS[0][0]
+        assertEquals(listOf("あ", "い", "う", "え", "お"), listOf(null, LEFT, UP, RIGHT, DOWN).map(a::resolve))
+        assertEquals("ん", WA_KEY.resolve(UP))
+        assertEquals("ー", WA_KEY.resolve(RIGHT))
+    }
+
+    @Test fun `五十音がすべて入力できる`() {
+        val keys = KANA_KEYS.flatten() + WA_KEY
+        val typed = keys.flatMap { k -> listOf(null, LEFT, UP, RIGHT, DOWN).map(k::resolve) }.toSet()
+        val all = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
+        assertEquals(emptyList<Char>(), all.filter { it.toString() !in typed }.toList())
+    }
+
+    @Test fun `英字の12キーで英字と数字がすべて打てる`() {
+        val keys = LATIN_KEYS.flatten() + LATIN_ZERO_KEY + LATIN_PUNCTUATION_KEY
+        val typed = (keys + keys.map { it.uppercase() })
+            .flatMap { k -> listOf(null, LEFT, UP, RIGHT, DOWN).map(k::resolve) }.toSet()
+        val all = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "@.-_/:".toList()
+        assertEquals(emptyList<Char>(), all.filter { it.toString() !in typed })
+    }
+
+    @Test fun `英字の12キーの数字は下フリックで電話と同じ並び`() {
+        assertEquals("123456789", LATIN_KEYS.flatten().joinToString("") { it.resolve(DOWN) })
+        assertEquals("0", LATIN_ZERO_KEY.resolve(DOWN))
+        assertEquals("abc", listOf(null, LEFT, UP).joinToString("", transform = LATIN_KEYS[0][1]::resolve))
+    }
+
+    @Test fun `割り当てのない方向は中央の文字`() {
+        assertEquals("x", FlickKey("x").resolve(LEFT))
+    }
+
+    @Test fun `スペースのスワイプは移動した分だけカーソルを動かす`() {
+        val swipe = SpaceSwipe(step = 10f)
+        assertEquals(0, swipe.update(9f))
+        assertFalse(swipe.hasMoved)
+        assertEquals(2, swipe.update(25f))
+        assertEquals(0, swipe.update(26f))
+        assertEquals(-3, swipe.update(-12f))
+        assertTrue(swipe.hasMoved)
+    }
+
+    @Test fun `押した位置に戻っても空白にはしない`() {
+        val swipe = SpaceSwipe(step = 10f)
+        swipe.update(15f)
+        assertEquals(-1, swipe.update(0f))
+        assertTrue(swipe.hasMoved)
+    }
+
+    @Test fun `ケータイ打ちは、1秒以内に同じキーを押したときだけ次の字に替わる`() {
+        var now = 0L
+        val taps = MultiTap { now }
+        val (a, ka) = KANA_KEYS[0]
+        assertEquals(null, taps.tap(a))
+        assertEquals(listOf("い", "う", "え", "お", "ぁ"), List(5) { now += 900; taps.tap(a) })
+        now += 1_100
+        assertEquals(null, taps.tap(a))
+        assertEquals(null, taps.tap(ka))
+        assertEquals(listOf("き", "く", "け", "こ", "か"), List(5) { taps.tap(ka) })
+        taps.stop()
+        assertEquals(null, taps.tap(ka))
+        assertEquals("やゆよゃゅょ", KANA_KEYS[2][1].cycle().joinToString(""))
+        assertEquals("abc2", LATIN_KEYS[0][1].cycle().joinToString(""))
+    }
+}

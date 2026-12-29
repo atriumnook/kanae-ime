@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# 使い方: tools/check-apk.sh <apk>
+# APK がネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
+set -euo pipefail
+apk=$(realpath "$1")
+sdk=${ANDROID_HOME:?ANDROID_HOME を設定してください}
+tools=$(ls -d "$sdk"/build-tools/3[5-9]* | sort -V | tail -1)
+fail() { echo "NG: $1" >&2; exit 1; }
+
+permissions=$("$tools/aapt2" dump permissions "$apk")
+echo "$permissions"
+if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
+
+licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary nagamochi llama.cpp libraries Rust-Standard-Library)
+libraries=(libkanae_core libkanae_mozc libjnidispatch libkanae_zenz libkanae_zenz_fast)
+unzip -l "$apk" assets/nagamochi.gguf >/dev/null || fail "変換モデルがない"
+if unzip -l "$apk" assets/zenz.gguf >/dev/null; then fail "前の変換モデルが残っている"; fi
+for name in "${licenses[@]}"; do
+    unzip -l "$apk" "assets/licenses/$name.txt" >/dev/null || fail "$name のライセンス文がない"
+done
+
+work=$(mktemp -d)
+unzip -q "$apk" 'lib/*' -d "$work"
+[ "$(ls "$work/lib")" = arm64-v8a ] || fail "arm64-v8a 以外の ABI がある"
+for name in "${libraries[@]}"; do
+    [ -f "$work/lib/arm64-v8a/$name.so" ] || fail "$name.so がない"
+done
+for so in "$work"/lib/arm64-v8a/*.so; do
+    align=$(readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u)
+    echo "$(basename "$so"): $align"
+    for a in $align; do (( a >= 0x4000 )) || fail "$(basename "$so") が 16KB に揃っていない"; done
+done
+"$tools/zipalign" -c -P 16 4 "$apk" || fail "APK 内の .so が 16KB に揃っていない"
+ls -l "$apk"
+echo OK

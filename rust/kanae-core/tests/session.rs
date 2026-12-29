@@ -1,0 +1,571 @@
+use kanae_core::{
+    CandidateKind, Form, InputSession, LanguageGuess, Phase, Phrase, Pin, SessionUpdate, UserWord,
+};
+
+const DICT: &str = r#"{"entries":[
+  {"reading":"きょう","surfaces":["今日","京"]},
+  {"reading":"きょうと","surfaces":["京都"]},
+  {"reading":"ぎっとはぶ","surfaces":["GitHub"]}
+]}"#;
+
+fn session() -> InputSession {
+    InputSession::from_json(DICT.into()).unwrap()
+}
+fn kana(s: &InputSession, t: &str) -> SessionUpdate {
+    t.chars()
+        .map(|c| s.input_kana(c.to_string()))
+        .last()
+        .unwrap()
+}
+fn ascii(s: &InputSession, t: &str) -> SessionUpdate {
+    t.chars()
+        .map(|c| s.input_ascii(c.to_string()))
+        .last()
+        .unwrap()
+}
+fn surfaces(u: &SessionUpdate) -> Vec<&str> {
+    u.candidates.iter().map(|c| c.surface.as_str()).collect()
+}
+fn position(u: &SessionUpdate, surface: &str) -> u32 {
+    let found = u.candidates.iter().position(|c| c.surface == surface);
+    found.unwrap_or_else(|| panic!("{surface} がない: {:?}", u.candidates)) as u32
+}
+
+#[test]
+fn flick_kana_composes_and_commits_as_is() {
+    let s = session();
+    let u = kana(&s, "きょう");
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("きょう", ""));
+    let u = s.commit();
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("", "きょう"));
+    assert!(u.candidates.is_empty());
+}
+
+#[test]
+fn candidates_are_words_then_kana_without_duplicates() {
+    let s = session();
+    let u = kana(&s, "きょう");
+    assert_eq!(surfaces(&u), ["今日", "京", "京都", "きょう", "キョウ"]);
+    assert_eq!(u.candidates[2].kind, CandidateKind::Prediction);
+}
+
+#[test]
+fn english_spelling_from_kana() {
+    let s = session();
+    assert_eq!(surfaces(&kana(&s, "ぎっとはぶ"))[0], "GitHub");
+}
+
+/// 辞書にない「今日は」も、前方の最長一致とかなの組で出す
+#[test]
+fn longest_prefix_plus_kana() {
+    let s = session();
+    assert_eq!(surfaces(&kana(&s, "きょうは"))[0], "今日は");
+}
+
+#[test]
+fn space_cycles_candidates_and_next_input_commits_selection() {
+    let s = session();
+    kana(&s, "きょう");
+    let u = s.next_candidate();
+    assert_eq!((u.composing.as_str(), u.selected), ("今日", Some(0)));
+    let u = s.next_candidate();
+    assert_eq!((u.composing.as_str(), u.selected), ("京", Some(1)));
+    let u = s.input_kana("は".into());
+    assert_eq!((u.committed.as_str(), u.composing.as_str()), ("京", "は"));
+    assert_eq!(u.selected, None);
+}
+
+#[test]
+fn cycling_wraps_around() {
+    let s = session();
+    kana(&s, "きょう");
+    let n = s.next_candidate().candidates.len();
+    for _ in 1..n {
+        s.next_candidate();
+    }
+    assert_eq!(s.next_candidate().selected, Some(0));
+}
+
+#[test]
+fn commit_after_selection_commits_the_surface() {
+    let s = session();
+    kana(&s, "きょう");
+    s.next_candidate();
+    assert_eq!(s.commit().committed, "今日");
+}
+
+#[test]
+fn tapping_a_candidate_commits_it_and_bad_index_is_ignored() {
+    let s = session();
+    kana(&s, "きょう");
+    let u = s.choose_candidate(99);
+    assert_eq!((u.committed.as_str(), u.composing.as_str()), ("", "きょう"));
+    let u = s.choose_candidate(2);
+    assert_eq!((u.committed.as_str(), u.composing.as_str()), ("京都", ""));
+}
+
+#[test]
+fn modifier_key_cycles_like_standard_flick_keyboards() {
+    for (from, cycle) in [
+        ("か", vec!["が", "か"]),
+        ("は", vec!["ば", "ぱ", "は"]),
+        ("つ", vec!["っ", "づ", "つ"]),
+        ("う", vec!["ぅ", "ゔ", "う"]),
+        ("や", vec!["ゃ", "や"]),
+        ("わ", vec!["ゎ", "わ"]),
+        ("ん", vec!["ん"]),
+    ] {
+        let s = session();
+        s.input_kana(from.into());
+        for want in cycle {
+            assert_eq!(s.toggle_modifier().composing, want, "{from}");
+        }
+    }
+    assert_eq!(session().toggle_modifier().composing, "");
+}
+
+#[test]
+fn romaji_shows_kana_with_pending_tail() {
+    let s = session();
+    assert_eq!(ascii(&s, "ky").composing, "ky");
+    let u = ascii(&s, "ou");
+    assert_eq!(u.composing, "きょう");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+    assert_eq!(surfaces(&u)[0], "今日");
+}
+
+#[test]
+fn romaji_trailing_n_becomes_kana_on_commit() {
+    let s = session();
+    assert_eq!(ascii(&s, "hon").composing, "ほn");
+    assert_eq!(s.commit().committed, "ほん");
+}
+
+#[test]
+fn english_is_kept_as_typed() {
+    let s = session();
+    let u = ascii(&s, "Kotlin");
+    assert_eq!(
+        (u.composing.as_str(), u.language),
+        ("Kotlin", LanguageGuess::English)
+    );
+    assert_eq!(u.candidates[0].surface, "Kotlin");
+    assert_eq!(s.commit().committed, "Kotlin");
+}
+
+/// 判定が外れても、打ったままの綴りとかなのどちらも候補から選べる
+#[test]
+fn both_readings_stay_available() {
+    let s = session();
+    assert!(surfaces(&ascii(&s, "take")).contains(&"take"));
+    s.reset();
+    assert!(surfaces(&ascii(&s, "game")).contains(&"がめ"));
+}
+
+#[test]
+fn backspace_removes_what_is_visible() {
+    let s = session();
+    ascii(&s, "kyo");
+    assert_eq!(s.backspace().composing, "き");
+    assert_eq!(ascii(&s, "k").composing, "きk");
+    assert_eq!(s.backspace().composing, "き");
+    assert_eq!(s.backspace().composing, "");
+    assert_eq!(s.backspace().composing, "");
+
+    ascii(&s, "test");
+    assert_eq!(s.backspace().composing, "てs");
+}
+
+#[test]
+fn backspace_after_conversion_returns_to_reading() {
+    let s = session();
+    kana(&s, "きょう");
+    s.next_candidate();
+    let u = s.backspace();
+    assert_eq!((u.composing.as_str(), u.selected), ("きょう", None));
+}
+
+#[test]
+fn kana_and_romaji_can_be_mixed() {
+    let s = session();
+    ascii(&s, "kyou");
+    assert_eq!(kana(&s, "は").composing, "きょうは");
+    assert_eq!(ascii(&s, "ne").composing, "きょうはね");
+}
+
+#[test]
+fn reset_drops_everything() {
+    let s = session();
+    kana(&s, "きょう");
+    let u = s.reset();
+    assert_eq!((u.committed.as_str(), u.composing.as_str()), ("", ""));
+    assert_eq!(s.commit().committed, "");
+}
+
+#[test]
+fn broken_dictionary_is_an_error_and_builtin_loads() {
+    assert!(InputSession::from_json("{".into()).is_err());
+    assert_eq!(surfaces(&kana(&InputSession::new(), "きょう"))[0], "今日");
+}
+
+/// ローマ字として読めない綴りから、壊れたかな(こtぃん など)を候補に出さない
+#[test]
+fn unreadable_spelling_offers_no_broken_kana() {
+    assert_eq!(surfaces(&ascii(&session(), "Kotlin")), ["Kotlin"]);
+}
+
+// ---- 文節 ----
+
+/// 「きょうはきょうと」を 今日|は|京都 に分けた状態
+fn converting(s: &InputSession) -> SessionUpdate {
+    kana(s, "きょうはきょうと");
+    s.next_candidate()
+}
+fn focused(u: &SessionUpdate) -> String {
+    let r = u.focus.unwrap();
+    let units: Vec<u16> = u.composing.encode_utf16().collect();
+    String::from_utf16(&units[r.start as usize..r.end as usize]).unwrap()
+}
+
+#[test]
+fn space_splits_into_segments_and_shows_the_focused_one() {
+    let s = session();
+    let u = converting(&s);
+    assert_eq!(
+        (u.composing.as_str(), u.phase),
+        ("今日は京都", Phase::Converting)
+    );
+    assert_eq!(u.reading, "きょうはきょうと");
+    assert_eq!(focused(&u), "今日");
+    assert_eq!(surfaces(&u), ["今日", "京", "きょう", "キョウ"]);
+}
+
+#[test]
+fn focus_moves_and_stops_at_both_ends() {
+    let s = session();
+    converting(&s);
+    assert_eq!(focused(&s.focus_segment(false)), "今日");
+    assert_eq!(focused(&s.focus_segment(true)), "は");
+    let u = s.focus_segment(true);
+    assert_eq!((focused(&u).as_str(), surfaces(&u)[0]), ("京都", "京都"));
+    assert_eq!(focused(&s.focus_segment(true)), "京都");
+    s.focus_segment(false);
+    s.focus_segment(false);
+    assert_eq!(s.next_candidate().composing, "京は京都");
+}
+
+#[test]
+fn resizing_moves_the_boundary_and_keeps_earlier_choices() {
+    let s = session();
+    converting(&s);
+    s.next_candidate(); // 京
+    s.focus_segment(true);
+    let u = s.resize_segment(true); // は → はき
+    assert_eq!(
+        (u.composing.as_str(), focused(&u).as_str()),
+        ("京はきょうと", "はき")
+    );
+    let u = s.resize_segment(false);
+    assert_eq!(
+        (u.composing.as_str(), focused(&u).as_str()),
+        ("京は京都", "は")
+    );
+}
+
+#[test]
+fn resizing_stops_at_one_character_and_at_the_end() {
+    let s = session();
+    kana(&s, "きょう");
+    s.next_candidate();
+    assert_eq!(focused(&s.resize_segment(true)), "今日");
+    for _ in 0..5 {
+        s.resize_segment(false);
+    }
+    let u = s.resize_segment(false);
+    assert_eq!(focused(&u), "き");
+    assert_eq!(s.commit().committed, "きょう");
+}
+
+#[test]
+fn choosing_a_candidate_advances_and_the_last_one_commits() {
+    let s = session();
+    converting(&s);
+    let u = s.choose_candidate(1);
+    assert_eq!(
+        (u.committed.as_str(), u.composing.as_str()),
+        ("", "京は京都")
+    );
+    assert_eq!(focused(&u), "は");
+    s.choose_candidate(0);
+    let u = s.choose_candidate(2);
+    assert_eq!(
+        (u.committed.as_str(), u.composing.as_str()),
+        ("京はキョウト", "")
+    );
+}
+
+#[test]
+fn segment_keys_do_nothing_outside_conversion() {
+    let s = session();
+    let before = kana(&s, "きょう");
+    assert_eq!(s.focus_segment(true), before);
+    assert_eq!(s.resize_segment(false), before);
+}
+
+// ---- もしかして、英字表記 ----
+
+#[test]
+fn common_misspelling_offers_the_right_word_marked_as_correction() {
+    let s = session();
+    let u = kana(&s, "しゅみれーしょん");
+    let hit = u
+        .candidates
+        .iter()
+        .find(|c| c.surface == "シミュレーション");
+    assert_eq!(hit.unwrap().kind, CandidateKind::Correction);
+    // 勝手には直さない
+    assert_eq!(s.commit().committed, "しゅみれーしょん");
+    kana(&s, "しゅみれーしょん");
+    assert_ne!(s.next_candidate().composing, "シミュレーション");
+}
+
+fn word(reading: &str, surface: &str) -> UserWord {
+    UserWord {
+        reading: reading.into(),
+        surface: surface.into(),
+        pos: "名詞".into(),
+    }
+}
+
+#[test]
+fn registered_words_come_first_and_are_replaced_as_a_whole() {
+    let s = session();
+    assert_eq!(s.set_words(vec![word("きょう", "橋陽")]), 1);
+    assert_eq!(kana(&s, "きょう").candidates[0].surface, "橋陽");
+    s.reset();
+    s.set_words(vec![]);
+    let u = kana(&s, "きょう");
+    assert!(!surfaces(&u).contains(&"橋陽"));
+}
+
+#[test]
+fn a_phrase_is_offered_for_its_exact_reading() {
+    let s = session();
+    let phrase = |reading: &str, text: &str| Phrase {
+        reading: reading.into(),
+        text: text.into(),
+    };
+    s.set_phrases(vec![
+        phrase("きょう", "1行目\n2行目"),
+        phrase("addr", "東京都"),
+    ]);
+    let u = kana(&s, "きょう");
+    assert_eq!(u.candidates[0].surface, "1行目\n2行目");
+    assert_eq!(u.candidates[0].kind, CandidateKind::Phrase);
+    assert_eq!(s.choose_candidate(0).committed, "1行目\n2行目");
+    assert!(!s.undo_learning());
+    s.reset();
+    assert_ne!(
+        kana(&s, "きょうと").candidates[0].kind,
+        CandidateKind::Phrase
+    );
+    s.reset();
+    assert_eq!(ascii(&s, "addr").candidates[0].surface, "東京都");
+}
+
+#[test]
+fn undoing_a_commit_brings_back_what_was_being_chosen() {
+    let s = session();
+    assert_eq!(s.undo_commit(), None);
+    // 変換して2番目を選んで確定
+    kana(&s, "きょう");
+    s.next_candidate();
+    let chosen = s.next_candidate();
+    assert_eq!(s.commit().committed, "京");
+    let back = s.undo_commit().unwrap();
+    assert_eq!(back, chosen);
+    // 候補バーから選んで確定
+    s.reset();
+    kana(&s, "きょう");
+    assert_eq!(s.choose_candidate(0).committed, "今日");
+    let back = s.undo_commit().unwrap();
+    assert_eq!(
+        (back.composing.as_str(), back.phase),
+        ("きょう", Phase::Typing)
+    );
+    // 英字は綴りのまま戻る
+    s.reset();
+    ascii(&s, "hello");
+    assert_eq!(s.commit().committed, "hello");
+    assert_eq!(s.undo_commit().unwrap().composing, "hello");
+    // 次を打ったら、もう戻さない
+    s.commit();
+    s.input_kana("あ".into());
+    assert_eq!(s.undo_commit(), None);
+}
+
+#[test]
+fn reconverting_starts_from_the_text_as_it_is() {
+    let s = session();
+    let u = s.reconvert("京".into()).unwrap();
+    assert_eq!((u.composing.as_str(), u.reading.as_str()), ("京", "きょう"));
+    assert_eq!(u.phase, Phase::Converting);
+    assert_eq!(s.commit().committed, "京");
+    assert_eq!(s.reconvert("読めない".into()), None);
+    assert_eq!(s.reconvert("今日\n".into()), None);
+    kana(&s, "あ");
+    assert_eq!(s.reconvert("今日".into()), None);
+}
+
+#[test]
+fn previous_candidate_goes_back_and_wraps() {
+    let s = session();
+    kana(&s, "きょう");
+    assert_eq!(s.previous_candidate().phase, Phase::Typing);
+    s.next_candidate();
+    s.next_candidate();
+    assert_eq!(s.previous_candidate().selected, Some(0));
+    let u = s.previous_candidate();
+    assert_eq!(u.selected, Some(u.candidates.len() as u32 - 1));
+}
+
+#[test]
+fn cancel_steps_back_from_conversion_to_reading_to_nothing() {
+    let s = session();
+    kana(&s, "きょう");
+    s.next_candidate();
+    let u = s.cancel();
+    assert_eq!((u.phase, u.composing.as_str()), (Phase::Typing, "きょう"));
+    let u = s.cancel();
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("", ""));
+    assert!(u.candidates.is_empty());
+}
+
+#[test]
+fn cancelling_a_reconversion_keeps_the_original_text() {
+    let s = session();
+    s.reconvert("今日".into()).unwrap();
+    s.next_candidate();
+    let u = s.cancel();
+    assert_eq!((u.composing.as_str(), u.committed.as_str()), ("", "今日"));
+    // 確定ではないので、取り消す対象にもしない
+    assert!(s.undo_commit().is_none());
+}
+
+#[test]
+fn function_keys_rewrite_the_whole_reading() {
+    let s = session();
+    ascii(&s, "gakkou");
+    for (form, expected) in [
+        (Form::Katakana, "ガッコウ"),
+        (Form::HalfKatakana, "ｶﾞｯｺｳ"),
+        (Form::HalfAlphabet, "gakkou"),
+        (Form::HalfAlphabet, "GAKKOU"),
+        (Form::FullAlphabet, "ｇａｋｋｏｕ"),
+        (Form::Hiragana, "がっこう"),
+        (Form::NextKana, "ガッコウ"),
+        (Form::NextKana, "ｶﾞｯｺｳ"),
+        (Form::NextKana, "がっこう"),
+    ] {
+        let u = s.transliterate(form);
+        assert_eq!(
+            (u.phase, u.composing.as_str()),
+            (Phase::Converting, expected)
+        );
+    }
+    s.transliterate(Form::Katakana);
+    assert_eq!(s.commit().committed, "ガッコウ");
+    assert_eq!(s.transliterate(Form::Katakana).composing, "");
+}
+
+#[test]
+fn function_keys_rewrite_only_the_focused_segment() {
+    let s = session();
+    ascii(&s, "kyouha");
+    let u = s.next_candidate();
+    assert_eq!(u.composing, "今日は");
+    if u.focus.unwrap().end == 3 {
+        s.resize_segment(false);
+    }
+    let first = s.transliterate(Form::HalfAlphabet);
+    assert!(first.composing.starts_with("kyou"), "{}", first.composing);
+    let u = s.focus_segment(true);
+    assert!(u.composing.starts_with("kyou"));
+    assert_eq!(
+        s.transliterate(Form::Katakana).composing.chars().last(),
+        Some('ハ')
+    );
+}
+
+fn pin(reading: &str, surface: &str) -> Pin {
+    Pin {
+        reading: reading.into(),
+        surface: surface.into(),
+    }
+}
+
+#[test]
+fn a_pinned_candidate_stays_first() {
+    let s = InputSession::new();
+    kana(&s, "きょう");
+    let at = position(&s.input_kana("".into()), "京");
+    let found = s.pin_of(at).unwrap();
+    assert_eq!(found, pin("きょう", "京"));
+    // 出ている候補にも、すぐ当てはまる
+    let u = s.set_pins(vec![found]);
+    assert_eq!(u.candidates[0].surface, "京");
+    assert!(u.candidates[0].is_pinned && !u.candidates[1].is_pinned);
+    // 変換しても、文の途中の文節でも先頭に来る
+    assert_eq!(s.next_candidate().composing, "京");
+    s.reset();
+    kana(&s, "きょうはあめ");
+    let u = s.next_candidate();
+    assert!(u.composing.starts_with('京'), "{}", u.composing);
+    // 解除すると元の順に戻る。選んでいたものは変えない
+    let u = s.set_pins(vec![]);
+    assert!(u.composing.starts_with('京'));
+    assert_eq!(u.candidates[0].surface, "今日");
+}
+
+#[test]
+fn a_word_the_dictionary_does_not_have_can_be_pinned() {
+    let s = InputSession::new();
+    s.set_pins(vec![pin("かな", "哉"), pin("かな", "仮名")]);
+    let u = kana(&s, "かな");
+    assert_eq!(u.candidates[0].surface, "哉");
+    assert_eq!(u.candidates[1].surface, "仮名");
+    assert_eq!(s.choose_candidate(0).committed, "哉");
+}
+
+#[test]
+fn english_words_are_completed_and_corrected() {
+    let s = InputSession::new();
+    let u = ascii(&s, "kotl");
+    assert_eq!(u.candidates[0].surface, "kotl");
+    assert_eq!(u.candidates[1].surface, "Kotlin");
+    s.reset();
+    let u = ascii(&s, "recieve");
+    assert_eq!(u.candidates[1].surface, "receive");
+    assert_eq!(u.candidates[1].kind, CandidateKind::Correction);
+    // 英字を直接打つときは、打ったままの綴りを含めない
+    let direct = s.suggest_english("recieve".into());
+    assert_eq!(direct[0].surface, "receive");
+}
+
+#[test]
+fn a_spelling_readable_in_both_languages_offers_the_english_word() {
+    let s = InputSession::new();
+    let u = ascii(&s, "take");
+    assert_eq!(u.composing, "たけ");
+    assert!(position(&u, "take") <= 4, "{:?}", u.candidates);
+}
+
+#[test]
+fn katakana_words_offer_their_english_spelling() {
+    let s = InputSession::new();
+    assert_eq!(kana(&s, "くばねてぃす").candidates[0].surface, "Kubernetes");
+    s.reset();
+    // ふつうの語は、カタカナの次に出す
+    let u = kana(&s, "さーばー");
+    assert!(position(&u, "server") <= 1, "{:?}", u.candidates);
+}

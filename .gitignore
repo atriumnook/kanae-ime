@@ -7,5 +7,7 @@ local.properties
 target/
 captures/
 *.keystore
+*.p12
+*.pfx
 *.jks
 .kotlin/
