@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "app.kanae.ime"
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.11.0"
+        versionCode = 13
+        versionName = "0.11.1"
         resValue("string", "app_name", "Kanae")
         ndk { abiFilters += "arm64-v8a" }
     }

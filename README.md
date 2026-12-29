@@ -1,6 +1,6 @@
 # Kanae
 
-完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.10(文節の直し)。
+完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.11(AI変換のモデルを nagamochi に変更)。
 
 ## ビルド
 
@@ -54,7 +54,7 @@ openssl req -x509 -newkey rsa:3072 -sha256 -days 36500 -noenc -subj /CN=Kanae -k
 - 記号のキーは文字ではなく単色の線で描く。書体にない字は端末の絵文字で補われ、色が付くことがあるため。
 - 英語と判定した語の後ろの空白キーは、変換せずに語を確定して半角空白を入れる。
 - 文の途中での日英の切り分けはしない。判定は未確定の1かたまりごと(Phase 3 で扱う)。
-- 書体は IBM Plex Sans JP 3.0.0(Regular と Medium)。SIL OFL 1.1 で、名前「Plex」が予約されているため、字を間引かず公式の npm パッケージの WOFF2 を TTF に戻しただけで同梱する。ライセンス文は APK の `assets/licenses/` に入る。
+- 書体は IBM Plex Sans JP 3.0.0(Regular と Medium)。SIL OFL 1.1 で、名前「Plex」が予約されているため、公式の配布物に入っている TTF をそのまま同梱し、字を間引かない。ライセンス文は APK の `assets/licenses/` に入る。
 
 ## v0.2 で決めたこと
 
@@ -68,8 +68,7 @@ openssl req -x509 -newkey rsa:3072 -sha256 -days 36500 -noenc -subj /CN=Kanae -k
 - 「もしかして」は Mozc 自身の表に、外来語19語の表(`rust/kanae-core/data/corrections.tsv`)を足したもの。
 - 端末に入れる APK は、CI が GitHub Actions の Secrets(`KANAE_SIGNING_KEY`)の鍵で署名した `kanae-apk`。同じ鍵の間は上書きで更新でき、学習も残る。手元でビルドした APK は署名が違うので、上書きできない。
 - 鍵は Secrets とパスワード管理アプリの2か所だけに置く。Secrets の値は後から読めないので、控えをなくすと上書きで更新できなくなる。証明書は `tools/signing-certificate.sha256` に固定してあり、違う鍵なら CI が落ちる。
-- 12月25日に一時リポジトリへ置いた鍵(証明書 `06760e14…`)は Git の履歴に残っているが、使わない。
-- `libkanae_mozc.so` に入るソフトウェアと辞書のライセンス文は、APK の `assets/licenses/Mozc.txt` にまとめる。
+- `libkanae_mozc.so` に入るソフトウェアと辞書のライセンス文は、APK の `assets/licenses/Mozc.txt` にまとめる。Android と Rust のライブラリの分は `libraries.txt` と `Rust-Standard-Library.txt` で、版を上げたら `tools/library-licenses.py` で作り直す。
 
 ## v0.3 で決めたこと
 
