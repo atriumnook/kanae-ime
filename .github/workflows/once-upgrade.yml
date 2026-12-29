@@ -1,0 +1,43 @@
+# 一度だけの確認。v0.12 に v0.13 を上書きし、学習が残ることを見る
+name: v0.12 からの更新
+on:
+  push:
+    branches: [claude/project-thread-slsxui]
+    paths: [.github/workflows/once-upgrade.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: system-images;android-34;google_apis;x86_64
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gh run download 52502987590 -R "$GITHUB_REPOSITORY" -n kanae-apk -D old
+          gh run download 52555204678 -R "$GITHUB_REPOSITORY" -n kanae-apk -D new
+      - name: エミュレーターを起動
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
+          df -h /
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
+          sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
+          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
+            -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 $emulator || { cat emulator.log; exit 1; }
+            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
+            sleep 5
+          done
+          tail -50 emulator.log; exit 1
+      - run: python3 -u tools/device-check.py new/kanae.apk old/kanae.apk
