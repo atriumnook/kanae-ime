@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
-使い方: tools/device-check.py <apk>
+使い方: tools/device-check.py <apk> [<前の版のapk>]
+前の版を渡すと、前の版で覚えた学習が、上書きで更新したあとも残ることだけを確かめる。
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import base64
@@ -731,6 +732,28 @@ def look():
         shoot(f"look-{name}")
 
 
+def speed():
+    """打ったあと、計測結果をコピーして欄に貼り、中身を見る"""
+    size, density = PHONE
+    print("計測結果")
+    open_app(size, density)
+    press_all("かなかな", density)
+    tap(key("空白"))
+    tap(key("確定"))
+    settings_item(size, "その他", "計測結果")
+    tap(min((n for n in screen() if n.text == "コピー" and n.package == PACKAGE), key=lambda n: n.box[1]))
+    shoot("speed")
+    # 欄は上にあるので、タブを開き直して先頭に戻す
+    open_tab("外観")
+    open_tab("その他")
+    tap(wait("テキストの欄", lambda ns: fields(ns))[0])
+    shell("input keyevent KEYCODE_PASTE")
+    text = wait("貼った計測結果", lambda ns: next((n.text for n in fields(ns) if "計測時間" in n.text), None))
+    print(text)
+    assert "計測データなし" not in text.split("入力の遅延")[1].splitlines()[0], "打ったのに、遅延を測れていない"
+    assert "かな" not in text and "仮名" not in text, "打った文字が入っている"
+
+
 def troubles():
     """わざと落とし、記録が残って、打った文字が入らないことを見る"""
     size, density = PHONE
@@ -933,13 +956,16 @@ def crashed():
 
 def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
-    print(adb("install", "-r", "-t", sys.argv[1]))
+    print(adb("install", "-r", "-t", sys.argv[-1]))
     shell("settings put secure show_ime_with_hard_keyboard 1")
     settle()
     shell("logcat -c")
     try:
+        everything = (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, speed, troubles, locked)
+        # mozc() の終わりに sys.argv[1] を上書きで入れ、覚えた語を確かめる
+        checks = (start, mozc) if len(sys.argv) > 2 else everything
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
-        failed = [check.__name__ for check in (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, troubles, locked) if not passes(check)]
+        failed = [check.__name__ for check in checks if not passes(check)]
         if failed:
             sys.exit(f"落ちた試験: {' '.join(failed)}")
         print("OK")

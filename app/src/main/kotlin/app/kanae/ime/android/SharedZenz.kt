@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -14,6 +15,8 @@ import app.kanae.bridge.Refiner
 import app.kanae.bridge.ZenzRefiner
 import app.kanae.bridge.ffi.ZenzException
 import app.kanae.ime.Corrector
+import app.kanae.ime.KeyboardController
+import app.kanae.ime.RefineLog
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -59,7 +62,12 @@ internal object SharedZenz {
         // 読めないものを、打つたびに読みに行かない
         if (isBroken) return null
         return try {
-            ZenzRefiner("libkanae_zenz.so", "libkanae_zenz_fast.so", unpack(context).path).also { refiner = it }
+            val start = SystemClock.elapsedRealtime()
+            ZenzRefiner("libkanae_zenz.so", "libkanae_zenz_fast.so", unpack(context).path).also {
+                refiner = it
+                val ms = SystemClock.elapsedRealtime() - start
+                main.post { Measurement.log.loadMs = ms }
+            }
         } catch (e: IOException) {
             // 空き容量が足りないときなど。次に開いたときにやり直せる
             Log.e("Kanae", "変換モデルを書き出せない", e)
@@ -88,6 +96,8 @@ internal object SharedZenz {
 internal class ZenzCorrector(private val context: Context, private val isEnabled: () -> Boolean) : Corrector {
     private val power = context.getSystemService(PowerManager::class.java)
     private var running: Draft? = null
+    /** [running] の時間を記録する先 */
+    private var log: RefineLog? = null
 
     override fun start(draft: Draft, limitMs: Int, context: () -> String, done: (List<String>) -> Unit): Boolean {
         cancel()
@@ -96,18 +106,35 @@ internal class ZenzCorrector(private val context: Context, private val isEnabled
         val before = context()
         // 仮想端末は桁違いに遅い。試験のときだけ、adb で待つ時間を何倍かにする
         val patience = Settings.Global.getInt(this.context.contentResolver, "kanae_zenz_patience", 1)
-        SharedZenz.run(this.context, { it.refine(draft, before, limitMs * patience) }) { surfaces ->
+        val limit = limitMs * patience
+        val log = with(Measurement.log) { if (limitMs == KeyboardController.CONVERTING_LIMIT_MS) space else live }.also { this.log = it }
+        val start = SystemClock.elapsedRealtime()
+        SharedZenz.run(this.context, { timed { it.refine(draft, before, limit) } }) { answer ->
+            if (answer != null) Measurement.log.refineCpuMs += answer.cpuMs
             // 取り消したあとの答えは捨てる
             if (running === draft) {
                 running = null
-                done(surfaces.orEmpty())
+                if (answer != null) log.add(SystemClock.elapsedRealtime() - start, isTimeUp = answer.ms >= limit)
+                done(answer?.surfaces.orEmpty())
             }
         }
         return true
     }
 
     override fun cancel() {
-        running?.stop()
+        running?.let {
+            it.stop()
+            log?.cancel()
+        }
         running = null
+    }
+
+    private class Answer(val surfaces: List<String>, val ms: Long, val cpuMs: Long)
+
+    private fun timed(work: () -> List<String>): Answer {
+        val start = SystemClock.elapsedRealtime()
+        val cpu = SystemClock.currentThreadTimeMillis()
+        val surfaces = work()
+        return Answer(surfaces, SystemClock.elapsedRealtime() - start, SystemClock.currentThreadTimeMillis() - cpu)
     }
 }

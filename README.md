@@ -1,6 +1,6 @@
 # Kanae
 
-完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.12(タブレットの配列を変更)。
+完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.12.1(リリースビルドにし、実機で速さを測れるようにした)。
 
 ## ビルド
 
@@ -10,8 +10,8 @@
 native/mozc-bridge/build.sh         # 変換エンジン。初回だけ、10分以上かかる
 native/zenz-bridge/build.sh         # AI変換を動かす部分
 native/zenz-bridge/fetch-model.sh   # AI変換のモデル(79MB)
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。Mozc とAI変換の部分は時間がかかるので別にしてある([native/mozc-bridge](native/mozc-bridge/README.md)、[native/zenz-bridge](native/zenz-bridge/README.md))。
@@ -22,8 +22,8 @@ Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。
 cd rust && cargo test && cargo clippy --all-targets   # 入力コア
 ./gradlew test                                        # Kotlin(本物の Rust を呼ぶ)
 LC_ALL=C.UTF-8 gradle -p tools/host-check test        # Android SDK なしで画面と接続を確かめる
-tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
-tools/device-check.py app/build/outputs/apk/debug/app-debug.apk  # エミュレーターで実際に打つ
+tools/check-apk.sh app/build/outputs/apk/release/app-release.apk
+tools/device-check.py app/build/outputs/apk/release/app-release.apk  # エミュレーターで実際に打つ
 ```
 
 `tools/host-check` は、先に `cd rust && cargo build -p kanae-core` が要る。画面の画像を `build/screenshots/` に出す。
@@ -194,3 +194,20 @@ HardBench は [KanaKanji-HardBench](https://github.com/fangquinlan/KanaKanji-Har
 - 分割とフル配列は、候補バーの場所に出る道具の段で替える。前の版で下の段にあったボタンはやめた。
 - 12キーは幅を約67mmにした。空いた側の端に数字キーを並べ、反対の手で打てるようにする。入れ方は「123」の画面と同じで、読みに続けて変換できる。余白が足りない幅では出さない。
 - 12キーのときは、候補バーもかなと同じ側に寄せる。
+
+## v0.12.1 で決めたこと
+
+- 端末に入れる APK はリリースビルドにした。デバッグビルドは Compose の描画が遅く、実機で速さを測っても当てにならないため。鍵とアプリの ID は同じなので、上書きで更新でき、学習も残る。
+- R8 で使わないコードを除く。名前は変えない。クラッシュログに残る場所の名前を読めるようにするためと、JNA がクラスとフィールドを名前で探すため。
+- 「入力の遅延」は、タッチが起きてから画面の描画が終わるまでにした。前の版の測り方(キーの処理を始めてから)も、比べるために計測結果に残す。画面のパネルに映るまでの時間は含まない。
+- 設定の「その他」の「計測結果」は、入力の遅延、AI変換の時間と終わり方、モデルの読み込み、メモリ、CPU時間、電池の減りを文にしてコピーする。時間と回数だけを端末のメモリーに持ち、打った内容は記録しない。アプリが止まると消える。
+- 電池の減りは端末全体の値で、画面やほかのアプリの分も含む。Kanae だけの使用量をアプリから読む方法はないので、AI変換の CPU 時間と合わせて見る。
+
+### 実機での測り方
+
+充電器を外し、省電力モードを切ってから行う。結果には機種名と版が入るが、打った文は入らない。
+
+1. 「計測結果」の「リセット」を押す。
+2. メモなどのアプリで、5分ほどふだんどおりに打つ。空白キーでの変換も混ぜる。
+3. 「計測結果」の「コピー」を押し、貼り付けて残す。
+4. AI変換を切って1〜3をくり返すと、AI変換の分の電池とメモリがわかる。メモリは、切ったあとに端末を再起動してから比べる。

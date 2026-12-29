@@ -1,11 +1,12 @@
 package app.kanae.ime
 
-/** キーを押してから画面に出るまでの時間を、最近の分だけ覚える。打った内容は持たない。 */
+/** かかった時間を、最近の分だけ覚える。打った内容は持たない。 */
 class KeyTimer {
     private val times = LongArray(KEEP)
     private var count = 0
 
     fun add(ms: Long) { times[count++ % KEEP] = ms }
+    fun clear() { count = 0 }
 
     /** [median] は半分、[slow] は100回のうち95回がこの時間に収まるという値 */
     data class Summary(val count: Int, val median: Long, val slow: Long)

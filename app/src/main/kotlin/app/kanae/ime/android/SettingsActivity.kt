@@ -35,7 +35,7 @@ class SettingsActivity : ComponentActivity() {
     /** 打鍵の設定はキーボードの側からも変わるので、ここの [AppSettings.typing] は使わない */
     private var others by mutableStateOf(AppSettings())
     private var readiness by mutableStateOf(Readiness.IN_USE)
-    private var speed by mutableStateOf(KanaeInputMethodService.keyTimer.summary())
+    private var speed by mutableStateOf(Measurement.log.touch.summary())
     private var crashes by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,11 +50,10 @@ class SettingsActivity : ComponentActivity() {
                 SharedEngine.get(this).clearLearning()
                 preferences.recentSymbols = emptyList()
             },
-            readSpeed = { speed = KanaeInputMethodService.keyTimer.summary() },
-            copyCrashes = {
-                getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("Kanae", Troubles.read(this).joinToString("\n\n")))
-            },
+            readSpeed = { speed = Measurement.log.touch.summary() },
+            copySpeed = { copy(Measurement.report(this)) },
+            clearSpeed = { Measurement.restart(this); speed = null },
+            copyCrashes = { copy(Troubles.read(this).joinToString("\n\n")) },
             clearCrashes = { Troubles.clear(this); crashes = Troubles.read(this).size },
         )
         setContent {
@@ -77,10 +76,14 @@ class SettingsActivity : ComponentActivity() {
         if (hasFocus) refresh()
     }
 
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Kanae", text))
+    }
+
     private fun refresh() {
         others = preferences.settings
         readiness = checkReadiness()
-        speed = KanaeInputMethodService.keyTimer.summary()
+        speed = Measurement.log.touch.summary()
         crashes = Troubles.read(this).size
     }
 

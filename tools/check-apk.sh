@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 使い方: tools/check-apk.sh <apk>
-# APK がネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
+# APK がリリースビルドで、ネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
 set -euo pipefail
 apk=$(realpath "$1")
 sdk=${ANDROID_HOME:?ANDROID_HOME を設定してください}
@@ -10,6 +10,10 @@ fail() { echo "NG: $1" >&2; exit 1; }
 permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
 if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
+
+if "$tools/aapt2" dump badging "$apk" | grep '^application-debuggable'; then fail "デバッグビルドになっている"; fi
+# Compose が持っている、先に機械語にしておくコードの一覧。ないと、入れた直後の描画が遅い
+unzip -l "$apk" assets/dexopt/baseline.prof >/dev/null || fail "ベースラインプロファイルがない"
 
 licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary nagamochi llama.cpp libraries Rust-Standard-Library)
 libraries=(libkanae_core libkanae_mozc libjnidispatch libkanae_zenz libkanae_zenz_fast)
