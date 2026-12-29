@@ -200,6 +200,43 @@ def start():
     print("  選んだあとは、案内が消えてキーボードが出る")
 
 
+def choose(text):
+    press_all("こうえん", PHONE[1])
+    tap(key("空白"))
+    tap(candidate(text))
+
+
+def first():
+    """欄を空にしてから変換し、先頭の候補を見る"""
+    open_app(*PHONE)
+    press_all("こうえん", PHONE[1])
+    time.sleep(1)
+    tap(key("空白"))
+    time.sleep(1)
+    return fields(screen())[0].text
+
+
+def upgrade():
+    """前の版で覚えた語が、新しい版を上書きで入れても残っている"""
+    print("前の版からの更新")
+    other = "講演" if first() != "講演" else "公園"
+    open_app(*PHONE)
+    choose(other)
+    assert first() == other, "前の版で学習していない"
+    # Mozc は、キーボードを閉じたときに学習を書き出す
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+
+    def version():
+        return shell(f"dumpsys package {PACKAGE} | grep -m1 versionName").strip()
+
+    before = version()
+    print(adb("install", "-r", "-t", sys.argv[1]))
+    after = first()
+    assert after == other, f"更新したら学習が消えた: {after}"
+    print(f"  {before} → {version()}: {after} のまま")
+
+
 def mozc():
     """本物の変換: 文、文節、自動変換、学習とその取り消し、再起動や更新のあとの学習"""
     size, density = PHONE
@@ -238,20 +275,6 @@ def mozc():
 
     print("学習と取り消し")
     open_app(size, density)
-
-    def choose(text):
-        press_all("こうえん", density)
-        tap(key("空白"))
-        tap(candidate(text))
-
-    def first():
-        # 欄を空にしてから変換し、先頭の候補を見る
-        open_app(size, density)
-        press_all("こうえん", density)
-        time.sleep(1)
-        tap(key("空白"))
-        time.sleep(1)
-        return fields(screen())[0].text
 
     before = first()
     other = "講演" if before != "講演" else "公園"
@@ -766,8 +789,9 @@ def troubles():
     open_app(size, density)
     press_all("か", density)
     tap(key("確定"))
-    settings_item(size, "その他", "クラッシュログ")
-    shown("1件(入力内容は含まれません)")
+    # 行の下の端まで画面に入れる
+    note = "1件(入力内容は含まれません)"
+    settings_item(size, "その他", note, lambda ns: next((n for n in ns if n.text == note and n.package == PACKAGE), None))
     shoot("troubles")
     tap(shown("削除"))
     shown("0件(入力内容は含まれません)")
@@ -962,8 +986,7 @@ def main():
     shell("logcat -c")
     try:
         everything = (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, speed, troubles, locked)
-        # mozc() の終わりに sys.argv[1] を上書きで入れ、覚えた語を確かめる
-        checks = (start, mozc) if len(sys.argv) > 2 else everything
+        checks = (start, upgrade) if len(sys.argv) > 2 else everything
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
         failed = [check.__name__ for check in checks if not passes(check)]
         if failed:
