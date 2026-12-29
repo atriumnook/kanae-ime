@@ -46,6 +46,9 @@ sealed interface KeyAction {
     /** スマートフォンで、いまの言語の配列を12キーと QWERTY の間で切り替える */
     data object ToggleQwerty : KeyAction
     data object Shift : KeyAction
+    /** シフトを固定するか、固定をやめる */
+    data object ShiftLock : KeyAction
+    data object Tab : KeyAction
     data class ShowPane(val pane: Pane) : KeyAction
     /** 変換を通さず、そのまま入れる。未確定の文字があれば先に確定する */
     data class Literal(val text: String) : KeyAction
@@ -73,7 +76,8 @@ sealed interface KeyAction {
 
 enum class Direction { LEFT, UP, RIGHT, DOWN }
 
-enum class KeyboardLayout { FLICK_KANA, FLICK_LATIN, FULL_QWERTY, SPLIT_QWERTY }
+/** [WIDE_QWERTY] は、横に置いたタブレットの、PC と同じ並びの QWERTY */
+enum class KeyboardLayout { FLICK_KANA, FLICK_LATIN, FULL_QWERTY, WIDE_QWERTY, SPLIT_QWERTY }
 
 /** キーボードの本体に出すもの。[SYMBOLS] は絵文字・顔文字・記号、[CLIPS] はコピーした文と定型文の一覧 */
 enum class Pane { LETTERS, NUMBERS, SYMBOLS, CLIPS }
@@ -136,6 +140,8 @@ data class KeyboardUiState(
     /** 数字の欄でテンキーを使うなら、その種類 */
     val keypad: Keypad? = null,
     val shift: Shift = Shift.OFF,
+    /** 文頭なので自動で大文字にしている。数字や記号は替えない */
+    val isAutoShift: Boolean = false,
     val enter: EnterKind = EnterKind.NEWLINE,
     val isComposing: Boolean = false,
     /** 文節ごとに候補を選んでいる。矢印と空白キーの左右スワイプが文節の操作に変わる */

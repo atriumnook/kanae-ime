@@ -27,9 +27,9 @@ data class LetterLayout(val name: String, val rows: List<String>) {
             LetterLayout("Workman", listOf("qdrwbjfup;", "ashtgyneoi", "zxmcvkl,./")),
         )
 
-        /** 英字に混ざって並ぶ記号の、シフトで出る字 */
-        private const val PLAIN = ",.-;'/"
-        private const val SHIFTED = "<>_:\"?"
+        /** 記号と数字の、シフトで出る字 */
+        private const val PLAIN = ",.-;'/[]`1234567890"
+        private const val SHIFTED = "<>_:\"?{}~!@#$%^&*()"
 
         fun shifted(c: Char): Char = PLAIN.indexOf(c).let { if (it >= 0) SHIFTED[it] else c.uppercaseChar() }
     }

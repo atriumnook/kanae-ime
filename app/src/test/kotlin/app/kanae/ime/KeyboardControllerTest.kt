@@ -66,6 +66,7 @@ class KeyboardControllerTest {
         override fun wantsCapital() = capitals && (text.isEmpty() || text.endsWith(". "))
         override fun endsWith(text: String) = this.text.endsWith(text)
         override fun moveCursor(direction: Direction) { log += "move $direction" }
+        override fun pressTab() { log += "tab" }
         override fun performEnter() { log += "enter" }
         override fun batch(block: () -> Unit) = block()
     }
@@ -198,13 +199,36 @@ class KeyboardControllerTest {
         controller.setScreen(tablet = true, landscape = true)
         assertEquals(KeyboardLayout.SPLIT_QWERTY, controller.uiState.layout)
         press(ToggleSplit)
-        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        assertEquals(KeyboardLayout.WIDE_QWERTY, controller.uiState.layout)
         controller.setScreen(tablet = false, landscape = false)
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
         press(ToggleLanguage)
         assertEquals(KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
         type("abc")
         assertEquals("abc", field.text)
+    }
+
+    @Test fun `シフト固定は、もう一度押すまで続く`() {
+        press(ToggleLanguage, KeyAction.ShiftLock); type("AB")
+        assertEquals(Shift.LOCKED, controller.uiState.shift)
+        press(KeyAction.ShiftLock)
+        assertEquals(Shift.OFF, controller.uiState.shift)
+    }
+
+    @Test fun `文頭の自動のシフトは、押したシフトと見分けられる`() {
+        field.capitals = true
+        controller.startField(FieldPolicy.DEFAULT.copy(startsInLatin = true))
+        assertEquals(Shift.ONCE to true, controller.uiState.shift to controller.uiState.isAutoShift)
+        press(KeyAction.Shift, KeyAction.Shift)
+        assertEquals(Shift.ONCE to false, controller.uiState.shift to controller.uiState.isAutoShift)
+    }
+
+    @Test fun `Tabは、打っていなければ入力先へ送り、打っている間は次の候補を選ぶ`() {
+        press(KeyAction.Tab)
+        assertEquals(listOf("tab"), field.log)
+        flick("きょう"); press(KeyAction.Tab)
+        assertEquals("今日", field.pending)
+        assertEquals(listOf("tab"), field.log)
     }
 
     @Test fun `言語の切り替えは未確定を確定し、続けて押すと元の言語に戻る`() {

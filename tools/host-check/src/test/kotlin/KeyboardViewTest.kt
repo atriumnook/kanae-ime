@@ -1,4 +1,6 @@
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -101,6 +103,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 /** 実際に画面を組み立て、指の動きを流し込んで確かめる。 */
 class KeyboardViewTest {
@@ -249,13 +252,13 @@ class KeyboardViewTest {
         show(KeyboardUiState())
         for (layout in KeyboardLayout.entries) for (japanese in listOf(true, false)) {
             actions.clear()
-            state = KeyboardUiState(layout = layout, isJapanese = japanese, isTablet = layout == KeyboardLayout.SPLIT_QWERTY)
+            state = KeyboardUiState(layout = layout, isJapanese = japanese, isTablet = layout == KeyboardLayout.SPLIT_QWERTY || layout == KeyboardLayout.WIDE_QWERTY)
             rule.waitForIdle()
             touch("日本語と英字の切り替え") { down(center); up() }
             when (layout) {
                 KeyboardLayout.FLICK_KANA, KeyboardLayout.FLICK_LATIN -> touch("QWERTYに切り替え") { down(center); up() }
                 KeyboardLayout.FULL_QWERTY -> touch("12キーに切り替え") { down(center); up() }
-                KeyboardLayout.SPLIT_QWERTY -> actions += KeyAction.ToggleQwerty
+                KeyboardLayout.SPLIT_QWERTY, KeyboardLayout.WIDE_QWERTY -> actions += KeyAction.ToggleQwerty
             }
             assertEquals("$layout", listOf(KeyAction.ToggleLanguage, KeyAction.ToggleQwerty), actions)
         }
@@ -320,6 +323,7 @@ class KeyboardViewTest {
         override fun charAfter(): Char? = null
         override fun endsWith(text: String) = this.text.endsWith(text)
         override fun moveCursor(direction: Direction) = Unit
+        override fun pressTab() { text += "\t" }
         override fun performEnter() = Unit
         override fun batch(block: () -> Unit) = block()
     }
@@ -637,15 +641,48 @@ class KeyboardViewTest {
         assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
     }
 
-    @Test fun `タブレットの12キーは、左右の空きから1段ずつ寄せる`() {
-        val controller = KeyboardController(engine(), sink, NoDelay()).apply { setScreen(tablet = true, landscape = true) }
+    /** タブレットの画面。右の端がウィンドウの外に出る幅は、指で押せない */
+    private fun tablet(widthDp: Int, landscape: Boolean, setup: KeyboardController.() -> Unit = {}): KeyboardController {
+        val controller = KeyboardController(engine(), sink, NoDelay()).apply { setScreen(tablet = true, landscape = landscape); setup() }
         rule.setContent {
             MaterialTheme {
-                Box(Modifier.requiredWidth(1000.dp)) {
+                Box(Modifier.requiredWidth(widthDp.dp)) {
                     KeyboardView(controller.uiState, { actions += it; controller.onAction(it); if (it is KeyAction.SetHand) settings = settings.copy(hand = it.hand) }, settings = settings)
                 }
             }
         }
+        return controller
+    }
+
+    private fun box(key: String) = rule.onAllNodesWithContentDescription(key).onFirst().getUnclippedBoundsInRoot()
+
+    @Test fun `タブレットの数字キーは、かなの反対の端に並び、読みに続けて入る`() {
+        tablet(1000, landscape = true) { onAction(KeyAction.ToggleQwerty) }
+        val origin = box("1").left
+        assertTrue("${box("あ").left}", box("あ").left - box("3").right > 48.dp)
+        assertTrue("かなと同じ幅", abs((box("1").width - box("あ").width).value) < 1f)
+        tap("3", "は", "確定")
+        assertEquals("3は", sink.text)
+        tap("右へ寄せる")
+        assertEquals(origin, box("1").left)
+        tap("中央へ戻す", "左へ寄せる")
+        assertTrue(box("1").left > box("削除").right)
+        tap("9")
+        assertEquals(KeyAction.Kana("9"), actions.last())
+        tap("数字に切り替え")
+        rule.onAllNodesWithContentDescription("1").assertCountEquals(1)
+    }
+
+    @Test fun `横のタブレットは、道具の段でPCと同じ並びと分割を切り替える`() {
+        tablet(1000, landscape = true)
+        rule.onNodeWithContentDescription("Tab").assertDoesNotExist()
+        tap("フル配列に切り替え", "Tab", "シフト固定", "A", "B", "シフト固定をオフ", "確定", "分割配列に切り替え")
+        assertEquals("\tAB", sink.text)
+        rule.onNodeWithContentDescription("Tab").assertDoesNotExist()
+    }
+
+    @Test fun `タブレットの12キーは、左右の空きから1段ずつ寄せる`() {
+        tablet(1000, landscape = true)
         tap("12キーに切り替え", "あ", "確定")
         assertEquals("あ", sink.text)
         actions.clear()
@@ -846,6 +883,10 @@ class KeyboardViewTest {
         shot("tablet-12keys-portrait", 800, 264, dark = false) { tabletKeys(false) }
         shot("tablet-12keys-narrow", 600, 264, dark = false, settings = TypingSettings(hand = Hand.LEFT)) { tabletKeys(false) }
         shot("tablet-split", 1280, 334, dark = false) { setScreen(tablet = true, landscape = true); type("kyouha") }
+        shot("tablet-wide", 1280, 350, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit) }
+        shot("tablet-wide-english", 1280, 350, dark = true) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit); onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ShiftLock) }
+        shot("tablet-wide-emoji", 1280, 350, dark = false) { setScreen(tablet = true, landscape = true); onAction(KeyAction.ToggleSplit); onAction(symbols) }
+        shot("tablet-12keys-left", 1280, 264, dark = false, settings = TypingSettings(hand = Hand.LEFT)) { tabletKeys(true) }
         shot("tablet-full", 800, 334, dark = false) { setScreen(tablet = true, landscape = false); type("Kotlin") }
     }
 }

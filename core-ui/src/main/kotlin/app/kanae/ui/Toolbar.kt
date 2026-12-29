@@ -1,6 +1,8 @@
 package app.kanae.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +40,10 @@ internal fun Toolbar(state: KeyboardUiState, hand: Hand, onAction: (KeyAction) -
             // スマートフォンの QWERTY には12キーへ戻るキーがあるので、行きだけを置く
             if (state.isFlick && !state.isBarOnly) BarButton(KeyIcon.QWERTY, "QWERTYに切り替え") { onAction(KeyAction.ToggleQwerty) }
             if (state.isTablet && !state.isFlick && !state.isBarOnly) BarButton(KeyIcon.TWELVE_KEYS, "12キーに切り替え") { onAction(KeyAction.ToggleQwerty) }
+        }
+        if (state.isTablet && !state.isFlick && !state.isBarOnly) {
+            val isSplit = state.layout == KeyboardLayout.SPLIT_QWERTY
+            BarButton(KeyIcon.SPLIT, if (isSplit) "フル配列に切り替え" else "分割配列に切り替え", isSplit) { onAction(KeyAction.ToggleSplit) }
         }
         if (!state.canFloat && !state.isBarOnly && hand == Hand.BOTH) {
             BarButton(KeyIcon.ONE_HAND, "片手で使う") { onAction(KeyAction.SetHand(Hand.RIGHT)) }
@@ -75,22 +82,56 @@ internal fun HandKeys(hand: Hand, onAction: (KeyAction) -> Unit, keyHeight: Dp, 
     }
 }
 
-/** タブレットの12キー。幅いっぱいに広げると指が届かないので、手に合う幅で置き、空いた側に動かすボタンを出す */
+/** タブレットの12キーの幅。片手で持っても、親指が反対の端のかなまで届く約67mm */
+private val PAD_WIDTH = 320.dp
+/** かなの隣の、左右へ動かすボタンの列。すき間を含む */
+private val MOVE_KEYS_WIDTH = 64.dp
+/** 数字キーがこれより狭くなるなら、並べない */
+private val NUMBERS_MIN_WIDTH = 132.dp
+
+/** タブレットの12キーのときに、候補や道具をかなと同じ側に寄せる */
 @Composable
-internal fun PlacedKeys(hand: Hand, onAction: (KeyAction) -> Unit, height: Dp, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(height)) {
-        @Composable
-        fun Side(toward: Hand, icon: KeyIcon, alignment: Alignment) = Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp), alignment) {
-            val next = if (hand == Hand.BOTH) toward else Hand.BOTH
-            val name = when (next) { Hand.BOTH -> "中央へ戻す"; Hand.LEFT -> "左へ寄せる"; Hand.RIGHT -> "右へ寄せる" }
-            Column(Modifier.width(48.dp)) {
-                TapKey(name, KeyStyle.FUNCTION, { onAction(KeyAction.SetHand(next)) }, Modifier.height(height / 2), waits = true) { KeyIconImage(icon, it) }
-            }
-        }
-        if (hand != Hand.LEFT) Side(Hand.LEFT, KeyIcon.LEFT, Alignment.CenterEnd)
-        Box(Modifier.width(TWELVE_KEYS_WIDTH_DP.dp)) { content() }
-        if (hand != Hand.RIGHT) Side(Hand.RIGHT, KeyIcon.RIGHT, Alignment.CenterStart)
+internal fun BesideKana(hand: Hand, content: @Composable () -> Unit) {
+    val alignment = when (hand) { Hand.LEFT -> Alignment.CenterStart; Hand.BOTH -> Alignment.Center; Hand.RIGHT -> Alignment.CenterEnd }
+    Box(Modifier.fillMaxWidth(), alignment) {
+        Box(Modifier.width(PAD_WIDTH + MOVE_KEYS_WIDTH * if (hand == Hand.BOTH) 2 else 1)) { content() }
     }
 }
 
-private const val TWELVE_KEYS_WIDTH_DP = 480
+/** タブレットの12キー。幅いっぱいに広げると指が届かないので、手に合う幅で置く。空いた側の端には、反対の手で打つ数字を並べる */
+@Composable
+internal fun PlacedKeys(state: KeyboardUiState, hand: Hand, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
+    val taps = remember { MultiTap() }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(keyHeight * 4)) {
+        val side = (maxWidth - PAD_WIDTH) / if (hand == Hand.BOTH) 2 else 1
+        val numbersWidth = minOf(PAD_WIDTH * NUMBERS_SHARE, side - MOVE_KEYS_WIDTH)
+
+        @Composable
+        fun BoxScope.MoveKey(toward: Hand, icon: KeyIcon) {
+            val next = if (hand == Hand.BOTH) toward else Hand.BOTH
+            val name = when (next) { Hand.BOTH -> "中央へ戻す"; Hand.LEFT -> "左へ寄せる"; Hand.RIGHT -> "右へ寄せる" }
+            Column(Modifier.align(if (toward == Hand.LEFT) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 8.dp).width(48.dp)) {
+                TapKey(name, KeyStyle.FUNCTION, { onAction(KeyAction.SetHand(next)) }, Modifier.height(keyHeight * 2), waits = true) { KeyIconImage(icon, it) }
+            }
+        }
+
+        @Composable
+        fun BoxScope.Numbers(alignment: Alignment) {
+            // 「123」で開いている間は、同じ数字が2つ並ぶだけになる
+            if (state.pane == Pane.NUMBERS || numbersWidth < NUMBERS_MIN_WIDTH) return
+            Box(Modifier.align(alignment).width(numbersWidth)) { NumberKeys(state) { taps.stop(); onAction(it) } }
+        }
+
+        Row {
+            if (hand != Hand.LEFT) Box(Modifier.weight(1f).fillMaxHeight()) {
+                MoveKey(Hand.LEFT, KeyIcon.LEFT)
+                Numbers(Alignment.CenterStart)
+            }
+            Box(Modifier.width(PAD_WIDTH)) { FlickKeyboard(state, onAction, keyHeight, taps) }
+            if (hand != Hand.RIGHT) Box(Modifier.weight(1f).fillMaxHeight()) {
+                MoveKey(Hand.RIGHT, KeyIcon.RIGHT)
+                if (hand == Hand.LEFT) Numbers(Alignment.CenterEnd)
+            }
+        }
+    }
+}

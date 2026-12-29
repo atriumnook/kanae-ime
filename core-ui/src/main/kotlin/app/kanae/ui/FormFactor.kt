@@ -27,5 +27,6 @@ enum class SplitMode {
 fun chooseLayout(tablet: Boolean, landscape: Boolean, japanese: Boolean, split: SplitMode, qwerty: Boolean): KeyboardLayout = when {
     !qwerty -> if (japanese) KeyboardLayout.FLICK_KANA else KeyboardLayout.FLICK_LATIN
     tablet && split.splits(landscape) -> KeyboardLayout.SPLIT_QWERTY
+    tablet && landscape -> KeyboardLayout.WIDE_QWERTY
     else -> KeyboardLayout.FULL_QWERTY
 }

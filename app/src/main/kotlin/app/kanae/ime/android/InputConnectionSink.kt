@@ -65,6 +65,8 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         },
     )
 
+    override fun pressTab() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
+
     override fun performEnter() {
         if (!service.sendDefaultEditorAction(true)) service.sendKeyChar('\n')
     }

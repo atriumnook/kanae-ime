@@ -56,6 +56,13 @@ enum class KeyIcon(internal val image: ImageVector) {
         },
     ),
 
+    /** 左右に分けた QWERTY */
+    SPLIT(
+        icon {
+            for (x in listOf(2.5f, 14.5f)) { moveTo(x, 6f); horizontalLineTo(x + 7f); verticalLineTo(18f); horizontalLineTo(x); close() }
+        },
+    ),
+
     /** 12キーへ */
     TWELVE_KEYS(
         icon {

@@ -821,7 +821,7 @@ def tablet():
         q, p, t, y = (key(c).box for c in "qpty")
         gap, width = y[0] - t[2], q[2] - q[0]
         print(f"  t と y の間 {gap}px、キーの幅 {width}px")
-        assert (gap > width) == landscape, "横は分割、縦は全面のはず"
+        assert (gap > width) == landscape, "横は分割、縦は分割なしのはず"
         for c in "kyou":
             tap(key(c))
         expect_text(0, "今日")  # 自動変換
@@ -832,7 +832,26 @@ def tablet():
             tap(key(c))
         expect_text(0, "今日ok")
         expect_ime()
+        if landscape:
+            wide_keys(size, density)
         twelve_keys(size, density, landscape)
+
+
+def wide_keys(size, density):
+    """横のタブレットで、PC と同じ並びに替えて打つ"""
+    open_app(size, density, landscape=True)
+    tap(key("フル配列に切り替え"))
+    key("Tab")
+    pitch = (key("p").box[0] - key("q").box[0]) / 9 * 160 / density
+    print(f"  フル配列のキーの間隔 {pitch:.0f}dp")
+    assert 85 < pitch < 100, "PC のキーの間隔から離れている"
+    shoot("tablet-wide")
+    for c in ("r", "a", "長音", "m", "e", "n", "n"):
+        tap(key(c))
+    tap(candidate("ラーメン"))
+    expect_text(0, "ラーメン")
+    tap(key("分割配列に切り替え"))
+    key("フル配列に切り替え")
 
 
 def twelve_keys(size, density, landscape):
@@ -842,8 +861,11 @@ def twelve_keys(size, density, landscape):
     width = max(n.box[2] for n in screen())  # wm size で頼んだ大きさどおりとは限らない
     left, right = key("数字に切り替え").box[0], key("削除").box[2]
     print(f"  12キーの幅 {right - left}px、左の空き {left}px、右の空き {width - right}px")
-    assert right - left <= 480 * density // 160, "12キーが広がりすぎ"
+    assert 300 < (right - left) * 160 / density < 330, "12キーの幅が違う"
     assert abs(left - (width - right)) < 20, "中央にない"
+    numbers = key("3").box[2]
+    print(f"  数字キー {key('1').box[0]}px から {numbers}px")
+    assert key("1").box[0] < 20 and numbers < key("左へ寄せる").box[0], "数字キーが端にない"
     shoot(f"tablet-12keys-{'landscape' if landscape else 'portrait'}")
     tap(key("右へ寄せる"))
     wait("右へ寄った12キー", lambda ns: next((n for n in ns if n.description == "数字に切り替え" and n.box[0] > left), None))
@@ -855,6 +877,13 @@ def twelve_keys(size, density, landscape):
     press_all("きのう", density)
     tap(candidate("昨日"))
     expect_text(0, "昨日")
+    tap(key("1"))
+    tap(key("2"))
+    press_all("か", density)
+    tap(key("濁点・半濁点・小文字"))
+    press_all("つ", density)
+    tap(candidate("12月"))
+    expect_text(0, "昨日12月")
     start_settings()
     tap(wait("下の入力欄", lambda ns: fields(ns))[0])
     tap(key("QWERTYに切り替え"))

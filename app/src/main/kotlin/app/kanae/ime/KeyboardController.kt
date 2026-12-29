@@ -271,6 +271,12 @@ class KeyboardController(
                 if (!policy.isDirect && !policy.isPrivate) memory.recentSymbols = rememberSymbol(memory.recentSymbols, action.text)
             }
             KeyAction.Shift -> pressShift()
+            KeyAction.ShiftLock -> {
+                shift = if (shift == Shift.LOCKED) Shift.OFF else Shift.LOCKED
+                shiftIsAuto = false
+            }
+            // 外付けキーボードの Tab と同じ
+            KeyAction.Tab -> if (isComposing) apply(engine.nextCandidate()) else outside { sink.pressTab() }
             is KeyAction.ShowPane -> pane = action.pane
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (wasOpened) Unit else if (isComposing) apply(engine.backspace()) else deleteCommitted()
@@ -494,6 +500,7 @@ class KeyboardController(
             pane = pane,
             keypad = policy.keypad.takeIf { usesKeypad },
             shift = shift,
+            isAutoShift = shift == Shift.ONCE && shiftIsAuto,
             enter = policy.enter,
             isComposing = isComposing,
             isConverting = isConverting,

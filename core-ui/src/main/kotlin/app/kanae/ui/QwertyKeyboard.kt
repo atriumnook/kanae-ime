@@ -1,7 +1,7 @@
 package app.kanae.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,7 +25,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val SPLIT_GAP = 0.34f
+/** 分割した片側の幅。親指が届く約61mm。画面が狭ければ、中央のキーが入る分を残す */
+private val SPLIT_SIDE = 292.dp
+private const val SPLIT_SIDE_MAX = 0.33f
+/** 中央のキーの、画面の幅に対する割合 */
+private const val CENTER_KEY = 0.068f
 
 @Composable
 internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Unit, keyHeight: Dp) {
@@ -38,26 +43,24 @@ internal fun QwertyKeyboard(state: KeyboardUiState, onAction: (KeyAction) -> Uni
     }
 
     val rows = qwertyRows(state, symbols, LocalTyping.current.letters)
-    if (state.layout != KeyboardLayout.SPLIT_QWERTY) return KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth()) {
-        KeyRows(rows.map { it.left }, state, onKey, onAction, keyHeight, Modifier.weight((1 - SPLIT_GAP) / 2))
-        Column(Modifier.weight(SPLIT_GAP)) {
-            Row(Modifier.fillMaxWidth().height(keyHeight), Arrangement.Center, Alignment.CenterVertically) { CenterChoice(state, onAction) }
-            if (state.shownCenter == SplitCenter.CLIPS) {
-                ClipList(state, onAction, Modifier.fillMaxWidth().height(keyHeight * 4))
-            } else {
-                // 矢印も数字も、通常のキー幅でまん中に寄せる
-                rows.drop(1).forEach { row ->
-                    Row(Modifier.fillMaxWidth().height(keyHeight)) {
-                        val side = (5f - row.center.size) / 2
-                        Spacer(Modifier.weight(side))
-                        Keys(row.center, state, onKey, onAction)
-                        Spacer(Modifier.weight(side))
+    if (state.layout != KeyboardLayout.SPLIT_QWERTY) return KeyRows(rows, { it.left }, state, onKey, onAction, keyHeight, Modifier.fillMaxWidth())
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = Modifier.width(minOf(SPLIT_SIDE, maxWidth * SPLIT_SIDE_MAX))
+        val centerKey = maxWidth * CENTER_KEY
+        Row(Modifier.fillMaxWidth()) {
+            KeyRows(rows, { it.left }, state, onKey, onAction, keyHeight, side)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.height(keyHeight), verticalAlignment = Alignment.CenterVertically) { CenterChoice(state, onAction) }
+                if (state.shownCenter == SplitCenter.CLIPS) {
+                    ClipList(state, onAction, Modifier.fillMaxWidth().height(keyHeight * 4))
+                } else {
+                    rows.drop(1).forEach { row ->
+                        Row(Modifier.width(centerKey * maxOf(1, row.center.size)).height(keyHeight)) { Keys(row.center, state, onKey, onAction) }
                     }
                 }
             }
+            KeyRows(rows, { it.right }, state, onKey, onAction, keyHeight, side)
         }
-        KeyRows(rows.map { it.right }, state, onKey, onAction, keyHeight, Modifier.weight((1 - SPLIT_GAP) / 2))
     }
 }
 
@@ -74,14 +77,15 @@ private fun CenterChoice(state: KeyboardUiState, onAction: (KeyAction) -> Unit) 
 
 @Composable
 private fun KeyRows(
-    rows: List<List<KeySpec>>,
+    rows: List<QwertyRow>,
+    side: (QwertyRow) -> List<KeySpec>,
     state: KeyboardUiState,
     onKey: (KeySpec) -> Unit,
     onAction: (KeyAction) -> Unit,
     keyHeight: Dp,
     modifier: Modifier,
 ) = Column(modifier) {
-    rows.forEach { keys -> Row(Modifier.fillMaxWidth().height(keyHeight)) { Keys(keys, state, onKey, onAction) } }
+    rows.forEach { row -> Row(Modifier.fillMaxWidth().height(keyHeight * row.height)) { Keys(side(row), state, onKey, onAction) } }
 }
 
 @Composable

@@ -28,6 +28,7 @@ interface TextSink {
     /** カーソルの直前が [text] か。わからなければ false */
     fun endsWith(text: String): Boolean
     fun moveCursor(direction: Direction)
+    fun pressTab()
     /** 検索や送信などの動作。なければ改行 */
     fun performEnter()
     /** [block] の変更を、入力先に1回の変更として見せる */

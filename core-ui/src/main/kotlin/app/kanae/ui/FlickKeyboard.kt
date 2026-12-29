@@ -29,8 +29,7 @@ import androidx.compose.ui.unit.sp
  * 日本語・英字・数字で、同じ場所に同じ役割を置く。
  */
 @Composable
-internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> Unit, keyHeight: Dp) {
-    val taps = remember { MultiTap() }
+internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> Unit, keyHeight: Dp, taps: MultiTap = remember { MultiTap() }) {
     val onAction: (KeyAction) -> Unit = { taps.stop(); onKeyAction(it) }
     val pad = when {
         state.pane != Pane.NUMBERS -> if (state.layout == KeyboardLayout.FLICK_LATIN) FlickPad.LATIN else FlickPad.KANA
@@ -39,10 +38,10 @@ internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> U
     Row(Modifier.fillMaxWidth().height(keyHeight * 4)) {
         // 配列が変わったら別のキーとして作り直し、押しかけの指で次の配列の文字を打たせない
         key(pad) {
-            Column(Modifier.weight(0.85f)) { LeftKeys(state, pad, onAction) }
-            Column(Modifier.weight(3f)) { TextKeys(state, pad, taps, onAction, onKeyAction) }
+            Column(Modifier.weight(SIDE_COLUMN)) { LeftKeys(state, pad, onAction) }
+            Column(Modifier.weight(TEXT_COLUMNS)) { TextKeys(state, pad, taps, onAction, onKeyAction) }
         }
-        Column(Modifier.weight(0.85f)) {
+        Column(Modifier.weight(SIDE_COLUMN)) {
             BackspaceKey(onAction, Modifier.weight(1f))
             SpaceKey(
                 {
@@ -60,6 +59,23 @@ internal fun FlickKeyboard(state: KeyboardUiState, onKeyAction: (KeyAction) -> U
         }
     }
 }
+
+private const val SIDE_COLUMN = 0.85f
+private const val TEXT_COLUMNS = 3f
+/** 横に並べる数字キーを、かなのキーと同じ幅にするための割合 */
+internal const val NUMBERS_SHARE = TEXT_COLUMNS / (TEXT_COLUMNS + SIDE_COLUMN * 2)
+
+/** かなや英字の12キーと並べて出す数字 */
+@Composable
+internal fun NumberKeys(state: KeyboardUiState, onAction: (KeyAction) -> Unit) = Column {
+    numberRows(state).forEach { row ->
+        Row(Modifier.weight(1f)) {
+            row.forEach { key -> TextKey(key, { onAction(textAction(it, FlickPad.NUMBERS, state)) }, Modifier.weight(1f), latin = false) }
+        }
+    }
+}
+
+private fun numberRows(state: KeyboardUiState) = state.keypad?.let(::keypadKeys) ?: NUMBER_KEYS
 
 private enum class FlickPad { KANA, LATIN, NUMBERS }
 
@@ -109,7 +125,7 @@ private fun ColumnScope.TextKeys(
     val rows = when (pad) {
         FlickPad.KANA -> KANA_KEYS
         FlickPad.LATIN -> LATIN_KEYS
-        FlickPad.NUMBERS -> state.keypad?.let(::keypadKeys) ?: NUMBER_KEYS
+        FlickPad.NUMBERS -> numberRows(state)
     }
     rows.forEach { row -> Row(Modifier.weight(1f)) { row.forEach { textKey(it, Modifier.weight(1f)) } } }
     when (pad) {

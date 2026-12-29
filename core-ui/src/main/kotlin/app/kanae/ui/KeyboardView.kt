@@ -69,27 +69,29 @@ private fun Keyboard(
     val place = rememberSymbolPlace(state)
     val showsSymbols = state.pane == Pane.SYMBOLS && !state.isComposing
     // 一覧に替えても、キーボードの高さは変えない
-    val height = keyHeight * if (state.isFlick || state.pane == Pane.NUMBERS) 4 else 5
-    CandidateBar(state, onAction, expanded, { expanded = it }, held, { held = it }) {
-        when {
-            showsSymbols -> SymbolGroups(symbols, place)
-            suggestions != null && showsSuggestions -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { suggestions() }
-                BarButton(KeyIcon.CLOSE, "候補を閉じる") { showsSuggestions = false }
+    val height = keyHeight * state.rowsHeight
+    /** タブレットの12キーの位置。ほかの配列なら null */
+    val padHand = LocalTyping.current.hand.takeIf { state.isTablet && !state.isBarOnly && (state.isFlick || state.pane == Pane.NUMBERS) }
+    val beside: @Composable (@Composable () -> Unit) -> Unit = { content -> if (padHand == null || showsSymbols) content() else BesideKana(padHand, content) }
+    beside {
+        CandidateBar(state, onAction, expanded, { expanded = it }, held, { held = it }) {
+            when {
+                showsSymbols -> SymbolGroups(symbols, place)
+                suggestions != null && showsSuggestions -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { suggestions() }
+                    BarButton(KeyIcon.CLOSE, "候補を閉じる") { showsSuggestions = false }
+                }
+                else -> Toolbar(state, hand, onAction)
             }
-            else -> Toolbar(state, hand, onAction)
         }
     }
     when {
-        expanded -> CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, { held = it }, height)
+        expanded -> beside { CandidatePanel(state, { expanded = false; onAction(KeyAction.ChooseCandidate(it)) }, { held = it }, height) }
         state.pane == Pane.CLIPS && !state.isComposing -> ClipPanel(state, onAction, height)
         showsSymbols -> SymbolPanel(state, symbols, place, onAction, height)
         state.isBarOnly -> Unit
-        state.isFlick || state.pane == Pane.NUMBERS -> if (state.isTablet) {
-            PlacedKeys(LocalTyping.current.hand, onAction, height) { FlickKeyboard(state, onAction, keyHeight) }
-        } else {
-            FlickKeyboard(state, onAction, keyHeight)
-        }
+        padHand != null -> PlacedKeys(state, padHand, onAction, keyHeight)
+        state.isFlick || state.pane == Pane.NUMBERS -> FlickKeyboard(state, onAction, keyHeight)
         else -> QwertyKeyboard(state, onAction, keyHeight)
     }
 }
