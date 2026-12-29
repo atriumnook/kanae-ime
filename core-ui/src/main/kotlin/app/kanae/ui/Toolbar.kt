@@ -197,7 +197,7 @@ internal fun ToolPanel(state: KeyboardUiState, tools: ToolsState, onAction: (Key
                     tools.picked?.inBar == true -> "代わりに置くものを押す"
                     else -> "上のどこに置くかを押す"
                 }
-                Text(guide, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, 13.sp, lineHeight = 18.sp, maxLines = 1)
+                Text(guide, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1)
                 ArrangeButton(tools)
             }
             // 設定は右端に固定なので、並べ替えには出さない
