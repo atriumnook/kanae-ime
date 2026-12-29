@@ -548,17 +548,17 @@ class KeyboardController(
         else -> ConversionStatus.MOZC
     }
 
-    private companion object {
-        const val DOUBLE_TAP_MS = 350L
+    internal companion object {
+        private const val DOUBLE_TAP_MS = 350L
         /** 1つの単語を探すのに読む長さ */
-        const val WORD_SCAN = 64
+        private const val WORD_SCAN = 64
         /** モデルが一度に読む文脈の長さ */
-        const val CONTEXT_CHARS = 40
-        const val LIVE_LIMIT_MS = 1500
+        private const val CONTEXT_CHARS = 40
+        private const val LIVE_LIMIT_MS = 1500
         const val CONVERTING_LIMIT_MS = 300
         /** 前に空白を置かない記号 */
-        const val CLOSING = ".,?!:;)]}'\""
+        private const val CLOSING = ".,?!:;)]}'\""
 
-        fun isInWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '\''
+        private fun isInWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '\''
     }
 }
