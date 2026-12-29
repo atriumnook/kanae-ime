@@ -435,6 +435,9 @@ def phone():
     drag(key("空白"), (-20, 0), density)
     tap(key("削除"))
     expect_text(0, "サイ")
+    # 欄の端まで動かしても、ほかの欄へ移らず、キーボードも閉じない
+    for by in ((-90, 0), (0, -90), (0, 90)):
+        drag(key("空白"), by, density)
     tap(key("絵文字・顔文字・記号"))
     tap(key("文字に戻る"))
 

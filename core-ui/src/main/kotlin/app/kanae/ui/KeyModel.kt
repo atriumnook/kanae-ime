@@ -6,7 +6,8 @@ sealed interface KeyAction {
     data class Kana(val text: String) : KeyAction
     /** 英字の1文字(QWERTY か英字の12キー)。ローマ字として扱うかは受け手が決める */
     data class Character(val text: String) : KeyAction
-    data class MoveCursor(val direction: Direction) : KeyAction
+    /** [staysInField] なら、欄の端まで来ても、ほかの欄やボタンへ移らない */
+    data class MoveCursor(val direction: Direction, val staysInField: Boolean = false) : KeyAction
     /** 変換中に、選ぶ文節を隣へ移す */
     data class FocusSegment(val forward: Boolean) : KeyAction
     /** 変換中に、選んでいる文節の区切りを1文字動かす */

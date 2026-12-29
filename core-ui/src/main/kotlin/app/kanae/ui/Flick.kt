@@ -44,20 +44,31 @@ private val MARKS = "あぁいぃうぅえぇおぉかがきぎくぐけげこ�
  */
 internal class FlickTrace(private val threshold: Float, private val marks: Boolean) {
     private var direction: Direction? = null
-    /** 曲げずに、払った向きへ進んだ距離 */
-    private var reached = 0f
+    /** 払った向きへ、いちばん遠くまで進んだ距離 */
+    private var peak = 0f
+    /** まっすぐ払っていた間の位置。払った向きと、それに直角な向き */
+    private val straight = mutableListOf<Pair<Float, Float>>()
 
     fun text(key: FlickKey, dx: Float, dy: Float): String {
         val now = flickDirection(dx, dy, threshold)
         if (!marks) return key.resolve(now)
         val first = direction ?: now?.also { direction = it } ?: return key.center
         val along = when (first) { Direction.LEFT -> -dx; Direction.RIGHT -> dx; Direction.UP -> -dy; Direction.DOWN -> dy }
-        val across = abs(if (first == Direction.LEFT || first == Direction.RIGHT) dy else dx)
-        if (along < threshold * 0.5f && across < threshold) return marked(key.center)
-        // 斜めに払っただけでは濁らせない。まっすぐ払ってから、同じくらい横へ曲げたときだけ
-        if (across < threshold * 0.6f) reached = maxOf(reached, along)
-        val isBent = reached >= threshold && across >= threshold * 1.3f
-        return key.resolve(first).let { if (isBent) marked(it) else it }
+        val across = if (first == Direction.LEFT || first == Direction.RIGHT) dy else dx
+        peak = maxOf(peak, along)
+        // タップの指が少しぶれて戻っただけなら、濁らせない
+        if (peak < threshold * 1.5f) return key.resolve(now)
+        // 押した所まできっちり戻さなくても、戻したとみなす。行き過ぎてもよい
+        if (along <= maxOf(threshold * 0.5f, peak * 0.4f) && abs(across) <= maxOf(threshold, peak * 0.6f)) return marked(key.center)
+        if (isBent(along, across)) return marked(key.resolve(first))
+        if (along >= threshold && abs(across) <= along * 0.5f) straight += along to across
+        return key.resolve(now ?: first)
+    }
+
+    /** まっすぐ払っていた所のどこかから、ほぼ直角に曲がった。斜めや弓なりに払っただけなら false */
+    private fun isBent(along: Float, across: Float) = straight.any { (a, c) ->
+        val turned = abs(across - c)
+        turned >= threshold * 1.3f && abs(along - a) <= turned * 0.5f
     }
 }
 

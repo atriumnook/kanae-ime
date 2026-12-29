@@ -234,16 +234,20 @@ internal fun SpaceKey(
                 repeat(abs(delta)) { currentOnAction(action) }
             }
             var lift = withTimeoutOrNull(CURSOR_HOLD_MS) { trackUntilUp(down, ::move) }
-            if (lift == null) lift = if (!press.isOpen) trackUntilUp(down, ::move) else {
+            // 早めに滑らせ始めていても、押し続けていれば同じ動きにする。文節を選んでいる途中なら、そのまま続ける
+            val roams = press.isOpen || swipe.hasMoved && !converting
+            if (lift == null) lift = if (!roams) trackUntilUp(down, ::move) else {
+                // カーソルを動かす表示に替わったあとは、動かさずに離しても空白を入れない
+                press.cancel()
                 feedback.step()
                 cursor.isMoving = true
-                // 動かさずに離したら、タップと同じ
+                var isReading = !converting
                 roam(down, last, { down.position.x + originX + it.x }, cursor) {
                     // 変換中なら、読みに戻してからその中を動く
-                    if (converting && press.isOpen) currentOnAction(KeyAction.BackToReading)
-                    press.cancel()
+                    if (!isReading) currentOnAction(KeyAction.BackToReading)
+                    isReading = true
                     feedback.step()
-                    currentOnAction(KeyAction.MoveCursor(it))
+                    currentOnAction(KeyAction.MoveCursor(it, staysInField = true))
                 }
             }
             if (lift.isUp) press.settle()
@@ -258,25 +262,32 @@ internal fun SpaceKey(
 private suspend fun AwaitPointerEventScope.roam(
     down: PointerInputChange, start: Offset, xOf: (Offset) -> Float, cursor: CursorMode, move: (Direction) -> Unit,
 ): Lift {
-    var columns = 0
-    var lines = 0
     var finger = start
+    // 最後にカーソルを動かした位置。指が震えても行き来せず、弓なりに滑らせても行が替わらないよう、1つ動かすたびに置き直す
+    var from = start
     val step = CURSOR_STEP.toPx()
+    val line = CURSOR_LINE_STEP.toPx()
     fun update(offset: Offset) {
         finger = offset
-        val x = ((offset.x - start.x) / step).toInt()
-        val y = ((offset.y - start.y) / CURSOR_LINE_STEP.toPx()).toInt()
-        val (dx, dy) = x - columns to y - lines
-        columns = x
-        lines = y
-        repeat(abs(dx)) { move(if (dx < 0) Direction.LEFT else Direction.RIGHT) }
-        repeat(abs(dy)) { move(if (dy < 0) Direction.UP else Direction.DOWN) }
+        while (true) {
+            val by = offset - from
+            when {
+                abs(by.x) >= step -> {
+                    move(if (by.x < 0) Direction.LEFT else Direction.RIGHT)
+                    from = Offset(from.x + if (by.x < 0) -step else step, offset.y)
+                }
+                abs(by.y) >= line -> {
+                    move(if (by.y < 0) Direction.UP else Direction.DOWN)
+                    from = Offset(offset.x, from.y + if (by.y < 0) -line else line)
+                }
+                else -> return
+            }
+        }
     }
+    // 空白キーは端の近くにあるので、その端へ向けて動かしたときだけ、端とみなす
     fun edge(): Direction? = when {
-        // 空白キーは端の近くにあるので、動かし始めるまでは端とみなさない
-        abs(finger.x - start.x) < step -> null
-        xOf(finger) > cursor.right - EDGE.toPx() -> Direction.RIGHT
-        xOf(finger) < cursor.left + EDGE.toPx() -> Direction.LEFT
+        finger.x - start.x >= step && xOf(finger) > cursor.right - EDGE.toPx() -> Direction.RIGHT
+        start.x - finger.x >= step && xOf(finger) < cursor.left + EDGE.toPx() -> Direction.LEFT
         else -> null
     }
     var wait = REPEAT_DELAY_MS

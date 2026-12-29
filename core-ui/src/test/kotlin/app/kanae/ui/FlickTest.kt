@@ -11,6 +11,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlickTest {
+    /** 「か」を押したまま、[points] を順に結んで動かし、離したときに入る字 */
+    private fun trace(vararg points: Pair<Int, Int>, key: FlickKey = KANA_KEYS[0][1]): String {
+        val trace = FlickTrace(16f, marks = true)
+        var text = trace.text(key, 0f, 0f)
+        for ((from, to) in (listOf(0 to 0) + points).zipWithNext()) for (i in 1..8) {
+            text = trace.text(key, from.first + (to.first - from.first) * i / 8f, from.second + (to.second - from.second) * i / 8f)
+        }
+        return text
+    }
+
+    @Test fun `斜めや弓なりに払っても、濁らない`() {
+        assertEquals("ききき", trace(-55 to 24) + trace(-66 to 24) + trace(-20 to 2, -40 to 10, -55 to 25))
+        assertEquals("くけこ", trace(20 to -60) + trace(60 to -28) + trace(-22 to 55))
+    }
+
+    @Test fun `押した所の手前で止めても、行き過ぎても、戻せば濁る`() {
+        assertEquals("ががが", trace(-50 to 0, -18 to 4) + trace(-50 to 0, 10 to 18) + trace(0 to -40, 3 to 0))
+    }
+
+    @Test fun `直角に曲げると、払った字が濁る`() {
+        assertEquals("ぎぐげご", trace(-40 to 4, -36 to 34) + trace(0 to -40, 30 to -44) + trace(40 to 0, 44 to -30) + trace(0 to 40, -30 to 40))
+    }
+
+    @Test fun `タップのぶれや、離すときの小さな戻りでは濁らず、払い直した向きの字になる`() {
+        assertEquals("かきこ", trace(-19 to 3, -3 to 2) + trace(-50 to 0, -38 to 3) + trace(-40 to 0, 0 to 45))
+    }
+
     @Test fun `移動がしきい値未満ならタップ`() {
         assertNull(flickDirection(0f, 0f, 20f))
         assertNull(flickDirection(19f, -19f, 20f))

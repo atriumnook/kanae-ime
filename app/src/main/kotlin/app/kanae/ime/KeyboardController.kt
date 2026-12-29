@@ -323,7 +323,7 @@ class KeyboardController(
             }
             is KeyAction.ForgetCandidate -> apply(engine.forgetCandidate(action.index))
             is KeyAction.Retype -> retype(action.next)
-            is KeyAction.MoveCursor -> moveCursor(action.direction)
+            is KeyAction.MoveCursor -> moveCursor(action)
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
             is KeyAction.FocusSegmentAt -> apply(engine.focusSegmentAt(action.index))
@@ -361,16 +361,16 @@ class KeyboardController(
     }
 
     /** 打ちかけの読みがあれば、その中を動く。変換中と、英語と判定した綴りは、確定してから入力先の中を動く */
-    private fun moveCursor(direction: Direction) {
+    private fun moveCursor(action: KeyAction.MoveCursor) {
         if (isComposing && !isConverting && current.language != Language.ENGLISH) {
-            when (direction) {
+            when (action.direction) {
                 Direction.LEFT -> apply(engine.moveCaret(-1))
                 Direction.RIGHT -> apply(engine.moveCaret(1))
                 Direction.UP, Direction.DOWN -> Unit
             }
         } else {
             commit()
-            outside { sink.moveCursor(direction) }
+            outside { sink.moveCursor(action.direction, action.staysInField) }
         }
     }
 

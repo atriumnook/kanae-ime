@@ -326,7 +326,7 @@ class KeyboardViewTest {
         override fun wantsCapital() = false
         override fun charAfter(): Char? = null
         override fun endsWith(text: String) = this.text.endsWith(text)
-        override fun moveCursor(direction: Direction) = Unit
+        override fun moveCursor(direction: Direction, staysInField: Boolean) = Unit
         override fun pressTab() { text += "\t" }
         override fun performEnter() = Unit
         override fun batch(block: () -> Unit) = block()
@@ -593,7 +593,7 @@ class KeyboardViewTest {
         assertEquals(Pane.SYMBOLS, controller.uiState.pane)
     }
 
-    @Test fun `空白の長押しで上下左右に動かし、動かさずに離せば空白`() {
+    @Test fun `空白の長押しで上下左右に動かし、動かさずに離せば何もしない`() {
         show(KeyboardUiState())
         rule.mainClock.autoAdvance = false
         val space = rule.onNodeWithContentDescription("空白")
@@ -602,14 +602,47 @@ class KeyboardViewTest {
         rule.onNodeWithText("指を動かすとカーソルが動く").assertExists()
         space.performTouchInput { moveBy(Offset(-30.dp.toPx(), 0f)); moveBy(Offset(0f, -30.dp.toPx())); up() }
         rule.mainClock.advanceTimeBy(100)
-        assertEquals(listOf(Direction.LEFT, Direction.LEFT, Direction.UP).map { KeyAction.MoveCursor(it) }, actions)
+        assertEquals(listOf(Direction.LEFT, Direction.LEFT, Direction.UP).map(::held), actions)
         rule.onNodeWithText("指を動かすとカーソルが動く").assertDoesNotExist()
         actions.clear()
         space.performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(400)
         space.performTouchInput { up() }
         rule.mainClock.advanceTimeBy(100)
-        assertEquals(listOf<KeyAction>(KeyAction.Space), actions)
+        assertEquals(emptyList<KeyAction>(), actions)
+    }
+
+    private fun held(direction: Direction) = KeyAction.MoveCursor(direction, staysInField = true)
+
+    /** 空白を長押しして、[by] ずつ動かし、[restMs] 待って離す */
+    private fun roam(vararg by: Pair<Int, Int>, holdMs: Long = 400, first: Pair<Int, Int> = 0 to 0, atRight: Boolean = false, restMs: Long = 100): List<KeyAction> {
+        rule.mainClock.autoAdvance = false
+        actions.clear()
+        fun TouchInjectionScope.move(to: Pair<Int, Int>) = moveBy(Offset(to.first.dp.toPx(), to.second.dp.toPx()))
+        val space = rule.onNodeWithContentDescription("空白")
+        space.performTouchInput { down(if (atRight) Offset(right - 6.dp.toPx(), centerY) else center); if (first != 0 to 0) move(first) }
+        rule.mainClock.advanceTimeBy(holdMs)
+        for (step in by) { space.performTouchInput { move(step) }; rule.mainClock.advanceTimeBy(16) }
+        rule.mainClock.advanceTimeBy(restMs)
+        space.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+        return actions.toList()
+    }
+
+    @Test fun `右端の近くで長押ししてから左へ動かしても、右へ動き続けない`() {
+        show(KeyboardUiState())
+        assertEquals(List(1) { held(Direction.LEFT) }, roam(-15 to 0, atRight = true, restMs = 1_500))
+    }
+
+    @Test fun `弓なりに滑らせても行は替わらず、指が震えても行き来しない`() {
+        show(KeyboardUiState())
+        assertEquals(List(7) { held(Direction.LEFT) }, roam(*Array(20) { -5 to -2 }))
+        assertEquals(List(1) { held(Direction.LEFT) }, roam(-15 to 0, 2 to 0, -2 to 0, 3 to 0, -3 to 0))
+    }
+
+    @Test fun `長押しになる前に滑らせ始めても、そのまま上下にも動かせる`() {
+        show(KeyboardUiState())
+        assertEquals(listOf(KeyAction.MoveCursor(Direction.LEFT), held(Direction.DOWN)), roam(0 to 30, first = -16 to 0))
     }
 
     @Test fun `長押しのまま端に寄せると、離すまで動き続ける`() {
@@ -623,7 +656,7 @@ class KeyboardViewTest {
         val before = actions.size
         rule.mainClock.advanceTimeBy(1_000)
         assertTrue("$before ${actions.size}", actions.size - before in 4..9)
-        assertTrue(actions.all { it == KeyAction.MoveCursor(Direction.RIGHT) })
+        assertTrue(actions.all { it == held(Direction.RIGHT) })
         space.performTouchInput { up() }
         rule.mainClock.advanceTimeBy(500)
         val after = actions.size

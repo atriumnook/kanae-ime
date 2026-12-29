@@ -27,7 +27,8 @@ interface TextSink {
     fun wantsCapital(): Boolean
     /** カーソルの直前が [text] か。わからなければ false */
     fun endsWith(text: String): Boolean
-    fun moveCursor(direction: Direction)
+    /** [staysInField] なら、欄の端では何もしない */
+    fun moveCursor(direction: Direction, staysInField: Boolean = false)
     fun pressTab()
     /** 検索や送信などの動作。なければ改行 */
     fun performEnter()

@@ -68,7 +68,7 @@ class KeyboardControllerTest {
         /** 英字の欄のまね: 文頭だけ */
         override fun wantsCapital() = capitals && (text.isEmpty() || text.endsWith(". "))
         override fun endsWith(text: String) = this.text.endsWith(text)
-        override fun moveCursor(direction: Direction) { log += "move $direction" }
+        override fun moveCursor(direction: Direction, staysInField: Boolean) { log += "move $direction" }
         override fun pressTab() { log += "tab" }
         override fun performEnter() { log += "enter" }
         override fun batch(block: () -> Unit) = block()

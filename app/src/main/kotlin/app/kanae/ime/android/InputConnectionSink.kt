@@ -3,6 +3,7 @@ package app.kanae.ime.android
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
 import android.text.SpannableString
+import android.text.InputType
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.UnderlineSpan
@@ -65,14 +66,27 @@ internal class InputConnectionSink(private val service: InputMethodService) : Te
         return type and CAPS != 0 && (connection?.getCursorCapsMode(type) ?: 0) != 0
     }
 
-    override fun moveCursor(direction: Direction) = service.sendDownUpKeyEvents(
-        when (direction) {
-            Direction.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
-            Direction.UP -> KeyEvent.KEYCODE_DPAD_UP
-            Direction.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
-            Direction.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
-        },
-    )
+    override fun moveCursor(direction: Direction, staysInField: Boolean) {
+        if (staysInField && isAtEnd(direction)) return
+        service.sendDownUpKeyEvents(
+            when (direction) {
+                Direction.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+                Direction.UP -> KeyEvent.KEYCODE_DPAD_UP
+                Direction.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+                Direction.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+            },
+        )
+    }
+
+    /** 端で矢印キーを送ると、入力先の選択がほかの欄やボタンへ移り、キーボードが閉じることがある。わからない欄では false */
+    private fun isAtEnd(direction: Direction): Boolean {
+        val isVertical = direction == Direction.UP || direction == Direction.DOWN
+        val type = service.currentInputEditorInfo?.inputType ?: 0
+        val isText = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+        if (isVertical && isText && type and (InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) == 0) return true
+        val rest = if (direction == Direction.LEFT || direction == Direction.UP) connection?.getTextBeforeCursor(1, 0) else connection?.getTextAfterCursor(1, 0)
+        return rest != null && rest.isEmpty()
+    }
 
     override fun pressTab() = service.sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
 
