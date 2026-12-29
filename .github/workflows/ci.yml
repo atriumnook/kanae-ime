@@ -29,6 +29,8 @@ jobs:
       - run: |
           readelf -hlW --dyn-syms native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | grep -E 'Machine|LOAD|kanae_mozc'
           ls -l native/mozc-bridge/out/arm64-v8a; gzip -9c native/mozc-bridge/out/arm64-v8a/libkanae_mozc.so | wc -c
+      # 公開のリポジトリでは誰でも取れるので、ライセンス文を添える
+      - run: cp app/src/main/assets/licenses/Mozc.txt native/mozc-bridge/out/LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: libkanae-mozc-arm64
@@ -51,6 +53,8 @@ jobs:
           command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
           native/zenz-bridge/build.sh
       - run: readelf -hlW --dyn-syms native/zenz-bridge/out/arm64-v8a/libkanae_zenz_fast.so | grep -E 'Machine|LOAD|kanae_zenz'
+      # 公開のリポジトリでは誰でも取れるので、ライセンス文を添える
+      - run: cp app/src/main/assets/licenses/llama.cpp.txt native/zenz-bridge/out/LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: libkanae-zenz-arm64
