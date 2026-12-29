@@ -3,7 +3,6 @@ package app.kanae.ime.android
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
 import android.text.SpannableString
-import android.text.InputType
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.UnderlineSpan
