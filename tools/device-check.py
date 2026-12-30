@@ -1067,4 +1067,5 @@ def main():
         print("クラッシュと ANR: なし")
 
 
-main()
+if __name__ == "__main__":
+    main()
