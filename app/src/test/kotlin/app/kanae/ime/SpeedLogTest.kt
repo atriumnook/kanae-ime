@@ -64,4 +64,108 @@ class SpeedLogTest {
         assertEquals("メモリ: 210 MB、起動後の最大 不明", lines[12])
         assertEquals("電池(端末全体): 計測できません(充電中)", lines.last())
     }
+
+    private fun line(log: SpeedLog, name: String, state: DeviceState = device) = log.report(state).lines().single { it.startsWith(name) }
+
+    @Test fun `件数が少なくても、半分と95パーセントが収まる一番小さい値になる`() {
+        // 並べた数の、半分と95パーセントを切り上げた番目
+        for (n in 1..300) {
+            val timer = KeyTimer()
+            (1L..n).shuffled(kotlin.random.Random(n)).forEach(timer::add)
+            val sorted = (1L..n).toList()
+            fun smallest(percent: Int) = sorted.first { limit -> sorted.count { it <= limit } * 100 >= n * percent }
+            assertEquals("$n 件", KeyTimer.Summary(n, smallest(50), smallest(95)), timer.summary())
+        }
+    }
+
+    @Test fun `5分続けて打っても、初めの分まで数える`() {
+        val log = SpeedLog()
+        // 初めの1割だけ遅い。最近の200回だけを見ると、遅かったことがわからない
+        repeat(200) { log.touch.add(90) }
+        repeat(1_800) { log.touch.add(10) }
+        assertEquals("入力の遅延(タッチから描画まで): 中央値 10 ms、95% 90 ms(2000回)", line(log, "入力の遅延"))
+    }
+
+    @Test fun `覚える上限を超えたら、古いものから忘れる`() {
+        val timer = KeyTimer(keep = 3)
+        listOf(100L, 1, 2, 3).forEach(timer::add)
+        assertEquals(KeyTimer.Summary(3, 2, 3), timer.summary())
+    }
+
+    @Test fun `タッチと処理と描画の時間を、それぞれの始まりから測る`() {
+        val log = SpeedLog()
+        log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)(130)
+        // 外付けキーボードや長押しのくり返しは、タッチの時刻がない
+        log.worked(startedAt = 200, touchedAt = null, endedAt = 201)(210)
+        assertEquals(KeyTimer.Summary(1, 30, 30), log.touch.summary())
+        assertEquals(KeyTimer.Summary(2, 10, 25), log.drawn.summary())
+        assertEquals(KeyTimer.Summary(2, 1, 3), log.work.summary())
+    }
+
+    @Test fun `描画の前にキーボードを閉じたら、次に開くまでの時間を遅延に数えない`() {
+        val log = SpeedLog()
+        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+        log.closed()
+        onDrawn(60_000)
+        assertEquals(null, log.touch.summary())
+        assertEquals(null, log.drawn.summary())
+        log.worked(startedAt = 60_005, touchedAt = 60_000, endedAt = 60_006)(60_020)
+        assertEquals(KeyTimer.Summary(1, 20, 20), log.touch.summary())
+    }
+
+    @Test fun `リセットの前に押したキーは、リセットしたあとの結果に入れない`() {
+        val log = SpeedLog()
+        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+        log.clear()
+        onDrawn(130)
+        assertEquals(null, log.touch.summary())
+        assertEquals(null, log.drawn.summary())
+    }
+
+    @Test fun `閉じるのとリセットがどう重なっても、その前に押したキーは数えない`() {
+        val steps = listOf<SpeedLog.() -> Unit>({ closed() }, { clear() })
+        for (first in steps) for (second in steps) {
+            val log = SpeedLog()
+            val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+            log.first()
+            log.second()
+            onDrawn(60_000)
+            assertEquals(null, log.touch.summary())
+            assertEquals(null, log.drawn.summary())
+        }
+    }
+
+    @Test fun `電池の減りは、充電の影響を受けない値だけを出す`() {
+        fun battery(used: Int?, isCharging: Boolean) = line(SpeedLog(), "電池", device.copy(usedMah = used, isCharging = isCharging)).substringAfter(": ")
+        assertEquals("21 mAh", battery(21, false))
+        assertEquals("0 mAh", battery(0, false))
+        assertEquals("計測できません", battery(null, false))
+        // 途中で充電すると、減りが負になる
+        assertEquals("計測できません(途中で充電)", battery(-5, false))
+        for (used in listOf(21, 0, -5, null)) assertEquals("計測できません(充電中)", battery(used, true))
+    }
+
+    @Test fun `計測時間とCPU時間は、桁の境目でも正しい`() {
+        fun time(ms: Long) = line(SpeedLog(), "計測時間", device.copy(elapsedMs = ms)).substringAfter(": ")
+        assertEquals(listOf("0分0秒", "0分59秒", "1分0秒", "60分0秒"), listOf(999L, 59_999, 60_000, 3_600_000).map(::time))
+        fun cpu(ms: Long) = line(SpeedLog(), "CPU時間", device.copy(cpuMs = ms)).substringAfter(": ").substringBefore("、")
+        assertEquals(listOf("0.0秒", "0.9秒", "1.0秒", "61.2秒"), listOf(99L, 999, 1_000, 61_299).map(::cpu))
+    }
+
+    @Test fun `AI変換は、終わり方の組み合わせごとに数える`() {
+        for (finished in 0..2) for (timedOut in 0..2) for (canceled in 0..2) {
+            val log = RefineLog()
+            repeat(finished) { log.add(100, isTimeUp = false) }
+            repeat(timedOut) { log.add(100, isTimeUp = true) }
+            repeat(canceled) { log.cancel() }
+            val times = if (finished + timedOut == 0) "計測データなし" else "中央値 100 ms、95% 100 ms(${finished + timedOut}回)"
+            val expected = if (finished + timedOut + canceled == 0) times else "$times、完了 $finished、時間切れ $timedOut、中断 $canceled"
+            assertEquals(expected, log.text())
+            log.clear()
+            assertEquals("計測データなし", log.text())
+            // 消し残しは、次の1回を足すと見える
+            log.add(7, isTimeUp = false)
+            assertEquals("中央値 7 ms、95% 7 ms(1回)、完了 1、時間切れ 0、中断 0", log.text())
+        }
+    }
 }
