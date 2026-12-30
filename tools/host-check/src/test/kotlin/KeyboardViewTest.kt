@@ -239,6 +239,7 @@ class KeyboardViewTest {
 
     /** 3本までの指で、でたらめに押す、動かす、待つ、離す、を続けたあとも、ふだんどおり打てるか */
     @Test fun `でたらめに触ったあとも、落ちずに打てる`() {
+        if (IS_MUTATING) return
         val controller = drive()
         rule.mainClock.autoAdvance = false
         for (seed in 1..40) {
@@ -422,7 +423,9 @@ class KeyboardViewTest {
     }
 
     private fun engine(): RustInputEngine {
-        val mozc = System.getenv("KANAE_MOZC_LIBRARY") ?: return RustInputEngine()
+        val mozc = System.getenv("KANAE_MOZC_LIBRARY")
+        check(mozc != null || System.getenv("KANAE_TEST_EVERYTHING") == null) { "KANAE_MOZC_LIBRARY がない" }
+        if (mozc == null) return RustInputEngine()
         val profile = kotlin.io.path.createTempDirectory("kanae").toString()
         return RustInputEngine.withMozc(mozc, profile) { throw it }
     }
@@ -447,6 +450,8 @@ class KeyboardViewTest {
     }
 
     private companion object {
+        /** 壊して確かめるときは、1つに何秒もかかる試験を外す。同じ所は、ほかの試験も通る */
+        val IS_MUTATING = System.getProperty("mutating") != null
         const val KINDS = "日本語、英字、数字の切り替え"
         val SYMBOLS = SymbolBook.parse(File(System.getProperty("core-ui")).resolve("../../../../app/src/main/assets/symbols.tsv").canonicalFile.readText())
     }
@@ -1049,6 +1054,7 @@ class KeyboardViewTest {
     }
 
     @Test fun `画面の画像を書き出す`() {
+        if (IS_MUTATING) return
         val out = File(System.getProperty("screenshots")).apply { mkdirs() }
         val fonts = File(System.getProperty("fonts"))
         val typography = kanaeTypography(
