@@ -1,0 +1,29 @@
+name: タスクバーの条件を一度だけ比べる
+on:
+  push:
+    branches: [claude/project-thread-y0stnu]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tablet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+        kind: [{keyboard: "no", nav: buttons, launcher: "on"}, {keyboard: "no", nav: gesture, launcher: "on"}, {keyboard: "yes", nav: buttons, launcher: "off"}]
+    name: 外付け ${{ matrix.kind.keyboard }} / ${{ matrix.kind.nav }} / ランチャー ${{ matrix.kind.launcher }} (${{ matrix.n }})
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52690950880 -R "$GITHUB_REPOSITORY" -n kanae-apk
+      - uses: ./.github/actions/emulator
+        with:
+          keyboard: ${{ matrix.kind.keyboard }}
+      - env:
+          NAV: ${{ matrix.kind.nav }}
+          LAUNCHER: ${{ matrix.kind.launcher }}
+        run: python3 -u tools/typing-check.py kanae.apk tablet

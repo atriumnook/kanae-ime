@@ -74,6 +74,8 @@ class Finger:
             if last is not None and not same:
                 print(f"    キーの場所が落ち着くのを待つ: あ {last.get('あ')} → {keys.get('あ')}、重なり {covered}", flush=True)
             last = keys
+            if time.time() > end:
+                d.log_picture("taskbar")
             assert time.time() < end, f"キーが動き続けるか、タスクバーと重なっている: {covered}"
             time.sleep(1)
         self.keys = last
@@ -474,7 +476,13 @@ def tablet():
     print("タブレットの12キー")
     size, density = d.TABLET
     # Tab S9+ と同じ3ボタンのナビゲーションにする
-    d.use_buttons()
+    import os
+    if os.environ.get("NAV") != "gesture":
+        d.use_buttons()
+    if os.environ.get("LAUNCHER") == "off":
+        print(d.shell("pm disable-user --user 0 com.google.android.apps.nexuslauncher", check=False))
+        time.sleep(5)
+    print(d.shell("dumpsys input | grep -iE 'Generation|KeyboardType|HardKeyboard' | head; am get-config | head -1", check=False))
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):

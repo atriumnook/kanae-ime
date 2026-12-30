@@ -1,5 +1,9 @@
 name: エミュレーターを起動
 description: Android のエミュレーターを起動し、使えるようになるまで待つ
+inputs:
+  keyboard:
+    description: 外付けキーボードをつないだ状態にするか (yes か no)
+    default: "yes"
 runs:
   using: composite
   steps:
@@ -20,7 +24,7 @@ runs:
         "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
         echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
         sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
-        echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
+        echo hw.keyboard=${{ inputs.keyboard }} >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
         echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
         # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
         nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \

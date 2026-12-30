@@ -20,12 +20,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -148,9 +144,7 @@ class KanaeInputMethodService : InputMethodService() {
                             opacity = preferences.typing.floatingPercent / 100f,
                         ) { Keyboard(Modifier) }
                     } else {
-                        // タブレットのタスクバーは、キーボードには実際より低い高さを navigationBars で伝える。
-                        // それだけを空けると、一番下のキーに重なり、押すとほかのアプリが開く
-                        Keyboard(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)))
+                        Keyboard(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
                     }
                 }
             }
