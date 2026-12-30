@@ -115,6 +115,12 @@ jobs:
           (cd rust && cargo build -p kanae-core)
           python3 -u tools/mutation-check.py "$BASE"
 
+  # real が作った Mozc を使い回すので、そのあとに動かす
+  conversion:
+    name: 変換の正しさ
+    needs: real
+    uses: ./.github/workflows/conversion-eval.yml
+
   mozc:
     name: Mozc を arm64 向けにビルドする
     runs-on: ubuntu-24.04
@@ -289,7 +295,7 @@ jobs:
   verdict:
     name: テストOK
     if: always()
-    needs: [rules, real, mutation, mozc, zenz, build, device, upgrade, typing]
+    needs: [rules, real, mutation, conversion, mozc, zenz, build, device, upgrade, typing]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

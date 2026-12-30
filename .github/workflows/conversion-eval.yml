@@ -58,13 +58,13 @@ jobs:
           KANAE_TUNE: ${{ inputs.tune && '1' || '0' }}
         run: |
           python3 -I ../native/zenz-bridge/check.py "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL"
-          cargo test --test zenz
           ../tools/conversion-eval.py fetch "$RUNNER_TEMP/items.json"
           cargo run --release --example conversion_eval -- \
             "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
             "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/result.tsv"
       # 基準を作り直すときに写せるように出す
       - if: ${{ !inputs.tune }}
+        shell: bash
         run: |
           echo "::group::1問ずつの結果"; cut -f1-5 result.tsv; echo "::endgroup::"
-          tools/conversion-eval.py compare result.tsv
+          tools/conversion-eval.py compare result.tsv | tee -a "$GITHUB_STEP_SUMMARY"

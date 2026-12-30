@@ -3,6 +3,7 @@
 
 使い方: tools/check-repo.py <比べる元のコミット>
 """
+import csv
 import re
 import subprocess
 import sys
@@ -77,6 +78,25 @@ def tests(base):
         yield f"試験「{name}」がなくなった。わけがあって消すときは、コミットの説明に「Removed-Test: {name} | 理由」と書く"
 
 
+def baseline(base):
+    """変換の正解の基準を下げるときは、理由をコミットに残す。基準のほうを下げて通すのを防ぐ"""
+    file = "rust/kanae-core/eval/baseline.tsv"
+    before, after = right_answers(git("show", f"{base}:{file}", check=False)), right_answers(read(file))
+    excused = set(re.findall(r"^Lowered-Baseline: (.+?) \| \S.*$", git("log", "--format=%B", f"{base}..HEAD"), re.M))
+    for name, count in before.items():
+        if after[name] < count and name not in excused:
+            yield f"基準の {name} が {count} から {after[name]} に減った。わけがあるときは、コミットの説明に「Lowered-Baseline: {name} | 理由」と書く"
+
+
+def right_answers(text):
+    """{問題集(側)のMozcかAI変換: 正解の数}"""
+    counts = Counter()
+    for row in csv.DictReader(text.splitlines(), delimiter="\t"):
+        for key in ("Mozc", "AI変換"):
+            counts[f"{row['問題集']}({row['側']})の{key}"] += row[key] == "1"
+    return counts
+
+
 def jobs(_):
     """最後の「テストOK」が、全部のジョブを待っているか。続けて打つ試験が、全部の組を動かしているか"""
     workflow = read(".github/workflows/ci.yml")
@@ -127,7 +147,7 @@ def secrets(base):
 def main():
     base = git("merge-base", sys.argv[1], "HEAD").strip() or sys.exit(f"{sys.argv[1]} が見つからない")
     failed = False
-    for rule in (versions, tests, jobs, licenses, secrets):
+    for rule in (versions, tests, baseline, jobs, licenses, secrets):
         problems = list(rule(base))
         failed |= bool(problems)
         print("OK" if not problems else "NG", rule.__doc__.splitlines()[0])

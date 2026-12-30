@@ -1,6 +1,6 @@
 # Kanae
 
-完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.13.1(12キーの左の列、ツールバー、タブレットの12キーの配置を変えた)。
+完全ローカルの Android 日本語 IME。仕様は [docs/SPEC.md](docs/SPEC.md)。いまは v0.13.2(12キーの左の列、ツールバー、タブレットの12キーの配置を変えた)。
 
 ## ビルド
 
@@ -29,6 +29,8 @@ tools/check-repo.py origin/main                       # 版、消した試験、
 tools/mutation-check.py origin/main                   # 変えた行を壊し、試験が気づくか。cargo-mutants が要る
 tools/device-check.py app/build/outputs/apk/release/app-release.apk  # エミュレーターで実際に打つ
 ```
+
+変換の正しさは、公開の問題集と普段の文の614問を解いて測る。進め方は [docs/EVAL.md](docs/EVAL.md)。
 
 `tools/host-check` は、先に `cd rust && cargo build -p kanae-core` が要る。画面の画像を `build/screenshots/` に出す。
 PC 向けにビルドした Mozc の場所を `KANAE_MOZC_LIBRARY` に入れると、`cargo test` と `host-check` が本物の変換でも確かめる。

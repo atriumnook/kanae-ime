@@ -10,6 +10,8 @@
 | 変えた行が間違っていたら、試験が気づく | `tools/mutation-check.py` が、変えた行を1か所ずつ壊して試験を動かす |
 | 試験を、わけを残さずに消さない | `tools/check-repo.py`。消すときはコミットの説明に `Removed-Test: 名前 \| 理由` と書く |
 | 変換は本物の Mozc とAI変換で試す | `real` のジョブ。ライブラリがなければ落ちる |
+| 変換の正解が、前に決めた基準より減らない | `conversion` のジョブ。614問を解く。進め方は [EVAL.md](EVAL.md) |
+| 基準を下げるときは、わけを残す | `tools/check-repo.py`。コミットの説明に `Lowered-Baseline: 問題集(側)のMozcかAI変換 \| 理由` と書く |
 | 実際の APK で、機能と普段の打ち方が通る | `tools/device-check.py`、`tools/typing-check.py` |
 | main の版から上書きで更新でき、学習が残る | `upgrade` のジョブ |
 | 権限を求めない。リリースビルドで、いつもの鍵で署名してある | `tools/check-apk.sh`、`tools/sign-apk.sh` |
