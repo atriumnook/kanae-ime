@@ -495,12 +495,12 @@ def daily():
     size, density = PHONE
     open_app(size, density)
     print("数字と絵文字")
-    tap(key("日本語、数字、英字の切り替え"))
+    tap(key("日本語、英字、数字の切り替え"))
+    tap(key("日本語、英字、数字の切り替え"))
     tap(key("1"))
     tap(key("2"))
-    # 英字を通り過ぎて日本語に戻っても、読みは続いている
-    tap(key("日本語、数字、英字の切り替え"))
-    tap(key("日本語、数字、英字の切り替え"))
+    # 日本語に戻っても、読みは続いている
+    tap(key("日本語、英字、数字の切り替え"))
     press_all("か", density)
     tap(key("濁点・半濁点・小文字"))
     press_all("つ", density)

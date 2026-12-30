@@ -299,13 +299,11 @@ class KeyboardController(
             }
             KeyAction.NextKind -> when {
                 policy.isDirect -> Unit
-                pane == Pane.NUMBERS -> {
-                    pane = Pane.LETTERS
-                    // 「12」のあとに英字を通り過ぎて「がつ」と続けられるよう、英字を打つまでは確定しない
-                    useLanguage(!japanese, keepsReading = true)
-                }
-                japanese -> pane = Pane.NUMBERS
-                else -> useLanguage(true, keepsReading = true)
+                pane == Pane.NUMBERS -> { pane = Pane.LETTERS; useLanguage(true) }
+                // 英字を通り過ぎて数字へ進んでも読みを続けられるよう、英字を打つまでは確定しない
+                japanese -> useLanguage(false, keepsReading = true)
+                // 「12」のあとに「がつ」と続けて変換できるよう、数字は日本語の読みに入れる
+                else -> { useLanguage(true, keepsReading = true); pane = Pane.NUMBERS }
             }
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (wasOpened) Unit else if (isComposing) apply(engine.backspace()) else deleteCommitted()

@@ -333,7 +333,7 @@ class KeyboardViewTest {
     }
 
     private companion object {
-        const val KINDS = "日本語、数字、英字の切り替え"
+        const val KINDS = "日本語、英字、数字の切り替え"
         val SYMBOLS = SymbolBook.parse(File(System.getProperty("core-ui")).resolve("../../../../app/src/main/assets/symbols.tsv").canonicalFile.readText())
     }
 
@@ -395,13 +395,13 @@ class KeyboardViewTest {
 
     @Test fun `数字の画面へ移って打ち、文字へ戻る`() {
         drive()
-        // 日本語、数字、英字の順に替わる。打ちかけの読みはそのまま続けられる
-        tap(KINDS, "1", "0", KINDS, "a", KINDS)
-        assertEquals("10a", sink.text)
+        // 日本語、英字、数字の順に替わる
+        tap(KINDS, "a", KINDS, "1", "0", KINDS)
+        assertEquals("a" to "10", sink.text to sink.pending)
         rule.onNodeWithContentDescription("あ").assertExists()
-        tap(KINDS)
+        tap(KINDS, "a", KINDS)
         flick("2", -40f, 0f)
-        assertEquals("10a¥", sink.text)
+        assertEquals("a10a¥", sink.text)
     }
 
     @Test fun `電話番号の欄は最初からテンキー`() {

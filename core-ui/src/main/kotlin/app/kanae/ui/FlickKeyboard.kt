@@ -117,7 +117,7 @@ private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction
     }
 }
 
-internal const val KINDS_KEY = "日本語、数字、英字の切り替え"
+internal const val KINDS_KEY = "日本語、英字、数字の切り替え"
 
 @Composable
 private fun ColumnScope.TextKeys(

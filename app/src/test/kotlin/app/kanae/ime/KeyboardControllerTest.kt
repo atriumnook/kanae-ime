@@ -188,19 +188,19 @@ class KeyboardControllerTest {
         assertEquals(listOf("enter"), field.log)
     }
 
-    @Test fun `文字の種類は、日本語、数字、英字の順に替わる`() {
-        press(NextKind)
-        assertEquals(Pane.NUMBERS to true, controller.uiState.pane to controller.uiState.isJapanese)
+    @Test fun `文字の種類は、表示と同じ日本語、英字、数字の順に替わる`() {
         press(NextKind)
         assertEquals(Pane.LETTERS to KeyboardLayout.FLICK_LATIN, controller.uiState.pane to controller.uiState.layout)
         press(NextKind)
+        assertEquals(Pane.NUMBERS to true, controller.uiState.pane to controller.uiState.isJapanese)
+        press(NextKind)
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
-        // 数字のあとも、日本語に戻って同じ読みを続けられる
-        press(NextKind); flick("3"); press(NextKind, NextKind); flick("し")
-        assertEquals("3し" to "", field.pending to field.text)
+        // 途中で切り替えても、同じ読みを続けられる
+        flick("あ"); press(NextKind, NextKind); flick("3"); press(NextKind); flick("し")
+        assertEquals("あ3し" to "", field.pending to field.text)
         // 英字を打つなら、先に確定する
-        press(NextKind, NextKind, Character("a"))
-        assertEquals("3しa" to "", field.text to field.pending)
+        press(NextKind, Character("a"))
+        assertEquals("あ3しa" to "", field.text to field.pending)
     }
 
     @Test fun `ツールの並びは、知らない名前や数の違う並びなら初めに戻す`() {
