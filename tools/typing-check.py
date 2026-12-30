@@ -487,11 +487,21 @@ def tablet():
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
 
+def become_root():
+    """起動してすぐは接続が切れることがあるので、root になれたと確かめるまで頼み直す"""
+    for _ in range(10):
+        answer = d.adb("root", check=False)
+        time.sleep(3)
+        d.adb("wait-for-device")
+        if d.shell("id -u", check=False).strip() == "0":
+            return
+        print("  root になれない:", answer.strip(), flush=True)
+    raise AssertionError("root になれない")
+
+
 def main():
     d.adb("install", "-r", "-t", sys.argv[1])
-    d.adb("root")
-    time.sleep(3)
-    d.adb("wait-for-device")
+    become_root()
     with tempfile.TemporaryDirectory() as out:
         subprocess.run(["cc", "-O2", "-static", "-o", f"{out}/touch-replay", str(HERE / "touch-replay.c")], check=True)
         d.adb("push", f"{out}/touch-replay", REPLAY)
