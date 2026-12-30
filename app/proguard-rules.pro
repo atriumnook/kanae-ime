@@ -1,4 +1,5 @@
-# 縮めるのは、使わないコードを除き、残りを速くするため。名前は変えない(クラッシュログの場所の名前を読めるように)
+# 縮めるのは、使わないコードを除き、残りを速くするため。名前は変えない(クラッシュログの場所の名前を読めるように)。
+# ファイル名と行番号は R8 が書き換える。元に戻すには、同じビルドの build/outputs/mapping/release/mapping.txt が要る
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 

@@ -740,6 +740,14 @@ class KeyboardControllerTest {
         assertEquals(emptyList<String>(), shown)
     }
 
+    @Test fun `単語の途中かどうかは、後ろの1字が英数字かアポストロフィーかで決まる`() {
+        // それぞれの範囲の両端と、文字コードですぐ外側の字
+        for ((chars, isInWord) in listOf("azAZ09'" to true, "`{@[/:&( あ" to false)) for (c in chars) {
+            field.text = ""; startLatin(); field.after = c; type("keyb")
+            assertEquals("後ろが「$c」", isInWord, shown.isEmpty())
+        }
+    }
+
     @Test fun `削除が遅れて届いても、残った単語の候補になる`() {
         startLatin(); type("keybx"); press(Backspace)
         controller.onSelectionChanged()

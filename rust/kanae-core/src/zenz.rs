@@ -240,8 +240,10 @@ struct NativeLimit {
 impl From<&Limit<'_>> for NativeLimit {
     fn from(limit: &Limit) -> Self {
         let left = limit.deadline.saturating_duration_since(Instant::now());
+        // 期限より前にやめさせないよう、切り上げる
+        let ms = left.as_nanos().div_ceil(1_000_000);
         Self {
-            ms: left.as_millis().try_into().unwrap_or(i32::MAX),
+            ms: ms.try_into().unwrap_or(i32::MAX),
             stop: limit.stop.as_ptr(),
         }
     }
@@ -527,5 +529,28 @@ mod tests {
             Zenz::new(missing.clone(), missing, "/tmp/model".into()).err(),
             Some(ZenzError::LibraryNotFound)
         );
+    }
+
+    /// 切り捨てると、時間切れなのに時間内に終わったように見え、計測で「完了」と数えてしまう
+    #[test]
+    fn native_limit_never_ends_before_the_deadline() {
+        let stop = AtomicI32::new(0);
+        for micros in [
+            0, 1, 999, 1_000, 1_001, 299_999, 300_000, 1_499_001, 1_500_000,
+        ] {
+            let deadline = Instant::now() + Duration::from_micros(micros);
+            let native = NativeLimit::from(&Limit {
+                deadline,
+                stop: &stop,
+            });
+            // 渡した時間が過ぎたときには、必ず期限も過ぎている
+            let ends = Instant::now() + Duration::from_millis(native.ms as u64);
+            assert!(
+                ends >= deadline,
+                "{micros} マイクロ秒で {} ミリ秒",
+                native.ms
+            );
+            assert!(u128::from(native.ms as u64) <= u128::from(micros).div_ceil(1_000));
+        }
     }
 }
