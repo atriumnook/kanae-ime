@@ -53,6 +53,7 @@ import kotlin.concurrent.thread
 class KanaeInputMethodService : InputMethodService() {
     private val owner = ImeLifecycleOwner()
     private lateinit var preferences: KeyboardPreferences
+    private val sink = InputConnectionSink(this)
     private lateinit var controller: KeyboardController
     private var symbols by mutableStateOf(SymbolBook())
     private var view: View? = null
@@ -96,7 +97,7 @@ class KanaeInputMethodService : InputMethodService() {
         preferences = KeyboardPreferences(this).apply { copyForLocked() }
         val memory = if (preferences.isLocked) KeyboardMemory.Volatile() else preferences
         val corrector = ZenzCorrector(this) { preferences.zenz }
-        controller = KeyboardController(SharedEngine.get(this), InputConnectionSink(this), HandlerDelay(), memory, corrector)
+        controller = KeyboardController(SharedEngine.get(this), sink, HandlerDelay(), memory, corrector)
         updateScreen(resources.configuration)
     }
 
@@ -244,6 +245,7 @@ class KanaeInputMethodService : InputMethodService() {
     /** 外付けキーボードなら、画面に何も出ていなくても打ち始められる */
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        if (!restarting) sink.onNewField()
         begin(info, restarting)
     }
 
@@ -295,6 +297,7 @@ class KanaeInputMethodService : InputMethodService() {
             controller.onCursorLeftComposition()
         }
         controller.onSelectionChanged(hasSelection = newSelStart != newSelEnd)
+        if (newSelStart != oldSelStart || newSelEnd != oldSelEnd) sink.onCursorMoved()
     }
 
     /** Android は、外付けキーボードをつなぐと画面のキーボードを出さない。代わりに候補バーを出す */
