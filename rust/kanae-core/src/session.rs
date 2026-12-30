@@ -708,7 +708,6 @@ impl Core {
             }
         };
         if is_mistyped {
-            self.just_committed = false;
             self.converter.reset_context();
         }
         self.clear();
@@ -820,9 +819,11 @@ impl Core {
         }
     }
 
-    /// 打ち間違えて、読めない綴りが日本語の中に残っているか。変換し直している文字列の英字は、間違いではない
+    /// 打ち間違えて、読めない綴りが日本語の中に残っているか。変換し直している文字列に初めからある英字は、間違いではない
     fn is_mistyped(&self) -> bool {
-        self.origin.is_none() && self.text.has_unreadable()
+        let letters = |text: &str| text.chars().filter(char::is_ascii_alphabetic).count();
+        let original = self.origin.as_deref().map_or(0, letters);
+        !self.text.is_english() && letters(&self.text.reading()) > original
     }
 
     fn teach_conversion(&mut self, conversion: &Conversion) {
@@ -1430,12 +1431,6 @@ impl Text {
         parse(&self.table, &self.ascii).unreadable
     }
 
-    /// 日本語の中に、読めない英字が残っているか
-    fn has_unreadable(&self) -> bool {
-        let is_letter = |c: char| c.is_ascii_alphabetic();
-        !self.is_english() && (self.kana.contains(is_letter) || self.unreadable() > 0)
-    }
-
     /// 綴りを読む。`finalize` なら、打ちかけの末尾も決める
     fn read(&self, finalize: bool) -> RomajiResult {
         convert(&self.table, &self.ascii, finalize)
@@ -1462,11 +1457,21 @@ impl Text {
         } else {
             self.ascii.pop();
         }
-        // 読めずに残った英字まで消したら打ちかけに戻し、続きを打てば読めるようにする
+        self.reopen();
+    }
+
+    /// カーソルのすぐ前に、読めずに残った英字があれば打ちかけに戻し、続きを打てば読めるようにする
+    fn reopen(&mut self) {
         if self.ascii.is_empty() {
             let is_letter = |c: char| c.is_ascii_alphabetic();
             let at = self.kana.trim_end_matches(is_letter).len();
+            let shown = self.kana.clone();
             self.ascii = self.kana.split_off(at);
+            // 変換し直している「sushi」などの英字は、かなに読み替えない
+            if self.before_caret() != shown {
+                self.kana = shown;
+                self.ascii.clear();
+            }
         }
     }
 
@@ -1501,6 +1506,7 @@ impl Text {
                 break;
             }
         }
+        self.reopen();
     }
 
     /// 打ったままの綴り

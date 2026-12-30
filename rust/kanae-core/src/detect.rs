@@ -16,6 +16,13 @@ const ENGLISH_TERMS: &str = include_str!("../data/english_terms.tsv");
 /// 英単語の打ち間違いと未知の英単語が日本語に化けず、短い文節の打ち間違いも拾える値を、例文で測って決めた
 const MIN_KANA: usize = 4;
 const KANA_PER_LETTER: usize = 3;
+/// 記号なしでつないだ英単語とみなす、前の語の長さ。短い語は、日本語の綴りの始まりと重なる
+const MIN_JOINED: usize = 3;
+/// 「.」の後ろがこれなら、サイトのアドレスかファイル名
+const ENDINGS: &[&str] = &[
+    "com", "jp", "co", "net", "org", "io", "dev", "txt", "pdf", "kt", "rs", "py", "html", "md",
+    "csv", "xlsx", "docx", "pptx", "png", "jpg", "zip", "js", "json",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageGuess {
@@ -92,11 +99,46 @@ fn is_like_english(own: &[String], is_whole: bool, input: &str) -> bool {
         return true;
     }
     // 日本語の途中なら、たまたま英単語の始まりや打ち間違いと重なっただけとみなす
-    is_whole
-        && (english::is_prefix(input)
-            || own.iter().any(|w| english::has_prefix(w, input))
+    if !is_whole {
+        return false;
+    }
+    let is_known_prefix = |typed: &str| {
+        english::is_prefix(typed)
+            || own.iter().any(|w| english::has_prefix(w, typed))
             || english_terms()
                 .iter()
-                .any(|w| english::has_prefix(w, input))
-            || english::is_misspelled(input))
+                .any(|w| english::has_prefix(w, typed))
+    };
+    is_known_prefix(input)
+        || is_address(input)
+        || is_joined(input, is_known_prefix)
+        || english::is_nearly_prefix(input)
+}
+
+/// サイトのアドレスか、ファイル名
+fn is_address(input: &str) -> bool {
+    let ending = input.rsplit_once('.').map(|(_, ending)| ending);
+    input.starts_with("www.") || ending.is_some_and(|e| ENDINGS.contains(&e))
+}
+
+/// 「open-source」「what's」「sourcecode」のように、英単語だけをつないだものか、その打ちかけ
+fn is_joined(input: &str, is_known_prefix: impl Fn(&str) -> bool) -> bool {
+    let parts: Vec<&str> = input
+        .split(|c: char| !c.is_ascii_alphabetic() && c != '\'')
+        .map(|part| part.strip_suffix("'s").unwrap_or(part))
+        .map(|part| part.trim_matches('\''))
+        .filter(|part| !part.is_empty())
+        .collect();
+    match parts.as_slice() {
+        [] => false,
+        [only] if is_known_prefix(only) => true,
+        [only] => (MIN_JOINED..only.len()).any(|at| {
+            let (head, tail) = only.split_at(at);
+            english::is_word(head) && is_known_prefix(tail)
+        }),
+        // 2文字までは、「e-mail」「re-use」の一部とみなす
+        [words @ .., last] => {
+            words.iter().all(|w| w.len() <= 2 || english::is_word(w)) && is_known_prefix(last)
+        }
+    }
 }
