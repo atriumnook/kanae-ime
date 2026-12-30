@@ -17,14 +17,32 @@ class SpeedLog {
     val space = RefineLog()
     /** AI変換のモデルを最後に読み込むのにかかった時間 */
     var loadMs: Long? = null
-    /** AI変換の計算に使った CPU の時間 */
+    /** AI変換の計算をしている間に、アプリ全体で使った CPU の時間 */
     var refineCpuMs = 0L
+    /** 閉じるかリセットするたびに増やす。その前に押したキーの描画は数えない */
+    private var round = 0
+
+    /** キーの処理が終わったときに呼ぶ。返すものは、その描画が終わったときに、終わった時刻で呼ぶ。[touchedAt] は、タッチで動いたときだけ */
+    fun worked(startedAt: Long, touchedAt: Long?, endedAt: Long): (Long) -> Unit {
+        work.add(endedAt - startedAt)
+        val started = round
+        return { drawnAt ->
+            if (round == started) {
+                drawn.add(drawnAt - startedAt)
+                if (touchedAt != null) touch.add(drawnAt - touchedAt)
+            }
+        }
+    }
+
+    /** キーボードを閉じたときに呼ぶ。描画を待っている分は、次に開いたときに終わるので捨てる */
+    fun closed() { round++ }
 
     /** モデルは読み込んだままなので、[loadMs] は残す */
     fun clear() {
         listOf(touch, drawn, work).forEach(KeyTimer::clear)
         listOf(live, space).forEach(RefineLog::clear)
         refineCpuMs = 0
+        round++
     }
 
     fun report(device: DeviceState): String = buildString {
@@ -42,7 +60,14 @@ class SpeedLog {
         appendLine()
         appendLine("メモリ: ${device.memoryMb} MB、起動後の最大 ${device.peakMb?.let { "$it MB" } ?: "不明"}")
         appendLine("CPU時間: ${seconds(device.cpuMs)}、うちAI変換 ${seconds(refineCpuMs)}")
-        append("電池(端末全体): ${device.usedMah?.let { "$it mAh" } ?: "計測できません"}${if (device.isCharging) "(充電中)" else ""}")
+        append("電池(端末全体): ${battery(device)}")
+    }
+
+    private fun battery(device: DeviceState) = when {
+        device.isCharging -> "計測できません(充電中)"
+        device.usedMah == null -> "計測できません"
+        device.usedMah < 0 -> "計測できません(途中で充電)"
+        else -> "${device.usedMah} mAh"
     }
 
     private fun onOff(isOn: Boolean) = if (isOn) "オン" else "オフ"

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -131,10 +132,11 @@ internal class ZenzCorrector(private val context: Context, private val isEnabled
 
     private class Answer(val surfaces: List<String>, val ms: Long, val cpuMs: Long)
 
+    /** 計算は、llama.cpp がそのつど作る複数のスレッドで進む。このスレッドだけを見ると少なく出るので、アプリ全体の CPU の時間を見る */
     private fun timed(work: () -> List<String>): Answer {
         val start = SystemClock.elapsedRealtime()
-        val cpu = SystemClock.currentThreadTimeMillis()
+        val cpu = Process.getElapsedCpuTime()
         val surfaces = work()
-        return Answer(surfaces, SystemClock.elapsedRealtime() - start, SystemClock.currentThreadTimeMillis() - cpu)
+        return Answer(surfaces, SystemClock.elapsedRealtime() - start, Process.getElapsedCpuTime() - cpu)
     }
 }

@@ -13,6 +13,9 @@ use crate::romaji::{RomajiResult, RomajiRule, Table, convert, parse};
 use crate::supplement::Supplement;
 use crate::zenz::{Draft, DraftSegment};
 
+#[cfg(test)]
+mod learning_tests;
+
 /// これより長い読みは、予測、学習、自動変換に渡さない。打鍵を待たせないため
 const MAX_LIVE_CHARS: usize = 60;
 /// 予測がたくさん出ても、ひらがなをこの位置より後ろへは下げない
@@ -1416,6 +1419,7 @@ impl Text {
         }
         let mut judged = self.judged.borrow_mut();
         if let Some((kana, ascii, language)) = &*judged
+            // 試験なし: 覚えた結果を使うかどうかだけの違いで、答えは同じ。速さのためにある
             && *kana == self.kana
             && *ascii == self.ascii
         {
@@ -1497,6 +1501,7 @@ impl Text {
     fn move_caret(&mut self, by: i32) {
         self.fold_ascii();
         for _ in 0..by.unsigned_abs() {
+            // 試験なし: 0 ならここへ来ないので、0 を含めても同じ
             let moved = if by < 0 {
                 self.kana.pop().map(|c| self.after.insert(0, c))
             } else {
@@ -1651,6 +1656,8 @@ mod tests {
     struct Fake {
         is_loose: bool,
         committed: Arc<Mutex<Vec<i32>>>,
+        taught: Arc<Mutex<Vec<String>>>,
+        conversions: Arc<Mutex<usize>>,
     }
 
     fn entry(id: i32, surface: &str, kind: CandidateKind) -> Entry {
@@ -1666,11 +1673,27 @@ mod tests {
         }
         fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
             use CandidateKind::{Correction, Dictionary};
-            assert_eq!(reading, "だいかく");
+            *self.conversions.lock().unwrap() += 1;
             let segment = |reading: &str, entries| Segment {
                 reading: reading.into(),
                 entries,
             };
+            match reading {
+                "だいかく" => {}
+                // 省いた読みでも引くと、打ったとおりの語が候補からあふれる
+                "かき" => {
+                    let entry = match self.is_loose {
+                        true => entry(0, "鍵", Correction),
+                        false => entry(7, "柿", Dictionary),
+                    };
+                    return Some(vec![segment(reading, vec![entry])]);
+                }
+                // 省いた読みでは引かなくても、よくある読み間違いは直して出す
+                "ふいんき" => {
+                    return Some(vec![segment(reading, vec![entry(0, "雰囲気", Correction)])]);
+                }
+                _ => return Some(vec![segment(reading, vec![entry(0, "語", Dictionary)])]),
+            }
             Some(match (self.is_loose, sizes) {
                 (true, []) => vec![segment(reading, vec![entry(0, "大学", Correction)])],
                 (true, _) => vec![
@@ -1693,7 +1716,12 @@ mod tests {
             *self.committed.lock().unwrap() = ids.to_vec();
         }
         fn commit_prediction(&mut self, _: i32) {}
-        fn commit_text(&mut self, _: &str, _: &str, _: bool) {}
+        fn commit_text(&mut self, reading: &str, text: &str, _: bool) {
+            self.taught
+                .lock()
+                .unwrap()
+                .push(format!("{reading}={text}"));
+        }
         fn undo_learning(&mut self) {}
         fn forget(&mut self, _: &str, _: &str) {}
         fn set_words(&mut self, _: &[UserWord]) -> usize {
@@ -1709,6 +1737,44 @@ mod tests {
         }
         fn save(&mut self) {}
         fn clear_learning(&mut self) {}
+    }
+
+    fn convert(s: &InputSession, reading: &str) -> SessionUpdate {
+        s.reset();
+        for c in reading.chars() {
+            s.input_kana(c.into());
+        }
+        s.next_candidate()
+    }
+
+    #[test]
+    fn a_word_missing_from_the_loose_candidates_is_learned_by_its_text() {
+        let fake = Fake::default();
+        let (committed, taught) = (fake.committed.clone(), fake.taught.clone());
+        let s = InputSession::with(Box::new(fake));
+        s.set_loose(true);
+        assert_eq!(convert(&s, "かき").composing, "柿");
+        s.commit();
+        // 別の変換で付いた番号を渡すと、違う語を学習する
+        assert_eq!(*committed.lock().unwrap(), [] as [i32; 0]);
+        assert_eq!(*taught.lock().unwrap(), ["かき=柿"]);
+    }
+
+    #[test]
+    fn converts_again_only_when_a_guess_comes_first() {
+        let fake = Fake::default();
+        let conversions = fake.conversions.clone();
+        let s = InputSession::with(Box::new(fake));
+        let count = |reading: &str| {
+            let before = *conversions.lock().unwrap();
+            convert(&s, reading);
+            *conversions.lock().unwrap() - before
+        };
+        assert_eq!((count("ふいんき"), count("ことば")), (1, 1));
+        // 設定を入れていないのに、省いた読みで引き始めない
+        assert_eq!(convert(&s, "かき").composing, "柿");
+        s.set_loose(true);
+        assert_eq!((count("だいかく"), count("ことば")), (3, 1));
     }
 
     #[test]

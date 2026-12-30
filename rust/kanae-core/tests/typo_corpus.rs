@@ -226,3 +226,16 @@ fn an_address_stays_english_while_typing() {
     let beginnings = (1..=site.len()).map(|n| site[..n].to_string());
     assert_eq!(mistaken(beginnings), [""; 0]);
 }
+
+/// 用語の表にある語は、打っている途中も英語のまま。「uninstall」は、英単語の一覧にない
+#[test]
+fn every_term_and_its_beginnings_stay_english() {
+    let table = include_str!("../data/english_terms.tsv");
+    let rows = table.lines().filter(|l| !l.starts_with('#'));
+    let terms = rows.map(|l| l.split('\t').nth(1).unwrap().to_lowercase());
+    let beginnings = terms.flat_map(|t| {
+        let ends = t.char_indices().map(|(i, c)| i + c.len_utf8());
+        ends.map(|n| t[..n].to_string()).collect::<Vec<_>>()
+    });
+    assert_eq!(mistaken(beginnings), [""; 0]);
+}
