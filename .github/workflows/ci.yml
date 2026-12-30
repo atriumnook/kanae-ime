@@ -2,7 +2,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # 下書きの間は、エミュレーターなどの重い試験を動かさない。下書きを外したときに全部動かす。GitHub では、下書きのままマージできない
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -61,6 +63,18 @@ jobs:
           path: native/zenz-bridge/model
           key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
       - run: native/zenz-bridge/fetch-model.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: cargo-real-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-host-${{ hashFiles('tools/host-check/*.kts', 'gradle/wrapper/*') }}
       # ライブラリがないときに黙って飛ばさないよう、KANAE_TEST_EVERYTHING を入れる
       - name: 試験を全部動かし、動いた数を数える
         env:
@@ -93,8 +107,13 @@ jobs:
   mutation:
     name: 変えた行を壊して、試験が気づくかを調べる
     needs: real
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, kotlin]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,7 +122,20 @@ jobs:
         with:
           name: linux-libraries
           path: native
-      - run: cargo install cargo-mutants --version 27.1.0 --locked
+      - uses: actions/cache@v4
+        if: matrix.language == 'rust'
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-27.1.0
+      - if: matrix.language == 'rust'
+        run: command -v cargo-mutants || cargo install cargo-mutants --version 27.1.0 --locked
+      - uses: actions/cache@v4
+        if: matrix.language == 'kotlin'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-host-${{ hashFiles('tools/host-check/*.kts', 'gradle/wrapper/*') }}
       - name: 壊して確かめる
         env:
           LC_ALL: C.UTF-8
@@ -113,12 +145,13 @@ jobs:
           KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
         run: |
           (cd rust && cargo build -p kanae-core)
-          python3 -u tools/mutation-check.py "$BASE"
+          python3 -u tools/mutation-check.py "$BASE" ${{ matrix.language }}
 
   # real が作った Mozc を使い回すので、そのあとに動かす
   conversion:
     name: 変換の正しさ
     needs: real
+    if: ${{ !github.event.pull_request.draft }}
     uses: ./.github/workflows/conversion-eval.yml
 
   mozc:
@@ -170,6 +203,50 @@ jobs:
           path: native/zenz-bridge/out
           retention-days: 3
 
+  lint:
+    name: Android での試験と lint
+    needs: [mozc, zenz]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libkanae-mozc-arm64
+          path: native/mozc-bridge/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libkanae-zenz-arm64
+          path: native/zenz-bridge/out
+      - uses: actions/cache@v4
+        with:
+          path: native/zenz-bridge/model
+          key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
+      - run: native/zenz-bridge/fetch-model.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2
+      - run: command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: cargo-lint-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '!tools/**', 'gradle/wrapper/*') }}
+      - name: 入力コアの書式と lint
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - run: ./gradlew test lintRelease
+
   build:
     needs: [mozc, zenz]
     runs-on: ubuntu-24.04
@@ -191,15 +268,24 @@ jobs:
           path: native/zenz-bridge/model
           key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
       - run: native/zenz-bridge/fetch-model.sh
-      - name: 入力コアの書式と lint
-        working-directory: rust
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-      - run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Kotlin の試験、lint、APK
-        run: |
-          ./gradlew test lintRelease :app:assembleRelease
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2
+      - run: command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: cargo-build-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '!tools/**', 'gradle/wrapper/*') }}
+      - run: ./gradlew :app:assembleRelease
       # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
       - name: 署名
         id: sign
@@ -230,29 +316,47 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  emulator:
+    name: エミュレーターの状態を用意する
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/emulator
+        with:
+          prepare: true
+
   device:
     name: エミュレーターで入力を確かめる
-    needs: build
+    needs: [build, emulator]
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # 同じ組の中では、書いた順ではなく device-check.py の順に動く
+        check: [start zenz segments mozc, phone daily words tablet floating hardware, dark rules look speed troubles locked]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.apk }}
       - uses: ./.github/actions/emulator
-      - run: python3 -u tools/device-check.py kanae.apk
+      - run: python3 -u tools/device-check.py kanae.apk ${{ matrix.check }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: shots-${{ strategy.job-index }}
           path: shots
           if-no-files-found: ignore
           retention-days: 14
 
   upgrade:
     name: main の版に上書きして、学習が残るかを確かめる
-    needs: build
+    needs: [build, emulator]
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -276,13 +380,14 @@ jobs:
 
   typing:
     name: 人の速さで文を続けて打つ
-    needs: build
+    needs: [build, emulator]
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        check: [reading, returning, live editing kinds stolen, tablet]
+        check: [reading/ゆっくり returning/ゆっくり, reading/ふつう returning/ふつう, reading/速い returning/速い, live editing, kinds stolen, tablet]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -298,22 +403,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # マージの条件はこの1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない
+  # マージの条件は「テストOK」の1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない。
+  # 下書きの間は別の名前にする。GitHub は、飛ばしたものを合格と数えるので、同じ名前のまま飛ばすと条件を満たしてしまう
   verdict:
-    name: テストOK
+    name: ${{ github.event.pull_request.draft && '下書きの確認' || 'テストOK' }}
     if: always()
-    needs: [rules, real, mutation, conversion, mozc, zenz, build, device, upgrade, typing]
+    needs: [rules, real, mutation, conversion, mozc, zenz, lint, build, emulator, device, upgrade, typing]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      RESULTS: ${{ toJSON(needs) }}
+      # 下書きの間だけ、飛ばしてよいもの
+      LATER: ${{ github.event.pull_request.draft && 'mutation conversion emulator device upgrade typing' || '' }}
     steps:
-      - env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
+      - run: |
+          jq --arg later "$LATER" 'with_entries(.key as $job | .value |= (
+              if .result == "success" then "合格"
+              elif .result == "skipped" and ($later | split(" ") | index($job)) then "下書きを外したときに動かす"
+              else "不合格 (\(.result))" end))' <<<"$RESULTS" > results.json
           {
             echo '| 調べたこと | 結果 |'
             echo '|---|---|'
-            jq -r 'to_entries[] | "| \(.key) | \(if .value.result == "success" then "合格" else "不合格 (\(.value.result))" end) |"' <<<"$RESULTS"
+            jq -r 'to_entries[] | "| \(.key) | \(.value) |"' results.json
             echo
             echo '押しやすさ、手応え、端末での速さと電池、アプリごとの入力欄の違いは、ここではわからない。実機で確かめる。'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS"
+          jq -e 'all(.[]; startswith("不合格") | not)' results.json

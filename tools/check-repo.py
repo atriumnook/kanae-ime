@@ -98,7 +98,7 @@ def right_answers(text):
 
 
 def jobs(_):
-    """最後の「テストOK」が、全部のジョブを待っているか。続けて打つ試験が、全部の組を動かしているか"""
+    """最後の「テストOK」が、全部のジョブを待っているか。端末の試験を分けた組に、抜けがないか"""
     workflow = read(".github/workflows/ci.yml")
     names = set(re.findall(r"^  ([\w-]+):$", workflow.split("\njobs:\n")[1], re.M))
     waited = re.search(r"^  verdict:\n(?:    .*\n)*?    needs: \[([^]]*)\]", workflow, re.M)
@@ -108,10 +108,20 @@ def jobs(_):
     for file in sorted((ROOT / ".github").rglob("*.yml")):
         if "continue-on-error" in file.read_text(encoding="utf-8"):
             yield f"{file.relative_to(ROOT)} に、落ちても通す設定 (continue-on-error) がある"
-    matrix = set(re.search(r"^        check: \[(.*)\]", workflow, re.M)[1].replace(",", " ").split())
-    checks = set(re.search(r"for check in \(([\w, ]+)\)", read("tools/typing-check.py"))[1].replace(",", " ").split())
-    if matrix != checks:
-        yield f"typing-check.py の試験と、CI で動かす組が違う: {sorted(matrix ^ checks)}"
+    typing, device = read("tools/typing-check.py"), read("tools/device-check.py")
+    split = lambda text: re.findall(r"[^\s,\[\]]+", text)
+    paces = re.findall(r'"([^"]+)":', re.search(r"^PACES = \{(.*)\}", typing, re.M)[1])
+    written = {
+        "typing": [f"{name}/{pace}" if name in ("reading", "returning") else name
+                   for name in split(re.search(r"for check in \(([\w, ]+)\)", typing)[1])
+                   for pace in (paces if name in ("reading", "returning") else [""])],
+        "device": split(re.search(r"everything = \(([\w, ]+)\)", device)[1]),
+    }
+    for job, checks in written.items():
+        found = re.search(rf"^  {job}:\n(?:    .*\n|\n)*?        check:((?: \[.*\]\n)|(?:\n          - .*)+)", workflow, re.M)
+        ran = [name for name in split(found[1]) if name != "-"] if found else []
+        if sorted(ran) != sorted(checks):
+            yield f"{job}-check.py の試験と、CI で動かす組が違う: {sorted(set(ran) ^ set(checks)) or '同じ試験が2回ある'}"
 
 
 def licenses(_):

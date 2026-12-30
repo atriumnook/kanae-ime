@@ -1,34 +1,67 @@
 name: エミュレーターを起動
-description: Android のエミュレーターを起動し、使えるようになるまで待つ
+description: 起動が済んで落ち着いた Android のエミュレーターを、保存しておいた状態から始める
+inputs:
+  prepare:
+    description: true なら、保存した状態がないときに作って保存するだけ。エミュレーターは動かしたままにしない
+    default: "false"
 runs:
   using: composite
   steps:
-    - name: エミュレーターを起動
+    - name: 置き場所を決める
+      shell: bash
+      run: |
+        # 既定のままだと avdmanager と emulator が別の場所を見る
+        echo "ANDROID_AVD_HOME=$GITHUB_WORKSPACE/.avd" >> "$GITHUB_ENV"
+        echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+        sudo chmod 666 /dev/kvm
+        # 保存した状態は、同じ版の emulator でしか戻せない。ランナーに元からある分と混ざらないよう、丸ごと置き換える
+        sudo rm -rf "$ANDROID_HOME/emulator"
+    # 4GB ほどある。作るのは main と、この手順を変えたときだけ
+    - uses: actions/cache/restore@v4
+      id: cache
+      with:
+        path: |
+          .avd
+          /usr/local/lib/android/sdk/emulator
+          /usr/local/lib/android/sdk/system-images/android-34
+        key: emulator-${{ hashFiles('.github/actions/emulator/*') }}
+        lookup-only: ${{ inputs.prepare == 'true' }}
+        fail-on-cache-miss: ${{ inputs.prepare != 'true' }}
+    - name: 起動して、落ち着いた状態を保存する
+      if: inputs.prepare == 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
         IMAGE: system-images;android-34;google_apis;x86_64
       run: |
-        # 既定のままだと avdmanager と emulator が別の場所を見る
-        export ANDROID_AVD_HOME="$GITHUB_WORKSPACE/.avd"
-        echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
         mkdir -p "$ANDROID_AVD_HOME"
-        sudo chmod 666 /dev/kvm
-        # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
-        sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
-        df -h /
         "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
         echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
         sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
         echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
-        echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-        # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
-        nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-          -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-        emulator=$!
-        for _ in $(seq 120); do
-          kill -0 $emulator || { cat emulator.log; exit 1; }
-          [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
+        .github/actions/emulator/start.sh -no-snapshot-load -no-snapshot-save
+        # 起動直後は裏の処理で混み、打った文字が抜けることがある。負荷の値は遅れて上がるので、低い値が30秒続くまで待つ
+        calm=0
+        for _ in $(seq 100); do
+          load=$(adb shell cat /proc/loadavg); echo "負荷 $load"
+          if [ "${load%%.*}" -lt 2 ]; then calm=$((calm + 1)); else calm=0; fi
+          [ $calm -ge 6 ] && [ $SECONDS -ge 120 ] && break
           sleep 5
         done
-        tail -50 emulator.log; exit 1
+        [ $calm -ge 6 ] || { echo "負荷が下がらない"; exit 1; }
+        adb emu avd snapshot save ready
+        adb emu kill
+        for _ in $(seq 60); do pgrep -f qemu-system > /dev/null || break; sleep 1; done
+        du -sh "$ANDROID_AVD_HOME" "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-34"
+    - if: inputs.prepare == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          .avd
+          /usr/local/lib/android/sdk/emulator
+          /usr/local/lib/android/sdk/system-images/android-34
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - name: 保存した状態から始める
+      if: inputs.prepare != 'true'
+      shell: bash
+      run: .github/actions/emulator/start.sh -snapshot ready -no-snapshot-save

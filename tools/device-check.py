@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
-使い方: tools/device-check.py <apk> [<前の版のapk>]
+使い方: tools/device-check.py <apk> [<前の版のapk> | <試験の名前>...]
 前の版を渡すと、前の版での学習、登録した単語、設定が、上書きで更新したあとも残ることだけを確かめる。
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import base64
+import os
 import re
 import struct
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
@@ -22,6 +25,7 @@ SETTINGS = f"{PACKAGE}/.android.SettingsActivity"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
 TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
 SHOTS = Path("shots")
+READER = "/data/local/tmp/screen-reader.jar"
 
 
 def adb(*args, check=True):
@@ -50,13 +54,65 @@ class Node:
         return (left + right) // 2, (top + bottom) // 2
 
 
+class Reader:
+    """端末の上の ScreenReader.java に、画面の内容を聞く。端末を再起動したら、つなぎ直す"""
+
+    process = None
+
+    @staticmethod
+    def install():
+        sdk = Path(os.environ["ANDROID_HOME"])
+        newest = lambda paths: max(paths, key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
+        android = newest(sdk.glob("platforms/android-*")) / "android.jar"
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["javac", "-nowarn", "--release", "11", "-cp", android, "-d", out, Path(__file__).parent / "ScreenReader.java"], check=True)
+            subprocess.run([newest(sdk.glob("build-tools/*")) / "d8", "--min-api", "31", "--lib", android, "--output", f"{out}/reader.jar",
+                            *Path(out).glob("*.class")], check=True)
+            adb("push", f"{out}/reader.jar", READER)
+
+    def start(self):
+        self.process = subprocess.Popen(
+            ["adb", "shell", f"CLASSPATH={READER}:/system/framework/uiautomator.jar app_process / ScreenReader"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        while line := self.process.stdout.readline():
+            if line.strip() == b"READY":
+                return
+            print("  画面の読み取り:", line.decode(errors="replace").strip())
+        raise RuntimeError("画面を読む部品が動かない")
+
+    def read(self):
+        """画面の XML。読めなければ空"""
+        if not self.process or self.process.poll() is not None:
+            self.start()
+        # 端末が応えなくなったときに、待ち続けない
+        limit = threading.Timer(60, self.process.kill)
+        limit.start()
+        try:
+            self.process.stdin.write(b"300\n")
+            self.process.stdin.flush()
+            size, problem = self.process.stdout.readline().decode().rstrip("\n").split(" ", 1)
+            xml = self.process.stdout.read(int(size)).decode()
+            if problem:
+                print("  画面の読み取り:", problem)
+            return xml
+        finally:
+            limit.cancel()
+
+
+reader = Reader()
+
+
 def screen():
     for _ in range(5):
-        # /sdcard は、再起動のあとロックを外すまで使えない
-        shell("rm -f /data/local/tmp/ui.xml; uiautomator dump --windows /data/local/tmp/ui.xml", check=False)
-        xml = shell("cat /data/local/tmp/ui.xml", check=False)
-        if xml.startswith("<"):
-            return [Node(e) for e in ET.fromstring(xml).iter("node")]
+        try:
+            xml = reader.read()
+            if xml.startswith("<"):
+                return [Node(e) for e in ET.fromstring(xml).iter("node")]
+        except (OSError, ValueError, RuntimeError, ET.ParseError) as problem:
+            print("  画面の読み取り:", problem)
+            if reader.process:
+                reader.process.kill()
+                reader.process = None
         time.sleep(1)
     raise RuntimeError("画面を読めない")
 
@@ -1137,13 +1193,17 @@ def crashed():
 
 def main():
     print("ABI:", shell("getprop ro.product.cpu.abilist"), "/ Android", shell("getprop ro.build.version.release"))
-    print(adb("install", "-r", "-t", sys.argv[-1]))
+    apk, *rest = sys.argv[1:]
+    old = rest[0] if rest and rest[0].endswith(".apk") else None
+    print(adb("install", "-r", "-t", old or apk))
+    reader.install()
     shell("settings put secure show_ime_with_hard_keyboard 1")
     settle()
     shell("logcat -c")
     try:
         everything = (start, zenz, segments, mozc, phone, daily, words, tablet, floating, hardware, dark, rules, look, speed, troubles, locked)
-        checks = (start, upgrade) if len(sys.argv) > 2 else everything
+        checks = (start, upgrade) if old else [check for check in everything if not rest or check.__name__ in rest]
+        assert checks, f"試験 {rest} がない"
         # 1つ落ちても残りを確かめる。どれも、アプリを開き直すところから始まる
         failed = [check.__name__ for check in checks if not passes(check)]
         if failed:
