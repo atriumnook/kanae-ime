@@ -805,7 +805,8 @@ def speed():
         assert empty[name] == "計測データなし", f"リセットしたのに、{name}が残っている"
 
     open_app(size, density)
-    taps = {name: "input tap {} {}".format(*key(name).center) for name in ("か", "な", "空白", "確定")}
+    taps = {name: "input tap {} {}".format(*key(name).center) for name in ("か", "な", "空白", "改行")}
+    taps["確定"] = taps.pop("改行")  # 打っている間は、同じキーの名前が替わる
     kana = [taps[c] for c in "かなかな"]
     # 自動変換のAI変換が始まってから空白を押し、途中でやめさせる。画面を読むと待ちが入るので、まとめて押す
     shell("; ".join(kana + ["sleep 0.8", taps["空白"], "sleep 2", taps["確定"]]))
