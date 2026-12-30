@@ -676,7 +676,7 @@ class KeyboardViewTest {
 
     @Test fun `コピーした文の一覧から入れ、定型文にして、消す`() {
         drive { onCopied("会議は15時から"); onCopied("消す文") }
-        tap("コピーした文と定型文")
+        tap("クリップボードと定型文")
         rule.onNodeWithText("会議は15時から").tap()
         assertEquals("会議は15時から", sink.text)
         rule.onAllNodesWithContentDescription("履歴から消す").onFirst().tap()
@@ -832,14 +832,14 @@ class KeyboardViewTest {
         fun swap() = (actions.last() as KeyAction.SetTools).tools
         tap("ツールの一覧")
         rule.onNodeWithText("並べ替え").tap()
-        tap("片手で使う")
+        tap("片手モードにする")
         rule.onNodeWithText("代わりに置くものを押す").assertExists()
         rule.onNodeWithText("テーマ").tap()
         assertEquals(listOf(Tool.CLIPBOARD, Tool.LAYOUT, Tool.THEME, Tool.DICTIONARY), swap())
         settings = settings.withTools(isTablet = false, swap())
         rule.waitForIdle()
         rule.onNodeWithText("片手モード").tap()
-        tap("コピーした文と定型文")
+        tap("クリップボードと定型文")
         assertEquals(listOf(Tool.ONE_HAND, Tool.LAYOUT, Tool.THEME, Tool.DICTIONARY), swap())
         rule.onNodeWithText("完了").tap()
         rule.onNodeWithText("設定").tap()
@@ -915,7 +915,7 @@ class KeyboardViewTest {
         rule.onNodeWithText("12キーの配置").assertDoesNotExist()
         rule.onAllNodesWithText("12キー").onFirst().performClick()
         assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
-        rule.onNodeWithText("両手で持つ").performClick()
+        rule.onNodeWithText("両手持ち").performClick()
         rule.onNodeWithText("常に分割").performScrollTo().performClick()
         assertEquals(true to SplitMode.ALWAYS, app.typing.tabletHold to app.typing.split)
         app = app.copy(typing = app.typing.copy(floating = true))
@@ -944,7 +944,7 @@ class KeyboardViewTest {
         assertTrue("${box("あ").left}", box("あ").left - box("3").right > 20.dp)
         tap("3", "は", "確定")
         assertEquals("3は", sink.text)
-        tap("両手で持つ配置")
+        tap("両手持ちにする")
         assertTrue("かなと同じ幅", abs((box("1").width - box("あ").width).value) < 1f)
         tap("9")
         assertEquals(KeyAction.Kana("9"), actions.last())
@@ -955,7 +955,7 @@ class KeyboardViewTest {
     @Test fun `横のタブレットは、道具の段でPCと同じ並びと分割を切り替える`() {
         tablet(1000, landscape = true)
         rule.onNodeWithContentDescription("Tab").assertDoesNotExist()
-        tap("フル配列に切り替え", "Tab", "シフト固定", "A", "B", "シフト固定をオフ", "確定", "分割配列に切り替え")
+        tap("分割を解除", "Tab", "シフト固定", "A", "B", "シフト固定をオフ", "確定", "分割にする")
         assertEquals("\tAB", sink.text)
         rule.onNodeWithContentDescription("Tab").assertDoesNotExist()
     }
@@ -970,10 +970,10 @@ class KeyboardViewTest {
         assertTrue(box("1").left > 100.dp)
         val gap = box("さ").right
         assertTrue("${box("削除").left - gap}", abs((box("削除").left - gap).value - 8f) < 1f)
-        tap("両手で持つ配置")
+        tap("両手持ちにする")
         assertTrue(box("あ").width < desk)
         assertEquals(57f, box("1").left.value, 3f)
-        tap("両手で持つ配置")
+        tap("両手持ちを解除")
         assertEquals(desk, box("あ").width)
         assertEquals(List(2) { KeyAction.ToggleHold }, actions.toList())
         tap("QWERTYに切り替え")

@@ -190,7 +190,7 @@ private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit, i
     }
     if (isDocked) {
         if (!kinds.japanese || !kinds.latin) {
-            ChoiceRow("12キーの配置", listOf(false to "机に置く", true to "両手で持つ"), typing.tabletHold) { change(typing.copy(tabletHold = it)) }
+            ChoiceRow("12キーの配置", listOf(false to "机に置く", true to "両手持ち"), typing.tabletHold) { change(typing.copy(tabletHold = it)) }
         }
         if (kinds.japanese || kinds.latin) ChoiceRow(
             "QWERTYの分割", listOf(SplitMode.LANDSCAPE to "横画面のみ", SplitMode.ALWAYS to "常に分割", SplitMode.NEVER to "オフ"), typing.split,
