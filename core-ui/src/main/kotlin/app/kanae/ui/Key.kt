@@ -233,16 +233,24 @@ internal fun SpaceKey(
                 }
                 repeat(abs(delta)) { currentOnAction(action) }
             }
-            var lift = withTimeoutOrNull(CURSOR_HOLD_MS) { trackUntilUp(down, ::move) }
+            // 端末が重いと、時間切れの知らせより先に、長押しになったあとの動きが届く。指が動いた時刻で分け、長押しの動きとして扱う
+            var late: Offset? = null
+            fun isLate() = currentEvent.changes.any { it.id == down.id && it.pressed && it.uptimeMillis - down.uptimeMillis >= CURSOR_HOLD_MS }
+            var lift = withTimeoutOrNull(CURSOR_HOLD_MS) {
+                trackUntil(down, { if (isLate()) late = it else move(it) }) { late != null }
+            }
             // 早めに滑らせ始めていても、押し続けていれば同じ動きにする。文節を選んでいる途中なら、そのまま続ける
             val roams = press.isOpen || swipe.hasMoved && !converting
-            if (lift == null) lift = if (!roams) trackUntilUp(down, ::move) else {
+            if (lift == null) lift = if (!roams) {
+                late?.let(::move)
+                trackUntilUp(down, ::move)
+            } else {
                 // カーソルを動かす表示に替わったあとは、動かさずに離しても空白を入れない
                 press.cancel()
                 feedback.step()
                 cursor.isMoving = true
                 var isReading = !converting
-                roam(down, last, { down.position.x + originX + it.x }, cursor) {
+                roam(down, last, late, { down.position.x + originX + it.x }, cursor) {
                     // 変換中なら、読みに戻してからその中を動く
                     if (!isReading) currentOnAction(KeyAction.BackToReading)
                     isReading = true
@@ -258,9 +266,9 @@ internal fun SpaceKey(
     }
 }
 
-/** 長押しのあと、離すまで [move] を呼ぶ。[start] は長押しになったときの指の位置で、[xOf] は指の、画面での横の位置 */
+/** 長押しのあと、離すまで [move] を呼ぶ。[start] は長押しになったときの指の位置、[late] はそのあとに届いた位置で、[xOf] は指の、画面での横の位置 */
 private suspend fun AwaitPointerEventScope.roam(
-    down: PointerInputChange, start: Offset, xOf: (Offset) -> Float, cursor: CursorMode, move: (Direction) -> Unit,
+    down: PointerInputChange, start: Offset, late: Offset?, xOf: (Offset) -> Float, cursor: CursorMode, move: (Direction) -> Unit,
 ): Lift {
     var finger = start
     // 最後にカーソルを動かした位置。指が震えても行き来せず、弓なりに滑らせても行が替わらないよう、1つ動かすたびに置き直す
@@ -284,6 +292,7 @@ private suspend fun AwaitPointerEventScope.roam(
             }
         }
     }
+    late?.let(::update)
     // 空白キーは端の近くにあるので、その端へ向けて動かしたときだけ、端とみなす
     fun edge(): Direction? = when {
         finger.x - start.x >= step && xOf(finger) > cursor.right - EDGE.toPx() -> Direction.RIGHT
