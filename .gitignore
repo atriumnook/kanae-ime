@@ -11,3 +11,4 @@ captures/
 *.pfx
 *.jks
 .kotlin/
+__pycache__/
