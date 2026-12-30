@@ -1457,14 +1457,18 @@ impl Text {
         } else {
             self.ascii.pop();
         }
-        // 読めずに残った英字まで消したら打ちかけに戻し、続きを打てば読めるようにする
+        self.reopen();
+    }
+
+    /// カーソルのすぐ前に、読めずに残った英字があれば打ちかけに戻し、続きを打てば読めるようにする
+    fn reopen(&mut self) {
         if self.ascii.is_empty() {
             let is_letter = |c: char| c.is_ascii_alphabetic();
             let at = self.kana.trim_end_matches(is_letter).len();
             let shown = self.kana.clone();
             self.ascii = self.kana.split_off(at);
             // 変換し直している「sushi」などの英字は、かなに読み替えない
-            if self.unconverted() != shown {
+            if self.before_caret() != shown {
                 self.kana = shown;
                 self.ascii.clear();
             }
@@ -1502,6 +1506,7 @@ impl Text {
                 break;
             }
         }
+        self.reopen();
     }
 
     /// 打ったままの綴り

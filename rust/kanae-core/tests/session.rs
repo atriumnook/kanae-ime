@@ -773,6 +773,27 @@ fn romaji_can_be_inserted_at_the_caret() {
 }
 
 #[test]
+fn a_typo_can_be_fixed_after_moving_the_caret_to_it() {
+    let s = session();
+    ascii(&s, "kyouhaiitenkdesu");
+    let u = s.move_caret(-2);
+    assert_eq!(
+        (u.composing.as_str(), u.caret),
+        ("きょうはいいてんkです", Some(9))
+    );
+    // 通り過ぎて戻っても、字は変わらない
+    for by in [-1, 1, 2, -2] {
+        assert_eq!(s.move_caret(by).composing, "きょうはいいてんkです");
+    }
+    let u = ascii(&s, "i");
+    assert_eq!(
+        (u.composing.as_str(), u.caret),
+        ("きょうはいいてんきです", Some(9))
+    );
+    assert_eq!(s.commit().committed, "きょうはいいてんきです");
+}
+
+#[test]
 fn converting_and_undo_take_the_whole_reading() {
     let s = session();
     kana(&s, "きょう");
