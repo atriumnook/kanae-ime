@@ -19,7 +19,6 @@ public class ScreenReader {
         Class<?> displays = Class.forName("android.hardware.display.DisplayManagerGlobal");
         Object display = displays.getMethod("getInstance").invoke(null);
         PrintStream out = new PrintStream(System.out, false, "UTF-8");
-        Object wrapper = wrapperClass.getConstructor().newInstance();
         File file = new File("/data/local/tmp/screen.xml");
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         out.println("READY");
@@ -27,8 +26,10 @@ public class ScreenReader {
         for (String line; (line = in.readLine()) != null; ) {
             long t0 = System.nanoTime();
             String problem = "";
+            file.delete();
             try {
-                // 打っている間は読み上げの仕組みを切っておくため、そのたびにつなぐ
+                // 打っている間は読み上げの仕組みを切っておくため、そのたびにつなぐ。1つのつなぎ役は1回しか使えない
+                Object wrapper = wrapperClass.getConstructor().newInstance();
                 wrapperClass.getMethod("connect").invoke(wrapper);
                 try {
                     UiAutomation automation = (UiAutomation) wrapperClass.getMethod("getUiAutomation").invoke(wrapper);
@@ -40,7 +41,6 @@ public class ScreenReader {
                     } catch (TimeoutException e) {
                         problem = "idle timeout";
                     }
-                    file.delete();
                     dumper.getMethod("dumpWindowsToFile", SparseArray.class, File.class, displays)
                         .invoke(null, automation.getWindowsOnAllDisplays(), file, display);
                 } finally {
