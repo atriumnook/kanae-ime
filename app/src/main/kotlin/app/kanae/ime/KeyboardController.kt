@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import app.kanae.bridge.Converter
 import app.kanae.bridge.Candidate
 import app.kanae.bridge.EngineState
+import app.kanae.bridge.Form
 import app.kanae.bridge.InputEngine
 import app.kanae.bridge.Language
 import app.kanae.bridge.Phase
@@ -14,6 +15,7 @@ import app.kanae.bridge.Segment
 import app.kanae.ui.BoundaryPreview
 import app.kanae.ui.CandidateItem
 import app.kanae.ui.ConversionStatus
+import app.kanae.ui.Direction
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.NUMBERED_CANDIDATES
@@ -48,6 +50,9 @@ class KeyboardController(
     private var current = EngineState()
     /** 文脈に合う表記を選び直している */
     private var refining = false
+    /** 画面の確定キーで確定した時刻 */
+    private var enteredAtMs: Long? = null
+    private var field = 0
     /** 直前の操作で確定した文字。別の操作をしたら空に戻す */
     private var lastCommitted = ""
     private var policy = FieldPolicy.DEFAULT
@@ -176,6 +181,7 @@ class KeyboardController(
         engine.setPrivate(policy.isPrivate)
         val isNew = !restarting || !policy.isSameField(this.policy)
         if (isNew) {
+            field++ // 試験なし: 前と違えばよい番号なので、増やしても減らしても同じ
             japanese = !policy.startsInLatin
             shift = Shift.OFF
         }
@@ -243,7 +249,16 @@ class KeyboardController(
     }
 
     fun onAction(action: KeyAction) {
+        val now = nowMs()
+        val entered = enteredAtMs
+        enteredAtMs = null
+        if (action == KeyAction.Enter) {
+            // 確定キーを勢いで2回押したときに、改行や送信をしない
+            if (!isComposing && entered != null && now - entered < ENTER_GUARD_MS) return
+            if (isComposing) enteredAtMs = now
+        }
         handle(action)
+        if (isComposing) enteredAtMs = null
         render()
     }
 
@@ -261,7 +276,7 @@ class KeyboardController(
                         sink.deleteBefore(1)
                         outside { sink.commit(action.text) }
                     }
-                    else -> outside { sink.commit(action.text) }
+                    else -> sink.batch { commit(); outside { sink.commit(action.text) } }
                 }
                 releaseShift()
             }
@@ -277,12 +292,28 @@ class KeyboardController(
             }
             // 外付けキーボードの Tab と同じ
             KeyAction.Tab -> if (isComposing) apply(engine.nextCandidate()) else outside { sink.pressTab() }
-            is KeyAction.ShowPane -> pane = action.pane
+            is KeyAction.ShowPane -> {
+                // 記号や履歴の一覧は、打ちかけの文字があると出ない
+                if (action.pane == Pane.SYMBOLS || action.pane == Pane.CLIPS) commit()
+                pane = action.pane
+            }
+            KeyAction.NextKind -> when {
+                policy.isDirect -> Unit
+                pane == Pane.NUMBERS -> { pane = Pane.LETTERS; useLanguage(true) }
+                // 英字を通り過ぎて数字へ進んでも読みを続けられるよう、英字を打つまでは確定しない
+                japanese -> useLanguage(false, keepsReading = true)
+                // 「12」のあとに「がつ」と続けて変換できるよう、数字は日本語の読みに入れる
+                else -> { useLanguage(true, keepsReading = true); pane = Pane.NUMBERS }
+            }
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (wasOpened) Unit else if (isComposing) apply(engine.backspace()) else deleteCommitted()
             KeyAction.DeleteWord -> if (isComposing) discard() else deleteWord()
             KeyAction.Space -> onSpace()
-            KeyAction.Enter -> if (isComposing) commit() else outside { sink.performEnter() }
+            KeyAction.PreviousCandidate -> if (isConverting) apply(engine.previousCandidate())
+            KeyAction.Katakana -> if (isComposing) apply(engine.transliterate(Form.KATAKANA))
+            KeyAction.BackToReading -> if (isConverting) apply(engine.cancel())
+            // カーソルが読みの途中にある間は、変換する前なので、先に変換して見せる
+            KeyAction.Enter -> if (current.caret != null) apply(engine.nextCandidate()) else if (isComposing) commit() else outside { sink.performEnter() }
             is KeyAction.ChooseCandidate -> if (suggestions.isEmpty()) apply(engine.chooseCandidate(action.index)) else chooseWord(action.index)
             is KeyAction.PinCandidate -> engine.pinOf(action.index)?.let { pin ->
                 memory.pins = if (pin in memory.pins) memory.pins - pin else listOf(pin) + memory.pins
@@ -290,7 +321,7 @@ class KeyboardController(
             }
             is KeyAction.ForgetCandidate -> apply(engine.forgetCandidate(action.index))
             is KeyAction.Retype -> retype(action.next)
-            is KeyAction.MoveCursor -> { commit(); outside { sink.moveCursor(action.direction) } }
+            is KeyAction.MoveCursor -> moveCursor(action)
             is KeyAction.FocusSegment -> if (isConverting) apply(engine.focusSegment(action.forward))
             is KeyAction.ResizeSegment -> if (isConverting) apply(engine.resizeSegment(action.longer))
             is KeyAction.FocusSegmentAt -> apply(engine.focusSegmentAt(action.index))
@@ -307,7 +338,7 @@ class KeyboardController(
             KeyAction.ToggleLanguage -> useLanguage(!japanese)
             KeyAction.ToggleSplit -> memory.split = memory.split.toggled(landscape)
             KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
-            KeyAction.UndoCommit -> undoCommit()
+            KeyAction.UndoCommit -> if (!isComposing) undoCommit()
             KeyAction.Reconvert -> reconvert()
             is KeyAction.KeepClip -> {
                 if (memory.phrases.none { it.text == action.text }) memory.phrases = listOf(Phrase(action.text)) + memory.phrases
@@ -316,13 +347,29 @@ class KeyboardController(
             is KeyAction.ForgetClip -> clips.remove(action.text)
             KeyAction.ToggleKeys -> keysWanted = !keysWanted
             is KeyAction.SetCenter -> memory.splitCenter = action.center
-            // キーボードの外のこと。サービスが受け持つ
-            is KeyAction.SetHand, KeyAction.ToggleFloating, KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
+            // キーボードの外のことは、サービスが受け持つ
+            // 試験なし: 何もしない分岐なので、どちらへ進んでも同じ
+            is KeyAction.SetHand, KeyAction.ToggleHold, is KeyAction.SetTools, KeyAction.ToggleFloating,
+            KeyAction.OpenSettings, KeyAction.OpenTheme, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit // 試験なし: 上と同じ
         }
         when (action) {
             is KeyAction.Character, KeyAction.Backspace -> suggest()
             is KeyAction.Retype -> Unit
             else -> forgetWord()
+        }
+    }
+
+    /** 打ちかけの読みがあれば、その中を動く。変換中と、英語と判定した綴りは、確定してから入力先の中を動く */
+    private fun moveCursor(action: KeyAction.MoveCursor) {
+        if (isComposing && !isConverting && current.language != Language.ENGLISH) {
+            when (action.direction) {
+                Direction.LEFT -> apply(engine.moveCaret(-1))
+                Direction.RIGHT -> apply(engine.moveCaret(1))
+                Direction.UP, Direction.DOWN -> Unit
+            }
+        } else {
+            commit()
+            outside { sink.moveCursor(action.direction, action.staysInField) }
         }
     }
 
@@ -333,7 +380,7 @@ class KeyboardController(
 
     /** ケータイ打ちで、直前の1文字を替える。大文字で打った字は、大文字のまま替える */
     private fun retype(next: KeyAction) {
-        val old = if (isComposing) current.composing.lastOrNull() else sink.textBefore(1)?.lastOrNull()
+        val old = if (isComposing) current.composing.take(current.caret ?: Int.MAX_VALUE).lastOrNull() else sink.textBefore(1)?.lastOrNull()
         val isUpper = old?.isUpperCase() == true
         sink.batch {
             if (isComposing) apply(engine.backspace()) else outside { sink.deleteBefore(1) }
@@ -370,9 +417,9 @@ class KeyboardController(
         spacedByChoice = true
     }
 
-    private fun useLanguage(japanese: Boolean) {
+    private fun useLanguage(japanese: Boolean, keepsReading: Boolean = false) {
         if (policy.isDirect || this.japanese == japanese) return
-        commit()
+        if (!keepsReading) commit()
         this.japanese = japanese
         pane = Pane.LETTERS
         shift = Shift.OFF
@@ -459,8 +506,8 @@ class KeyboardController(
         sink.batch {
             if (before.composing.isEmpty()) sink.finishComposing()
             if (next.committed.isNotEmpty()) sink.commit(next.committed)
-            val shown = if (next.committed.isEmpty()) before.composing to before.focus else "" to null
-            if (next.composing to next.focus != shown) sink.setComposing(next.composing, next.focus)
+            val shown = if (next.committed.isEmpty()) Triple(before.composing, before.focus, before.caret) else Triple("", null, null)
+            if (Triple(next.composing, next.focus, next.caret) != shown) sink.setComposing(next.composing, next.focus, next.caret)
         }
         next.liveAfterMs?.takeUnless { policy.isReading }?.let { ms -> delay.start(ms) { apply(engine.convertLive()) } }
         refine()
@@ -526,6 +573,7 @@ class KeyboardController(
             hasHardware = hardware,
             isBarOnly = hardware && !keysWanted,
             numberedFrom = if (numbered) numberedFrom() else null,
+            field = field,
         )
     }
 
@@ -550,6 +598,7 @@ class KeyboardController(
 
     internal companion object {
         private const val DOUBLE_TAP_MS = 350L
+        private const val ENTER_GUARD_MS = 300L
         /** 1つの単語を探すのに読む長さ */
         private const val WORD_SCAN = 64
         /** モデルが一度に読む文脈の長さ */

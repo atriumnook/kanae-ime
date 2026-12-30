@@ -41,6 +41,16 @@ class SpeedLogTest {
         )
     }
 
+    @Test fun `AI変換の回数は、終わり方が違っても数え、リセットすると0から`() {
+        val log = RefineLog()
+        log.add(10, isTimeUp = false)
+        log.add(30, isTimeUp = true)
+        assertEquals("中央値 10 ms、95% 30 ms(2回)、完了 1、時間切れ 1、中断 0", log.text())
+        log.clear()
+        log.cancel()
+        assertEquals("計測データなし、完了 0、時間切れ 0、中断 1", log.text())
+    }
+
     @Test fun `リセットしても、モデルの読み込みの時間は残す`() {
         val log = SpeedLog()
         log.touch.add(18)

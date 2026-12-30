@@ -61,6 +61,8 @@ internal fun CandidateBar(
     /** 長押しした候補 */
     held: Int?,
     onHold: (Int?) -> Unit,
+    /** 打っている途中でも、候補の代わりに [tools] を出す */
+    showsTools: Boolean,
     tools: @Composable () -> Unit,
 ) {
     // 高さが決まっているので、端末の文字を大きくしていても、入る大きさにとどめる
@@ -69,14 +71,16 @@ internal fun CandidateBar(
         if (state.isComposing) Column {
             SegmentBar(state) { onExpand(false); onAction(it) }
             Row(Modifier.fillMaxWidth().height(BAR_ROW), verticalAlignment = Alignment.CenterVertically) {
-                if (held != null && held in state.candidates.indices) {
+                if (showsTools) {
+                    tools()
+                } else if (held != null && held in state.candidates.indices) {
                     CandidateMenu(held, state.candidates[held], onAction) { onHold(null) }
                 } else if (state.candidates.isNotEmpty()) {
                     CandidateRow(state, onAction, isExpanded, onExpand, onHold, BAR_ROW)
                 }
             }
         } else Box(Modifier.fillMaxWidth().height(BAR_ROW * 2), contentAlignment = Alignment.Center) {
-            if (state.candidates.isEmpty()) tools() else Row(Modifier.height(44.dp)) {
+            if (state.candidates.isEmpty() || showsTools) tools() else Row(Modifier.height(44.dp)) {
                 CandidateRow(state, onAction, isExpanded, onExpand, onHold, 44.dp)
             }
             if (state.status == ConversionStatus.BUILTIN) StatusLabel(state.status, Modifier.align(Alignment.TopEnd).padding(horizontal = 12.dp))

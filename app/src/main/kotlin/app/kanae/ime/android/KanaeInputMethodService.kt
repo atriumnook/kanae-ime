@@ -178,12 +178,14 @@ class KanaeInputMethodService : InputMethodService() {
     private fun onAction(action: KeyAction) {
         when (action) {
             is KeyAction.SetHand -> preferences.typing = preferences.typing.copy(hand = action.hand)
+            KeyAction.ToggleHold -> preferences.typing = with(preferences.typing) { copy(tabletHold = !tabletHold) }
+            is KeyAction.SetTools -> preferences.typing = preferences.typing.withTools(controller.uiState.canFloat, action.tools)
             KeyAction.ToggleFloating -> {
                 preferences.typing = preferences.typing.copy(floating = !preferences.typing.floating)
                 updateScreen(resources.configuration)
             }
             // 設定も辞書も、ロックを外すまでは開けない
-            KeyAction.OpenSettings, KeyAction.OpenDictionary, KeyAction.RegisterWord -> if (!preferences.isLocked) openScreen(action)
+            KeyAction.OpenSettings, KeyAction.OpenTheme, KeyAction.OpenDictionary, KeyAction.RegisterWord -> if (!preferences.isLocked) openScreen(action)
             else -> timed { controller.onAction(action) }
         }
     }
@@ -191,6 +193,7 @@ class KanaeInputMethodService : InputMethodService() {
     private fun openScreen(action: KeyAction) {
         when (action) {
             KeyAction.OpenSettings -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            KeyAction.OpenTheme -> open(SettingsActivity.themeIntent(this))
             KeyAction.OpenDictionary -> open(DictionaryActivity.intent(this))
             KeyAction.RegisterWord -> {
                 val text = currentInputConnection?.getSelectedText(0)?.toString().orEmpty().take(MAX_WORD)

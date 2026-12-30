@@ -12,6 +12,8 @@ interface InputEngine : AutoCloseable {
     fun inputAscii(text: String): EngineState
     fun toggleModifier(): EngineState
     fun backspace(): EngineState
+    /** 読みの中で、カーソルを [by] 文字動かす。変換して見せているなら読みに戻す。変換中と、英語と判定した綴りでは動かさない */
+    fun moveCaret(by: Int): EngineState
 
     /** 変換を始める。変換中なら、選んでいる文節の次の候補へ */
     fun nextCandidate(): EngineState
@@ -158,4 +160,6 @@ data class EngineState(
     val segments: List<Segment> = emptyList(),
     /** [InputEngine.undoSegments] で、区切りを直す前に戻せる */
     val canUndoSegments: Boolean = false,
+    /** 読みの途中へ動かしたカーソルの、[composing] の中での位置。末尾なら null */
+    val caret: Int? = null,
 )

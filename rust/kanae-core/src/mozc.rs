@@ -1,5 +1,6 @@
 //! `libkanae_mozc.so`(native/mozc-bridge)を実行時に読み込んで使う。
 
+use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::NonNull;
 
@@ -159,6 +160,51 @@ fn parse_entry(field: &str) -> Option<Entry> {
     })
 }
 
+/// Mozc は「？」などの全角の英数字と記号や、数字に続く「、」「ー」を、半角にした読みで返す。打ったままの読みに戻す。
+/// ほかの字が変わっていたら、画面の文字と食い違うので使わない
+fn as_typed(mut segments: Vec<Segment>, reading: &str) -> Option<Vec<Segment>> {
+    let half = |c: char| match c {
+        '！'..='～' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        '\u{3000}' => ' ',
+        '”' => '"',
+        '’' => '\'',
+        '￥' => '\\',
+        '〜' => '~',
+        // 数字の前後では、これらも数字用の記号になる
+        'ー' | '−' => '-',
+        '、' => ',',
+        '。' => '.',
+        _ => c,
+    };
+    let mut typed = reading.chars();
+    for segment in &mut segments {
+        let own: String = typed
+            .by_ref()
+            .take(segment.reading.chars().count())
+            .collect();
+        if !own.chars().map(half).eq(segment.reading.chars().map(half)) {
+            return None;
+        }
+        keep_marks(&mut segment.entries, &own);
+        segment.reading = own;
+    }
+    typed.next().is_none().then_some(segments)
+}
+
+/// 数字に続く「、」と「。」は、候補でも「,」と「.」になる。打ったとおりの記号に戻す
+fn keep_marks(entries: &mut Vec<Entry>, reading: &str) {
+    for (typed, changed) in [('、', [',', '，']), ('。', ['.', '．'])] {
+        let count = reading.matches(typed).count();
+        for entry in entries.iter_mut() {
+            if entry.surface.matches(changed).count() == count {
+                entry.surface = entry.surface.replace(changed, &typed.to_string());
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    entries.retain(|e| seen.insert(e.surface.clone()));
+}
+
 /// NUL を含む入力は変換できない
 fn c_string(text: &str) -> Option<CString> {
     CString::new(text).ok()
@@ -180,14 +226,7 @@ impl Converter for Mozc {
                 sizes.len(),
             )
         };
-        let segments = self.take(result)?;
-        // 読みが変わっていたら、画面の文字と食い違うので使わない
-        let same = segments
-            .iter()
-            .map(|s| s.reading.as_str())
-            .collect::<String>()
-            == reading;
-        same.then_some(segments)
+        as_typed(self.take(result)?, reading)
     }
 
     fn predict(&mut self, reading: &str) -> Vec<Entry> {
@@ -197,7 +236,10 @@ impl Converter for Mozc {
         let result = unsafe { (self.api.predict)(self.handle.as_ptr(), c.as_ptr()) };
         self.take(result)
             .and_then(|mut segments| segments.pop())
-            .map_or(Vec::new(), |segment| segment.entries)
+            .map_or(Vec::new(), |mut segment| {
+                keep_marks(&mut segment.entries, reading);
+                segment.entries
+            })
     }
 
     fn commit_conversion(&mut self, ids: &[i32]) {
@@ -279,6 +321,40 @@ impl Drop for Mozc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_width_marks_in_the_reading_are_kept_as_typed() {
+        let halved = || parse("なに\u{1F}C0\u{1D}何\u{1E}?!\u{1F}C0\u{1D}？！").unwrap();
+        let readings = |typed| {
+            as_typed(halved(), typed).map(|s| s.into_iter().map(|s| s.reading).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            readings("なに？！"),
+            Some(vec!["なに".into(), "？！".into()])
+        );
+        assert_eq!(readings("なに?！"), Some(vec!["なに".into(), "?！".into()]));
+        let number = parse("10,2.−3\u{1F}C0\u{1D}10、2。ー3").unwrap();
+        assert_eq!(
+            as_typed(number, "10、2。ー3").unwrap()[0].reading,
+            "10、2。ー3"
+        );
+        let comma =
+            parse("10,11\u{1F}C0\u{1D}10,11\u{1F}C1\u{1D}10，11\u{1F}C2\u{1D}1011").unwrap();
+        let entries = as_typed(comma, "10、11").unwrap().remove(0).entries;
+        let shown: Vec<_> = entries.iter().map(|e| (e.id, e.surface.as_str())).collect();
+        assert_eq!(shown, [(Some(0), "10、11"), (Some(2), "1011")]);
+        // 桁の区切りのように、打っていない記号が混じる候補は替えない
+        let digits = parse("1,2\u{1F}C0\u{1D}1,2\u{1F}C1\u{1D}1,000,2").unwrap();
+        let entries = as_typed(digits, "1、2").unwrap().remove(0).entries;
+        assert_eq!(entries[1].surface, "1,000,2");
+        let quotes = parse(" \"'\\\u{1F}C0\u{1D}x").unwrap();
+        assert_eq!(as_typed(quotes, "　”’￥").unwrap()[0].reading, "　”’￥");
+        let wave = parse("ね~\u{1F}C0\u{1D}ね〜").unwrap();
+        assert!(as_typed(wave, "ね〜").is_some());
+        for other in ["なに？", "なに？！。", "なね？！", ""] {
+            assert_eq!(readings(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn parses_segments_and_rejects_broken_text() {
