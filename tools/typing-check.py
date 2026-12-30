@@ -479,10 +479,11 @@ def tablet():
     import os
     if os.environ.get("NAV") != "gesture":
         d.use_buttons()
-    if os.environ.get("LAUNCHER") == "off":
-        print(d.shell("pm disable-user --user 0 com.google.android.apps.nexuslauncher", check=False))
-        time.sleep(5)
-    print(d.shell("dumpsys input | grep -iE 'Generation|KeyboardType|HardKeyboard' | head; am get-config | head -1", check=False))
+    print(d.shell("am get-config | head -1; cat /proc/bus/input/devices | grep -E 'Name|Phys|Sysfs|Handlers|B: KEY'; ls -d /sys/bus/serio/devices/* /sys/bus/serio/drivers/*", check=False))
+    if os.environ.get("UNPLUG") == "yes":
+        print(d.shell("for x in /sys/bus/serio/drivers/atkbd/serio*; do basename $x > /sys/bus/serio/drivers/atkbd/unbind; done", check=False))
+        time.sleep(8)
+        print(d.shell("am get-config | head -1; dumpsys input | grep -E '^ +[0-9-]+: |KeyboardType'", check=False))
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):
