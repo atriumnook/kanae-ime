@@ -569,3 +569,184 @@ fn katakana_words_offer_their_english_spelling() {
     let u = kana(&s, "さーばー");
     assert!(position(&u, "server") <= 1, "{:?}", u.candidates);
 }
+
+// ---- ローマ字の打ち間違い ----
+
+#[test]
+fn a_typo_leaves_only_the_unreadable_letter() {
+    let s = session();
+    let u = ascii(&s, "kyouhakypotoniikimasu");
+    assert_eq!(u.composing, "きょうはkyぽとにいきます");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+}
+
+/// 空白キーは、英字のまま確定せずに変換する
+#[test]
+fn space_converts_around_a_typo() {
+    let s = session();
+    let u = ascii(&s, "kyouhaiitenkdesu");
+    assert_eq!(u.composing, "きょうはいいてんkです");
+    let u = s.next_candidate();
+    assert_eq!((u.committed.as_str(), u.phase), ("", Phase::Converting));
+    assert!(u.composing.starts_with("今日はいい"), "{}", u.composing);
+}
+
+/// 間違えた所まで消せば、残った子音の続きから打ち直せる
+#[test]
+fn a_typo_can_be_fixed_after_deleting_back_to_it() {
+    let s = session();
+    ascii(&s, "kyouhaiitenkdesu");
+    s.backspace();
+    assert_eq!(s.backspace().composing, "きょうはいいてんk");
+    let u = ascii(&s, "idesu");
+    assert_eq!(u.composing, "きょうはいいてんきです");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+    // 消したあとにもう一度間違えても、同じ文の続きとみなす
+    s.backspace();
+    s.backspace();
+    let u = ascii(&s, "dsu");
+    assert_eq!(u.composing, "きょうはいいてんきdす");
+    assert_eq!(u.language, LanguageGuess::Japanese);
+}
+
+#[test]
+fn a_typo_is_not_learned() {
+    let s = session();
+    ascii(&s, "kyouhaiitenkdesu");
+    s.commit();
+    assert!(!s.undo_learning());
+    ascii(&s, "kyouhaiitenkdesu");
+    s.next_candidate();
+    s.commit();
+    assert!(!s.undo_learning());
+    ascii(&s, "kyouhaiitenkidesu");
+    s.commit();
+    assert!(s.undo_learning());
+}
+
+/// 英字の混じった語を変換し直せる辞書
+fn with_letters() -> InputSession {
+    let dictionary = r#"{"entries":[
+      {"reading":"きょうはsushi","surfaces":["今日はsushi"]},
+      {"reading":"きょう","surfaces":["今日"]}
+    ]}"#;
+    InputSession::from_json(dictionary.into()).unwrap()
+}
+
+/// 確定した文字列を変換し直しているとき、初めからある英字はかなに読み替えない
+#[test]
+fn letters_in_a_reconverted_text_stay_letters() {
+    let s = with_letters();
+    s.reconvert("今日はsushi".into()).unwrap();
+    assert_eq!(s.backspace().composing, "きょうはsushi");
+    for shown in ["きょうはsush", "きょうはsus", "きょうはsu", "きょうはs"] {
+        assert_eq!(s.backspace().composing, shown);
+    }
+}
+
+/// 変換し直している途中で打ち間違えた分も、覚えない
+#[test]
+fn a_typo_added_to_a_reconverted_text_is_not_learned() {
+    let s = with_letters();
+    s.reconvert("今日はsushi".into()).unwrap();
+    s.commit();
+    assert!(s.undo_learning(), "初めからある英字は、打ち間違いではない");
+    s.reconvert("今日".into()).unwrap();
+    s.backspace();
+    ascii(&s, "kdyou");
+    s.commit();
+    assert!(!s.undo_learning());
+}
+
+/// 打ちかけの子音を残したまま確定した分も、覚えない。末尾の n は「ん」になるので覚える
+#[test]
+fn a_consonant_left_at_the_end_is_not_learned() {
+    let s = session();
+    ascii(&s, "kyouhak");
+    assert_eq!(s.commit().committed, "きょうはk");
+    assert!(!s.undo_learning());
+    ascii(&s, "hon");
+    assert_eq!(s.commit().committed, "ほん");
+    assert!(s.undo_learning());
+}
+
+/// 打ち間違いを学習しないのは日本語だけ。英単語は、変換しても候補を選んでも覚える
+#[test]
+fn only_typos_are_left_out_of_learning() {
+    let s = InputSession::new();
+    ascii(&s, "hello");
+    s.next_candidate();
+    s.commit();
+    assert!(s.undo_learning());
+    // 打ち間違えた読みの候補は、選んでも覚えない
+    let u = ascii(&s, "kyouhaiitenkdesu");
+    let kana = position(&u, "きょうはいいてんkです");
+    s.choose_candidate(kana);
+    assert!(!s.undo_learning());
+    // 打ったままの綴りを選んだら、知らない英単語なので覚える
+    let u = ascii(&s, "kyouhaiitenkdesu");
+    s.choose_candidate(position(&u, "kyouhaiitenkdesu"));
+    assert!(s.undo_learning());
+}
+
+/// 候補がたくさんあっても、綴りは5番目までに出す
+#[test]
+fn the_typed_spelling_is_offered_before_many_candidates() {
+    let dictionary = r#"{"entries":[{"reading":"さくらqかな",
+      "surfaces":["1","2","3","4","5","6","7","8"]}]}"#;
+    let s = InputSession::from_json(dictionary.into()).unwrap();
+    let u = ascii(&s, "sakuraqkana");
+    assert!(position(&u, "sakuraqkana") <= 4, "{:?}", u.candidates);
+}
+
+/// 綴りを前に出すのは、英単語かもしれないときだけ。ほかは一番後ろ
+#[test]
+fn the_typed_spelling_stays_last_when_it_is_not_english() {
+    let entry = |reading: &str| {
+        format!(r#"{{"reading":"{reading}","surfaces":["1","2","3","4","5","6","7","8"]}}"#)
+    };
+    let entries = ["さくらな", "と", "きたけ"].map(entry).join(",");
+    let s = InputSession::from_json(format!(r#"{{"entries":[{entries}]}}"#)).unwrap();
+    let is_last = |u: &SessionUpdate, raw: &str| {
+        assert_eq!(surfaces(u).last(), Some(&raw), "{raw}");
+        s.reset();
+    };
+    is_last(&ascii(&s, "sakurana"), "sakurana");
+    // 2文字の英単語は、日本語で打つことの方が多い
+    is_last(&ascii(&s, "to"), "to");
+    // かなの後ろに続けた綴り
+    s.input_kana("き".into());
+    is_last(&ascii(&s, "take"), "きtake");
+}
+
+/// 打っている途中で単語を登録しても、すぐに英語とみなす
+#[test]
+fn registering_a_word_while_typing_takes_effect_at_once() {
+    let s = session();
+    assert_eq!(ascii(&s, "sakuraqkana").language, LanguageGuess::Japanese);
+    s.set_words(vec![UserWord {
+        reading: "さくら".into(),
+        surface: "SakuraqKana".into(),
+        pos: "名詞".into(),
+    }]);
+    assert_eq!(s.next_candidate().language, LanguageGuess::English);
+}
+
+/// 知らない英単語を日本語とみなしても、綴りは見える所に出す。登録してあれば英語とみなす
+#[test]
+fn unknown_english_is_offered_as_typed_until_registered() {
+    let s = session();
+    let word = "sakuraqkana";
+    let u = ascii(&s, word);
+    assert_eq!(u.language, LanguageGuess::Japanese);
+    assert!(position(&u, word) <= 4, "{:?}", u.candidates);
+    s.reset();
+    s.set_words(vec![UserWord {
+        reading: "さくら".into(),
+        surface: "SakuraqKana".into(),
+        pos: "名詞".into(),
+    }]);
+    let u = ascii(&s, word);
+    assert_eq!(u.language, LanguageGuess::English);
+    assert_eq!(u.composing, word);
+}

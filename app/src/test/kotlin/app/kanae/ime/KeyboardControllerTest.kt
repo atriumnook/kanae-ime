@@ -148,6 +148,12 @@ class KeyboardControllerTest {
         assertEquals("今日Kotlin で", field.text)
     }
 
+    @Test fun `打ち間違いがあっても、空白キーは英字のまま確定せずに変換する`() {
+        type("kyouhaiitenkdesu"); press(Space)
+        assertEquals("", field.text)
+        assertTrue(field.pending, field.pending.startsWith("今日は"))
+    }
+
     @Test fun `削除は未確定があればそこから、なければ入力先から消す`() {
         flick("あい"); press(Backspace)
         assertEquals("あ", field.pending)

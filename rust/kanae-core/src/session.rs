@@ -1,5 +1,6 @@
 //! 入力状態機械。未確定文字列、変換、候補、選択を1か所で持つ。
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
@@ -11,6 +12,9 @@ use crate::mozc::{Mozc, MozcError};
 use crate::romaji::{RomajiResult, RomajiRule, Table, convert, parse};
 use crate::supplement::Supplement;
 use crate::zenz::{Draft, DraftSegment};
+
+#[cfg(test)]
+mod learning_tests;
 
 /// これより長い読みは、予測、学習、自動変換に渡さない。打鍵を待たせないため
 const MAX_LIVE_CHARS: usize = 60;
@@ -106,8 +110,6 @@ struct Core {
     pins: Vec<Pin>,
     /// 登録した単語の、読みと表記
     own_words: Vec<(String, String)>,
-    /// 登録した単語のうち、英字のもの
-    own_english: Vec<String>,
     /// 操作のたびに増える。写しを取ったときから変わっていないかを見分ける
     generation: u64,
     /// いま打っている分について、文脈から選び直した文節の読みと表記
@@ -141,6 +143,10 @@ struct Text {
     kana: String,
     ascii: String,
     table: Arc<Table>,
+    /// 登録した単語のうち、英字のもの
+    own_english: Arc<[String]>,
+    /// 最後に判定した `kana` と `ascii` と、その結果。1打ごとに何度も聞かれるので覚えておく
+    judged: RefCell<Option<(String, String, LanguageGuess)>>,
 }
 
 enum View {
@@ -203,7 +209,6 @@ impl InputSession {
                 phrases: Vec::new(),
                 pins: Vec::new(),
                 own_words: Vec::new(),
-                own_english: Vec::new(),
                 generation: 0,
                 refined: Vec::new(),
                 history: Vec::new(),
@@ -446,7 +451,12 @@ impl InputSession {
         };
         let reading = core.text.reading();
         let before = core.snapshot();
-        core.just_committed = entry.kind != CandidateKind::Phrase;
+        // 間違えた綴りの読みは覚えない。綴りのまま選んだなら、間違いではなく知らない英単語
+        core.just_committed = match entry.kind {
+            CandidateKind::Phrase => false,
+            CandidateKind::Raw => true,
+            _ => !core.is_mistyped(),
+        };
         match entry.id {
             _ if !core.just_committed => core.converter.reset_context(),
             Some(id) => core.converter.commit_prediction(id),
@@ -514,11 +524,12 @@ impl InputSession {
             .iter()
             .map(|w| (w.reading.clone(), w.surface.clone()))
             .collect();
-        core.own_english = words
+        core.text.own_english = words
             .iter()
             .map(|w| w.surface.clone())
             .filter(|s| s.chars().all(|c| c.is_ascii_graphic()))
             .collect();
+        core.text.judged.take();
         core.converter.set_words(&words) as u32
     }
 
@@ -556,7 +567,7 @@ impl InputSession {
     }
 
     pub fn suggest_english(&self, word: String) -> Vec<Candidate> {
-        candidates(&english::suggest(&word, &self.lock().own_english), &[])
+        candidates(&english::suggest(&word, &self.lock().text.own_english), &[])
     }
 
     pub fn set_romaji_rules(&self, rules: Vec<RomajiRule>) {
@@ -566,6 +577,7 @@ impl InputSession {
         } else {
             Arc::new(Table::new(&rules))
         };
+        core.text.judged.take();
     }
 
     pub fn set_live(&self, settings: LiveSettings) {
@@ -626,7 +638,8 @@ impl Core {
     }
 
     fn clear(&mut self) {
-        self.text = Text::new(self.text.table.clone());
+        self.text.kana.clear();
+        self.text.ascii.clear();
         self.view = View::Typing;
         self.offers.clear();
         self.live_held = false;
@@ -648,6 +661,7 @@ impl Core {
     fn finish(&mut self) -> String {
         let tail = self.live_tail();
         let before = self.snapshot();
+        let is_mistyped = self.is_mistyped();
         let committed = match std::mem::replace(&mut self.view, View::Typing) {
             View::Converting { conversion, .. } => {
                 let text = conversion.text();
@@ -658,7 +672,7 @@ impl Core {
                 self.teach_conversion(&conversion);
                 self.text.fold_ascii();
                 let tail = self.text.kana[conversion.reading.len()..].to_string();
-                if !tail.is_empty() {
+                if !tail.is_empty() && !is_mistyped {
                     self.teach(&tail, &tail, true);
                 }
                 conversion.text() + &tail
@@ -667,13 +681,16 @@ impl Core {
                 let kana = !self.text.is_english();
                 self.text.fold_ascii();
                 let text = std::mem::take(&mut self.text.kana);
-                self.just_committed = kana && !text.is_empty();
+                self.just_committed = kana && !text.is_empty() && !is_mistyped;
                 if self.just_committed {
                     self.teach(&text, &text, false);
                 }
                 text
             }
         };
+        if is_mistyped {
+            self.converter.reset_context();
+        }
         self.clear();
         if !committed.is_empty() {
             self.before_commit = Some(before);
@@ -702,7 +719,8 @@ impl Core {
     }
 
     fn restore(&mut self, before: Before) {
-        self.text = before.text;
+        self.text.kana = before.text.kana;
+        self.text.ascii = before.text.ascii;
         self.offers = self.build_offers();
         // 戻した表記を直すためなので、次に打つまで自動で変換し直さない
         self.live_held = true;
@@ -782,7 +800,18 @@ impl Core {
         }
     }
 
+    /// 打ち間違えて、読めない綴りが日本語の中に残っているか。変換し直している文字列に初めからある英字は、間違いではない
+    fn is_mistyped(&self) -> bool {
+        let letters = |text: &str| text.chars().filter(char::is_ascii_alphabetic).count();
+        let original = self.origin.as_deref().map_or(0, letters);
+        !self.text.is_english() && letters(&self.text.reading()) > original
+    }
+
     fn teach_conversion(&mut self, conversion: &Conversion) {
+        // 間違えた綴りの読みは覚えない
+        if self.is_mistyped() {
+            return;
+        }
         if conversion
             .segments
             .iter()
@@ -1142,9 +1171,9 @@ impl Core {
         }
         if self.text.is_english() {
             let raw = self.text.raw();
-            out = english::suggest(&raw, &self.own_english);
+            out = english::suggest(&raw, &self.text.own_english);
             out.insert(0, Entry::own(raw, CandidateKind::Raw));
-            if parse(&self.text.table, &self.text.ascii).unreadable {
+            if self.text.unreadable() > 0 {
                 self.add_phrases(&reading, &mut out);
                 self.add_pins(&reading, &mut out);
                 return out;
@@ -1163,10 +1192,11 @@ impl Core {
             let hiragana = Entry::own(reading.clone(), CandidateKind::Hiragana);
             out.insert(out.len().min(HIRAGANA_POSITION), hiragana);
         }
-        // 「take」のように、日本語としても英単語としても読める綴りは、英字も見える所に出す
+        // 「take」のように、日本語としても英単語としても読める綴りは、英字も見える所に出す。
+        // 読めない綴りが混じっているときも、知らない英単語かもしれないので同じ
         let raw = self.text.raw();
-        if self.text.kana.is_empty() && raw.len() > 2 && english::is_word(&raw) && !has(&out, &raw)
-        {
+        let may_be_english = english::is_word(&raw) || self.text.unreadable() > 0;
+        if self.text.kana.is_empty() && raw.len() > 2 && may_be_english && !has(&out, &raw) {
             let at = out.len().min(HIRAGANA_POSITION + 1);
             out.insert(at, Entry::own(raw.clone(), CandidateKind::Raw));
         }
@@ -1321,11 +1351,28 @@ impl Text {
             kana: String::new(),
             ascii: String::new(),
             table,
+            own_english: Arc::new([]),
+            judged: RefCell::new(None),
         }
     }
 
     fn guess(&self) -> LanguageGuess {
-        guess(&self.table, &self.ascii)
+        let mut judged = self.judged.borrow_mut();
+        if let Some((kana, ascii, language)) = &*judged
+            // 試験なし: 覚えた結果を使うかどうかだけの違いで、答えは同じ。速さのためにある
+            && *kana == self.kana
+            && *ascii == self.ascii
+        {
+            return *language;
+        }
+        let language = guess(&self.table, &self.own_english, &self.kana, &self.ascii);
+        *judged = Some((self.kana.clone(), self.ascii.clone(), language));
+        language
+    }
+
+    /// ローマ字として読めない英字の数
+    fn unreadable(&self) -> usize {
+        parse(&self.table, &self.ascii).unreadable
     }
 
     /// 綴りを読む。`finalize` なら、打ちかけの末尾も決める
@@ -1353,6 +1400,18 @@ impl Text {
             self.kana.pop();
         } else {
             self.ascii.pop();
+        }
+        // 読めずに残った英字まで消したら打ちかけに戻し、続きを打てば読めるようにする
+        if self.ascii.is_empty() {
+            let is_letter = |c: char| c.is_ascii_alphabetic();
+            let at = self.kana.trim_end_matches(is_letter).len();
+            let shown = self.kana.clone();
+            self.ascii = self.kana.split_off(at);
+            // 変換し直している「sushi」などの英字は、かなに読み替えない
+            if self.unconverted() != shown {
+                self.kana = shown;
+                self.ascii.clear();
+            }
         }
     }
 

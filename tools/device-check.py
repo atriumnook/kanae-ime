@@ -606,6 +606,25 @@ def hardware():
     key("画面のキーを出す")
     gone("画面のキーがないこと", "q")
     shoot("bar")
+
+    # ローマ字の打ち間違い: 読めない k だけが残り、Mozc が前後を変換する
+    def mistyped(what):
+        text = wait(what, lambda ns: next((f.text for f in fields(ns)[:1] if f.text.startswith("今日は") and f.text.endswith("です")), None))
+        assert "k" in text and "kyou" not in text, text
+        print(f"  {what}: {text}")
+
+    shell("input text kyouhaiitenkdesu")
+    mistyped("打ち間違いを含む自動変換")
+    press("ESCAPE")
+    expect_text(0, "きょうはいいてんkです")
+    press("SPACE")
+    mistyped("打ち間違いを含む変換")
+    press("ESCAPE", "ESCAPE")
+    # 読めない綴りでも、アドレスは英字のまま
+    shell("input text kanagawa.jp")
+    expect_text(0, "kanagawa.jp")
+    press("ESCAPE")
+
     shell("input text kyou")
     expect_text(0, "今日")  # 自動変換
     press("SPACE", "SPACE")

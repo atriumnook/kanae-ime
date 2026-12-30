@@ -93,14 +93,14 @@ pub struct RomajiResult {
 pub(crate) struct Parsed {
     pub kana: String,
     pub pending: String,
-    /// ローマ字として読めなかった英字があった
-    pub unreadable: bool,
+    /// ローマ字として読めず、`kana` に文字のまま残した英字の数
+    pub unreadable: usize,
 }
 
 pub(crate) fn parse(table: &Table, input: &str) -> Parsed {
     let mut input = input.to_ascii_lowercase();
     let mut kana = String::new();
-    let mut unreadable = false;
+    let mut unreadable = 0;
     let mut at = 0;
 
     'next: while let Some(c) = input[at..].chars().next() {
@@ -135,7 +135,7 @@ pub(crate) fn parse(table: &Table, input: &str) -> Parsed {
         } else if next == Some(b[0]) && is_sokuon_consonant(b[0]) || window.starts_with("tch") {
             kana.push('っ');
         } else {
-            unreadable |= c.is_ascii_alphabetic();
+            unreadable += usize::from(c.is_ascii_alphabetic());
             kana.push(c);
         }
         at += 1;
