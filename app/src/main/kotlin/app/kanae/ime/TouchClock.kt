@@ -13,7 +13,7 @@ class TouchClock {
     val modifier = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                touchedAt = awaitPointerEvent(PointerEventPass.Initial).changes.maxOfOrNull { it.uptimeMillis }
+                touchedAt = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()?.uptimeMillis
                 awaitPointerEvent(PointerEventPass.Final)
                 touchedAt = null
             }

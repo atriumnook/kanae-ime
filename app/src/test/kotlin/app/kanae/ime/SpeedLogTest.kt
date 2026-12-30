@@ -112,6 +112,19 @@ class SpeedLogTest {
         assertEquals(null, log.drawn.summary())
     }
 
+    @Test fun `閉じるのとリセットがどう重なっても、その前に押したキーは数えない`() {
+        val steps = listOf<SpeedLog.() -> Unit>({ closed() }, { clear() })
+        for (first in steps) for (second in steps) {
+            val log = SpeedLog()
+            val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+            log.first()
+            log.second()
+            onDrawn(60_000)
+            assertEquals(null, log.touch.summary())
+            assertEquals(null, log.drawn.summary())
+        }
+    }
+
     @Test fun `電池の減りは、充電の影響を受けない値だけを出す`() {
         fun battery(used: Int?, isCharging: Boolean) = line(SpeedLog(), "電池", device.copy(usedMah = used, isCharging = isCharging)).substringAfter(": ")
         assertEquals("21 mAh", battery(21, false))
@@ -140,6 +153,9 @@ class SpeedLogTest {
             assertEquals(expected, log.text())
             log.clear()
             assertEquals("計測データなし", log.text())
+            // 消し残しは、次の1回を足すと見える
+            log.add(7, isTimeUp = false)
+            assertEquals("中央値 7 ms、95% 7 ms(1回)、完了 1、時間切れ 0、中断 0", log.text())
         }
     }
 }

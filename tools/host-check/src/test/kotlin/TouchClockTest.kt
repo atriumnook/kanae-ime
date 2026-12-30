@@ -1,3 +1,5 @@
+package app.kanae.ime
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
-import app.kanae.ime.TouchClock
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
