@@ -38,6 +38,60 @@ class FlickTest {
         assertEquals("かきこ", trace(-19 to 3, -3 to 2) + trace(-50 to 0, -38 to 3) + trace(-40 to 0, 0 to 45))
     }
 
+    /** 人の指の動きのまね。長さ、向きのずれ(度)、弓なり(度)、離すときの戻り(割合)を総当たりにする */
+    private fun strokes(length: IntProgression, lean: IntProgression, bow: IntProgression, back: List<Float>) = sequence {
+        for (l in length) for (a in lean) for (b in bow) for (r in back) if (a + b in -30..30) yield(listOf(l.toFloat(), a.toFloat(), b.toFloat(), r))
+    }
+
+    private fun point(direction: Direction, length: Float, degrees: Float): Pair<Int, Int> {
+        val base = when (direction) { LEFT -> 180.0; UP -> 270.0; RIGHT -> 0.0; DOWN -> 90.0 }
+        val angle = Math.toRadians(base + degrees)
+        return (length * Math.cos(angle)).toInt() to (length * Math.sin(angle)).toInt()
+    }
+
+    @Test fun `長さと傾きと弓なりと戻りを総当たりにしても、払っただけなら濁らない`() {
+        val key = KANA_KEYS[0][1]
+        val wrong = Direction.entries.flatMap { d ->
+            strokes(20..100 step 8, -28..28 step 7, -16..16 step 8, listOf(0f, 0.15f, 0.3f)).mapNotNull { (length, lean, bow, back) ->
+                val end = point(d, length, lean + bow)
+                val typed = trace(
+                    point(d, length * 0.5f, lean), end, (end.first * (1 - back)).toInt() to (end.second * (1 - back)).toInt(),
+                )
+                if (typed == key[d]) null else "$d 長さ$length 傾き$lean 弓$bow 戻り$back: $typed"
+            }
+        }
+        assertEquals(wrong.take(10).joinToString("\n"), 0, wrong.size)
+    }
+
+    @Test fun `長さと傾きと止める所を総当たりにしても、戻せば濁る`() {
+        val wrong = Direction.entries.flatMap { d ->
+            strokes(32..80 step 8, -28..28 step 14, -14..14 step 7, listOf(-0.2f, 0f, 0.2f, 0.35f)).mapNotNull { (length, lean, bow, rest) ->
+                val typed = trace(point(d, length * 0.5f, lean), point(d, length, lean + bow), point(d, length * rest, lean))
+                if (typed == "が") null else "$d 長さ$length 傾き$lean 弓$bow 止める所$rest: $typed"
+            }
+        }
+        assertEquals(wrong.take(10).joinToString("\n"), 0, wrong.size)
+    }
+
+    @Test fun `短く払って離すときに少し戻っても、払った字`() {
+        for (marks in listOf(true, false)) {
+            val trace = FlickTrace(16f, marks)
+            val key = KANA_KEYS[0][1]
+            assertEquals("か", trace.text(key, -8f, 0f))
+            assertEquals("き", trace.text(key, -20f, 1f))
+            assertEquals("き", trace.text(key, -14f, 1f))
+            assertEquals("か", trace.text(key, -8f, 1f))
+        }
+    }
+
+    @Test fun `押してからしきい値まで少しずれただけのタップは、どの向きでも元の字`() {
+        for (angle in 0 until 360 step 15) for (far in 0..15 step 3) for (back in 0..1) {
+            val x = (far * Math.cos(Math.toRadians(angle.toDouble()))).toInt()
+            val y = (far * Math.sin(Math.toRadians(angle.toDouble()))).toInt()
+            assertEquals("か", trace(x to y, x * back to y * back))
+        }
+    }
+
     @Test fun `移動がしきい値未満ならタップ`() {
         assertNull(flickDirection(0f, 0f, 20f))
         assertNull(flickDirection(19f, -19f, 20f))

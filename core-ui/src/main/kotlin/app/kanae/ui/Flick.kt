@@ -51,13 +51,14 @@ internal class FlickTrace(private val threshold: Float, private val marks: Boole
 
     fun text(key: FlickKey, dx: Float, dy: Float): String {
         val now = flickDirection(dx, dy, threshold)
-        if (!marks) return key.resolve(now)
         val first = direction ?: now?.also { direction = it } ?: return key.center
         val along = when (first) { Direction.LEFT -> -dx; Direction.RIGHT -> dx; Direction.UP -> -dy; Direction.DOWN -> dy }
         val across = if (first == Direction.LEFT || first == Direction.RIGHT) dy else dx
         peak = maxOf(peak, along)
+        // 離すときに指が少し戻って、しきい値を割っても、払ったことにする
+        val settled = now ?: first.takeIf { along > peak * 0.5f }
         // タップの指が少しぶれて戻っただけなら、濁らせない
-        if (peak < threshold * 1.5f) return key.resolve(now)
+        if (!marks || peak < threshold * 1.5f) return key.resolve(settled)
         // 押した所まできっちり戻さなくても、戻したとみなす。行き過ぎてもよい
         if (along <= maxOf(threshold * 0.5f, peak * 0.4f) && abs(across) <= maxOf(threshold, peak * 0.6f)) return marked(key.center)
         if (isBent(along, across)) return marked(key.resolve(first))

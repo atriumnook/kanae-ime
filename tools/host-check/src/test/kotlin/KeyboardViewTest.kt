@@ -185,6 +185,59 @@ class KeyboardViewTest {
         assertEquals(listOf(KeyAction.Kana("あ"), KeyAction.Kana("さ")), actions)
     }
 
+    /** 前のキーを離す前に次のキーに触れても、1つずつ押したときと同じになるか。どちらを先に離しても確かめる */
+    @Test fun `2つのキーをどう重ねて押しても、1つずつ押したときと同じ結果`() {
+        val controller = drive()
+        val keys = listOf("あ", "か", "濁点・半濁点・小文字", "空白", "確定", "削除", "カタカナにする")
+        fun result(order: String, first: String, second: String): Any {
+            controller.startField(FieldPolicy.DEFAULT)
+            sink.text = "xyz"; sink.pending = ""
+            rule.waitForIdle()
+            tap("た", "は")
+            val centers = listOf(first, second).map { rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.center }
+            rule.onRoot().performTouchInput {
+                when (order) {
+                    "順に" -> { down(0, centers[0]); up(0); down(1, centers[1]); up(1) }
+                    "先を先に離す" -> { down(0, centers[0]); down(1, centers[1]); up(0); up(1) }
+                    else -> { down(0, centers[0]); down(1, centers[1]); up(1); up(0) }
+                }
+            }
+            rule.waitForIdle()
+            return Triple(sink.text, sink.pending, controller.uiState.reading)
+        }
+        val wrong = keys.flatMap { first ->
+            keys.filter { it != first }.flatMap { second ->
+                val want = result("順に", first, second)
+                listOf("先を先に離す", "後を先に離す").mapNotNull { order ->
+                    result(order, first, second).takeIf { it != want }?.let { "$first → $second ($order): $want が $it" }
+                }
+            }
+        }
+        assertEquals(wrong.joinToString("\n"), 0, wrong.size)
+    }
+
+    @Test fun `空白の長押しは、時間と距離の境目で切り替わる`() {
+        show(KeyboardUiState())
+        fun press(ms: Long, dx: Float): List<KeyAction> {
+            actions.clear()
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithContentDescription("空白").performTouchInput { down(center) }
+            rule.mainClock.advanceTimeBy(ms)
+            rule.onNodeWithContentDescription("空白").performTouchInput { moveBy(Offset(dx, 0f)); up() }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            return actions.toList()
+        }
+        val left = KeyAction.MoveCursor(Direction.LEFT, staysInField = true)
+        assertEquals(listOf(KeyAction.Space), press(300, 0f))
+        assertEquals(listOf(KeyAction.Space), press(300, -13f))
+        assertEquals(listOf(KeyAction.MoveCursor(Direction.LEFT)), press(300, -15f))
+        assertEquals(emptyList<KeyAction>(), press(400, 0f))
+        assertEquals(emptyList<KeyAction>(), press(400, -13f))
+        assertEquals(listOf(left), press(400, -15f))
+        assertEquals(listOf(left, left), press(400, -29f))
+    }
+
     @Test fun `スペースは左右スワイプでカーソル、タップで空白`() {
         show(KeyboardUiState())
         flick("空白", -45f, 0f)
