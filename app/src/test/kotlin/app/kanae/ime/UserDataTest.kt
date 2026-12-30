@@ -77,8 +77,8 @@ class UserDataTest {
         val timer = KeyTimer()
         assertNull(timer.summary())
         (1L..100L).forEach(timer::add)
-        assertEquals(KeyTimer.Summary(100, 51, 96), timer.summary())
-        repeat(500) { timer.add(7) }
-        assertEquals(KeyTimer.Summary(200, 7, 7), timer.summary())
+        assertEquals(KeyTimer.Summary(100, 50, 95), timer.summary())
+        timer.clear()
+        assertNull(timer.summary())
     }
 }

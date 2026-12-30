@@ -38,9 +38,9 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.kanae.ime.FieldPolicy
 import app.kanae.ime.HardKeyResult
-import app.kanae.ime.KeyTimer
 import app.kanae.ime.KeyboardController
 import app.kanae.ime.KeyboardMemory
+import app.kanae.ime.TouchClock
 import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
@@ -64,6 +64,7 @@ class KanaeInputMethodService : InputMethodService() {
     private val taken = mutableMapOf<Int, HardKeyResult>()
     /** 浮かせたキーボードが占めている範囲。ここだけがタップを受ける */
     private val floatingBounds = Rect()
+    private val touchClock = TouchClock()
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener(::onCopied)
     private var listensUnlock = false
     private val unlockListener = object : BroadcastReceiver() {
@@ -73,6 +74,7 @@ class KanaeInputMethodService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         owner.handle(Lifecycle.Event.ON_CREATE)
+        Measurement.begin(this)
         connect()
         // 聞き始めるまでの間に外れることもあるので、聞き始めてから確かめ直す
         if (preferences.isLocked) {
@@ -126,7 +128,7 @@ class KanaeInputMethodService : InputMethodService() {
                     fun Keyboard(modifier: Modifier) = KeyboardView(
                         state = controller.uiState,
                         onAction = ::onAction,
-                        modifier = modifier,
+                        modifier = modifier.then(touchClock.modifier),
                         keyHeight = keyHeight(),
                         settings = preferences.typing,
                         symbols = symbols,
@@ -203,10 +205,12 @@ class KanaeInputMethodService : InputMethodService() {
     /** 画面が変わったら、その描画が終わるまでの時間を測る */
     private fun timed(work: () -> Unit) {
         val start = SystemClock.uptimeMillis()
+        val touched = touchClock.touchedAt
         val before = controller.uiState
         work()
         if (controller.uiState == before || !isInputViewShown) return
-        view?.viewTreeObserver?.registerFrameCommitCallback { keyTimer.add(SystemClock.uptimeMillis() - start) }
+        val onDrawn = Measurement.log.worked(start, touched, SystemClock.uptimeMillis())
+        view?.viewTreeObserver?.registerFrameCommitCallback { onDrawn(SystemClock.uptimeMillis()) }
     }
 
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest = inline.request()
@@ -272,6 +276,7 @@ class KanaeInputMethodService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.finishField()
+        Measurement.log.closed()
         begun = false
         owner.handle(Lifecycle.Event.ON_STOP)
     }
@@ -361,7 +366,5 @@ class KanaeInputMethodService : InputMethodService() {
     companion object {
         /** 登録する語として読み取る長さ */
         private const val MAX_WORD = 100
-        /** 設定画面に出す。端末の中だけに、最近の分を持つ */
-        internal val keyTimer = KeyTimer()
     }
 }
