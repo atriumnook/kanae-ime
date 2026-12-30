@@ -115,7 +115,7 @@ def kotlin(base):
 
 
 def main():
-    base, only = sys.argv[1], sys.argv[2:]
+    base, only = git("merge-base", sys.argv[1], "HEAD").strip(), sys.argv[2:]
     if not only:
         only = ["rust", "kotlin"]
     report, failed = [], False

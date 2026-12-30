@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # 変更の前のコミット。プルリクエストでは、マージ先と合わせたコミットの1つ目の親
-  BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+  # 何と比べて「変えた」とみなすか。別のプルリクエストの上に積んだときも、main にまだ入っていない分を全部調べる
+  BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
 
 jobs:
   rules:

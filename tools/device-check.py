@@ -2,7 +2,7 @@
 """つながっている端末かエミュレーターに APK を入れ、実際に押して入力を確かめる。
 
 使い方: tools/device-check.py <apk> [<前の版のapk>]
-前の版を渡すと、前の版で覚えた学習が、上書きで更新したあとも残ることだけを確かめる。
+前の版を渡すと、前の版での学習、登録した単語、設定が、上書きで更新したあとも残ることだけを確かめる。
 画面の大きさを変えるので、普段使いの端末ではなくエミュレーター向け。
 """
 import base64
@@ -216,17 +216,47 @@ def first():
     return fields(screen())[0].text
 
 
+def add_word():
+    """ユーザー辞書の画面で、「かなえ」と打って「Kanae」が出るようにする"""
+    tap(shown("単語を追加"))
+
+    def dialog_fields():
+        """品詞のボタンのすぐ上にある2つ"""
+        def find(ns):
+            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
+            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
+            return above[-2:] if above and len(above) >= 2 else None
+        return wait("語と読みの欄", find)
+
+    tap(dialog_fields()[0])
+    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
+    tap(key("日本語と英字の切り替え"))
+    shell("input text Kanae")
+    tap(dialog_fields()[1])
+    time.sleep(1)
+    press_all("かなえ", PHONE[1])
+    tap(key("確定"))
+    tap(shown("保存"))
+    shown("かなえ　名詞")
+
+
 def upgrade():
-    """前の版で覚えた語が、新しい版を上書きで入れても残っている"""
+    """前の版での学習、登録した単語、設定が、新しい版を上書きで入れても残っている"""
     print("前の版からの更新")
+    size, density = PHONE
     # ジェスチャーナビゲーションだと、一番下の「わ」のフリックがホームの操作に取られることがある
     shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
     time.sleep(10)
     print("  ナビゲーション:", shell("settings get secure navigation_mode"))
     other = "講演" if first() != "講演" else "公園"
-    open_app(*PHONE)
+    open_app(size, density)
     choose(other)
     assert first() == other, "前の版で学習していない"
+    settings_item(size, "辞書", "ユーザー辞書")
+    add_word()
+    open_app(size, density)
+    tap(key("QWERTYに切り替え"))
+    key("q")
     # Mozc は、キーボードを閉じたときに学習を書き出す
     shell("input keyevent KEYCODE_HOME")
     time.sleep(3)
@@ -236,9 +266,17 @@ def upgrade():
 
     before = version()
     print(adb("install", "-r", "-t", sys.argv[1]))
+    open_app(size, density)
+    key("q")
+    print("  キーボードの種類: QWERTY のまま")
+    tap(key("12キーに切り替え"))
     after = first()
     assert after == other, f"更新したら学習が消えた: {after}"
     print(f"  {before} → {version()}: {after} のまま")
+    open_app(size, density)
+    press_all("かなえ", density)
+    tap(candidate("Kanae"))
+    expect_text(0, "Kanae")
 
 
 def mozc():
@@ -550,26 +588,7 @@ def words():
     open_app(size, density)
     print("単語登録")
     tap(key("ユーザー辞書"))
-    tap(shown("単語を追加"))
-
-    def dialog_fields():
-        """品詞のボタンのすぐ上にある2つ"""
-        def find(ns):
-            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
-            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
-            return above[-2:] if above and len(above) >= 2 else None
-        return wait("語と読みの欄", find)
-
-    tap(dialog_fields()[0])
-    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
-    tap(key("日本語と英字の切り替え"))
-    shell("input text Kanae")
-    tap(dialog_fields()[1])
-    time.sleep(1)
-    press_all("かなえ", density)
-    tap(key("確定"))
-    tap(shown("保存"))
-    shown("かなえ　名詞")
+    add_word()
     open_app(size, density)
     press_all("かなえ", density)
     tap(candidate("Kanae"))
@@ -837,26 +856,66 @@ def look():
         shoot(f"look-{name}")
 
 
-def speed():
-    """打ったあと、計測結果をコピーして欄に貼り、中身を見る"""
-    size, density = PHONE
-    print("計測結果")
-    open_app(size, density)
-    press_all("かなかな", density)
-    tap(key("空白"))
-    tap(key("確定"))
-    settings_item(size, "その他", "計測結果")
+def report():
+    """計測結果をコピーし、欄に貼って読む。「その他」のタブを開いてから呼ぶ"""
     tap(min((n for n in screen() if n.text == "コピー" and n.package == PACKAGE), key=lambda n: n.box[1]))
-    shoot("speed")
-    # 欄は上にあるので、タブを開き直して先頭に戻す
+    # 欄は上にあるので、タブを開き直して先頭に戻す。貼った文も消える
     open_tab("外観")
     open_tab("その他")
     tap(wait("テキストの欄", lambda ns: fields(ns))[0])
     shell("input keyevent KEYCODE_PASTE")
     text = wait("貼った計測結果", lambda ns: next((n.text for n in fields(ns) if "計測時間" in n.text), None))
     print(text)
-    assert "計測データなし" not in text.split("入力の遅延")[1].splitlines()[0], "打ったのに、遅延を測れていない"
-    assert "かな" not in text and "仮名" not in text, "打った文字が入っている"
+    return dict(line.split(": ", 1) for line in text.splitlines() if ": " in line)
+
+
+def speed():
+    """計測をリセットして決まった回数だけ打ち、回数、AI変換の終わり方、CPU時間が、打ったとおりになる"""
+    size, density = PHONE
+    print("計測結果")
+    touch, drawn, live, space = "入力の遅延(タッチから描画まで)", "キーの処理から描画まで", "AI変換(入力中)", "AI変換(空白キー)"
+    open_app(size, density)
+    settings_item(size, "その他", "計測結果")
+    tap(shown("リセット"))
+    shoot("speed")
+    empty = report()
+    for name in (touch, drawn, "うち変換などの処理", live, space):
+        assert empty[name] == "計測データなし", f"リセットしたのに、{name}が残っている"
+
+    open_app(size, density)
+    taps = {name: "input tap {} {}".format(*key(name).center) for name in ("か", "な", "空白", "改行")}
+    taps["確定"] = taps.pop("改行")  # 打っている間は、同じキーの名前が替わる
+    kana = [taps[c] for c in "かなかな"]
+    # 自動変換のAI変換が始まってから空白を押し、途中でやめさせる。画面を読むと待ちが入るので、まとめて押す
+    shell("; ".join(kana + ["sleep 0.8", taps["空白"], "sleep 2", taps["確定"]]))
+    # 今度は、AI変換が終わるか時間切れになるまで待つ
+    shell("; ".join(kana + ["sleep 4", taps["確定"]]))
+    # 押した直後に閉じる。描画を待っている分を、次に開いたときに数えない
+    shell("; ".join([taps["か"], "input keyevent KEYCODE_HOME", "sleep 10"]))
+    start_settings()
+    tap(wait("下の入力欄", lambda ns: fields(ns))[0])
+    settings_item(size, "その他", "計測結果")
+    result = report()
+
+    def numbers(name):
+        return [int(n) for n in re.findall(r"\d+", result[name])]
+
+    for name in (touch, drawn):
+        median, slow, count = (n for n in numbers(name) if n != 95)
+        # 押したのは12回。最後の1回は、閉じる前に描画が終わったときだけ数える
+        assert count in (11, 12), f"{name}: 押した回数と違う: {count}回"
+        assert 0 < median <= slow < 5000, f"{name}: 閉じていた時間まで数えている: {slow} ms"
+    ends = {name: [int(n) for n in re.search(r"完了 (\d+)、時間切れ (\d+)、中断 (\d+)", result[name]).groups()] for name in (live, space)}
+    print("  完了、時間切れ、中断:", ends)
+    assert ends[live][2] >= 1, "空白で止めた自動変換を、中断に数えていない"
+    assert sum(ends[live][:2]) >= 1 and sum(ends[space]) >= 1, "AI変換を数えていない"
+    total, ai = (float(n) for n in re.findall(r"([\d.]+)秒", result["CPU時間"]))
+    waited = ends[live][1] * 1.5 + ends[space][1] * 0.3
+    print(f"  CPU時間: 全体 {total}秒、AI変換 {ai}秒、時間切れまで計算した時間 {waited}秒")
+    assert ai <= total, "AI変換の CPU 時間が全体より長い"
+    # 4コアの仮想端末では、4つのスレッドで計算する。1つのスレッドの分しか数えないと、かかった時間を超えない
+    assert ai > waited * 1.5, "ほかのスレッドの CPU 時間を数えていない"
+    assert not re.search("[かな]{3}|仮名", "".join(result.values()).replace("計測データなし", "")), "打った文字が入っている"
 
 
 def troubles():

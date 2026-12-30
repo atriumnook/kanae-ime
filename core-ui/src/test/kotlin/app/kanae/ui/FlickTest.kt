@@ -84,6 +84,30 @@ class FlickTest {
         }
     }
 
+    /** 点を結ばずに、決めた位置だけを渡す。左へ払った向きと、それに直角な向き(下)の距離 */
+    private fun leftward(vararg points: Pair<Float, Float>, marks: Boolean = true): String {
+        val trace = FlickTrace(16f, marks)
+        var text = ""
+        for ((along, across) in points) text = trace.text(KANA_KEYS[0][1], -along, across)
+        return text
+    }
+
+    @Test fun `判定の境目ちょうど`() {
+        // 離すときの戻りは、いちばん遠い所の半分より手前まで
+        assertEquals("か" to "き", leftward(20f to 0f, 10f to 0f, marks = false) to leftward(20f to 0f, 10.5f to 0f, marks = false))
+        // 濁点を見始めるのは、しきい値の1.5倍から
+        assertEquals("が" to "か", leftward(24f to 0f, 0f to 0f) to leftward(23.5f to 0f, 0f to 0f))
+        // 戻したとみなすのは、払った長さの4割まで、横のずれは6割まで
+        assertEquals("が" to "き", leftward(40f to 0f, 16f to 0f) to leftward(40f to 0f, 16.5f to 0f))
+        assertEquals("が" to "こ", leftward(40f to 25f, 0f to 24f) to leftward(40f to 25f, 0f to 24.5f))
+        // 曲げたとみなすのは、しきい値の1.3倍から、直角から約27度まで
+        assertEquals("ぎ" to "き", leftward(40f to 0f, 40f to 16f * 1.3f) to leftward(40f to 0f, 40f to 20.5f))
+        assertEquals("ぎ" to "こ", leftward(40f to 0f, 25f to 30f) to leftward(40f to 0f, 24.5f to 30f))
+        // 曲がる前とみなすのは、しきい値から先で、傾きが半分までの所
+        assertEquals("ぎ" to "こ", leftward(30f to 20f, 16f to 0f, 16f to 21f) to leftward(30f to 20f, 15.5f to 0f, 15.5f to 21f))
+        assertEquals("ぎ" to "こ", leftward(40f to 20f, 40f to 41f) to leftward(40f to 20.5f, 40f to 41.5f))
+    }
+
     @Test fun `押してからしきい値まで少しずれただけのタップは、どの向きでも元の字`() {
         for (angle in 0 until 360 step 15) for (far in 0..15 step 3) for (back in 0..1) {
             val x = (far * Math.cos(Math.toRadians(angle.toDouble()))).toInt()

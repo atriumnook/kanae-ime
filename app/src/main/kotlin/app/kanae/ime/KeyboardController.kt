@@ -181,7 +181,7 @@ class KeyboardController(
         engine.setPrivate(policy.isPrivate)
         val isNew = !restarting || !policy.isSameField(this.policy)
         if (isNew) {
-            field++
+            field++ // 試験なし: 前と違えばよい番号なので、増やしても減らしても同じ
             japanese = !policy.startsInLatin
             shift = Shift.OFF
         }
@@ -347,9 +347,10 @@ class KeyboardController(
             is KeyAction.ForgetClip -> clips.remove(action.text)
             KeyAction.ToggleKeys -> keysWanted = !keysWanted
             is KeyAction.SetCenter -> memory.splitCenter = action.center
-            // キーボードの外のこと。サービスが受け持つ
+            // キーボードの外のことは、サービスが受け持つ
+            // 試験なし: 何もしない分岐なので、どちらへ進んでも同じ
             is KeyAction.SetHand, KeyAction.ToggleHold, is KeyAction.SetTools, KeyAction.ToggleFloating,
-            KeyAction.OpenSettings, KeyAction.OpenTheme, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit
+            KeyAction.OpenSettings, KeyAction.OpenTheme, KeyAction.OpenDictionary, KeyAction.RegisterWord -> Unit // 試験なし: 上と同じ
         }
         when (action) {
             is KeyAction.Character, KeyAction.Backspace -> suggest()

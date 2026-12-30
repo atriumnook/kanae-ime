@@ -30,8 +30,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect as ComposeRect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
@@ -42,6 +40,7 @@ import app.kanae.ime.FieldPolicy
 import app.kanae.ime.HardKeyResult
 import app.kanae.ime.KeyboardController
 import app.kanae.ime.KeyboardMemory
+import app.kanae.ime.TouchClock
 import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
@@ -65,8 +64,7 @@ class KanaeInputMethodService : InputMethodService() {
     private val taken = mutableMapOf<Int, HardKeyResult>()
     /** 浮かせたキーボードが占めている範囲。ここだけがタップを受ける */
     private val floatingBounds = Rect()
-    /** いま配っているタッチが起きた時刻。配り終えたら null */
-    private var touchedAt: Long? = null
+    private val touchClock = TouchClock()
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener(::onCopied)
     private var listensUnlock = false
     private val unlockListener = object : BroadcastReceiver() {
@@ -130,7 +128,7 @@ class KanaeInputMethodService : InputMethodService() {
                     fun Keyboard(modifier: Modifier) = KeyboardView(
                         state = controller.uiState,
                         onAction = ::onAction,
-                        modifier = modifier.then(touchClock),
+                        modifier = modifier.then(touchClock.modifier),
                         keyHeight = keyHeight(),
                         settings = preferences.typing,
                         symbols = symbols,
@@ -207,31 +205,15 @@ class KanaeInputMethodService : InputMethodService() {
 
     private fun open(intent: Intent) = startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
-    /** キーより先にタッチを見て、起きた時刻を覚える。長押しのくり返しのように、タッチと関係なく動くときは残さない */
-    private val touchClock = Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                touchedAt = awaitPointerEvent(PointerEventPass.Initial).changes.maxOfOrNull { it.uptimeMillis }
-                awaitPointerEvent(PointerEventPass.Final)
-                touchedAt = null
-            }
-        }
-    }
-
     /** 画面が変わったら、その描画が終わるまでの時間を測る */
     private fun timed(work: () -> Unit) {
         val start = SystemClock.uptimeMillis()
-        val touched = touchedAt
+        val touched = touchClock.touchedAt
         val before = controller.uiState
         work()
         if (controller.uiState == before || !isInputViewShown) return
-        val log = Measurement.log
-        log.work.add(SystemClock.uptimeMillis() - start)
-        view?.viewTreeObserver?.registerFrameCommitCallback {
-            val end = SystemClock.uptimeMillis()
-            log.drawn.add(end - start)
-            if (touched != null) log.touch.add(end - touched)
-        }
+        val onDrawn = Measurement.log.worked(start, touched, SystemClock.uptimeMillis())
+        view?.viewTreeObserver?.registerFrameCommitCallback { onDrawn(SystemClock.uptimeMillis()) }
     }
 
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest = inline.request()
@@ -297,6 +279,7 @@ class KanaeInputMethodService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.finishField()
+        Measurement.log.closed()
         begun = false
         owner.handle(Lifecycle.Event.ON_STOP)
     }
