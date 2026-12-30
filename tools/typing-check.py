@@ -69,7 +69,7 @@ class Finger:
             nodes = d.screen()
             keys = {n.description: n.center for n in nodes if n.package == d.PACKAGE and n.description}
             # 重なった所を押すと、隣のアプリが開く
-            covered = [f"{n.description} {n.box}" for n in nodes if n.package.endswith("launcher") and self.is_over(n, nodes)]
+            covered = [f"{n.description} {n.box}" for n in nodes if (n.package.endswith("launcher") or n.package == "com.android.systemui") and self.is_over(n, nodes)]
             same = same + 1 if keys == last and not covered else 0
             if last is not None and not same:
                 print(f"    キーの場所が落ち着くのを待つ: あ {last.get('あ')} → {keys.get('あ')}、重なり {covered}", flush=True)
@@ -475,6 +475,10 @@ def tablet():
     size, density = d.TABLET
     # Tab S9+ と同じ3ボタンのナビゲーションにする
     d.use_buttons()
+    # このエミュレーターのホームアプリは、高さ60dpのタスクバーを、キーボードにだけ48dpと伝える (dumpsys window の
+    # insetsSizeOverrides)。どのキーボードも下が12dp隠れ、押すと別のアプリが開く。Kanae からは本当の高さを知れない
+    d.shell("pm disable-user --user 0 com.google.android.apps.nexuslauncher")
+    time.sleep(5)
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):
@@ -483,6 +487,7 @@ def tablet():
 
     d.open_app(size, density, True)
     twelve()
+    print("  ナビゲーションバー:", d.shell("dumpsys window | grep -E 'mSource=InsetsSource .*type=navigationBars'", check=False).strip() or "なし")
     wrong = readings(size, density, True, {"ふつう": 170})
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
