@@ -237,6 +237,46 @@ class KeyboardViewTest {
         assertTrue(actions.takeLast(2).all { it == KeyAction.Space })
     }
 
+    /** 3本までの指で、でたらめに押す、動かす、待つ、離す、を続けたあとも、ふだんどおり打てるか */
+    @Test fun `でたらめに触ったあとも、落ちずに打てる`() {
+        val controller = drive()
+        rule.mainClock.autoAdvance = false
+        for (seed in 1..40) {
+            val random = kotlin.random.Random(seed)
+            val down = mutableSetOf<Int>()
+            fun TouchInjectionScope.anywhere() = Offset(random.nextFloat() * width, random.nextFloat() * height)
+            repeat(60) {
+                rule.onRoot().performTouchInput {
+                    val finger = random.nextInt(3)
+                    when (random.nextInt(8)) {
+                        in 0..2 -> if (down.add(finger)) down(finger, anywhere()) else moveBy(finger, Offset(random.nextFloat() * 60 - 30, random.nextFloat() * 60 - 30))
+                        in 3..4 -> if (finger in down) moveTo(finger, anywhere())
+                        else -> if (down.remove(finger)) up(finger)
+                    }
+                }
+                rule.mainClock.advanceTimeBy(random.nextLong(1, 500))
+            }
+            rule.onRoot().performTouchInput { down.forEach { up(it) } }
+            rule.mainClock.advanceTimeBy(1_000)
+            val typed = actions.size
+            rule.mainClock.advanceTimeBy(2_000)
+            assertEquals("種$seed: 指を離したのに、操作が続いている ${actions.drop(typed).take(3)}", typed, actions.size)
+            // 欄に入り直して、文字の画面から打つ
+            rule.runOnUiThread { controller.startField(FieldPolicy.of(0x3)); controller.startField(FieldPolicy.DEFAULT); if (!controller.uiState.isJapanese) controller.onAction(KeyAction.ToggleLanguage) }
+            rule.mainClock.advanceTimeBy(500)
+            if (rule.onAllNodesWithContentDescription("あ").fetchSemanticsNodes().isEmpty()) {
+                rule.runOnUiThread { controller.onAction(KeyAction.ToggleQwerty) }
+                rule.mainClock.advanceTimeBy(500)
+            }
+            if (rule.onAllNodesWithContentDescription("あ").fetchSemanticsNodes().isEmpty()) error("種$seed: 12キーに戻れない ${controller.uiState.layout} ${controller.uiState.pane} ${actions.takeLast(5)}")
+            sink.text = ""; sink.pending = ""
+            rule.onNodeWithContentDescription("あ").performTouchInput { down(center); up() }
+            rule.mainClock.advanceTimeBy(100)
+            assertEquals("種$seed", "あ", sink.pending)
+        }
+        rule.mainClock.autoAdvance = true
+    }
+
     @Test fun `空白の長押しは、時間と距離の境目で切り替わる`() {
         show(KeyboardUiState())
         fun press(ms: Long, dx: Float): List<KeyAction> {

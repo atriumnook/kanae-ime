@@ -65,6 +65,10 @@ class Finger:
     def learn(self):
         """いま出ているキーの場所を覚える"""
         self.keys = {n.description: n.center for n in d.screen() if n.package == d.PACKAGE and n.description}
+        # 何も打っていない間は、同じ場所のキーが別の名前になっている
+        for name, idle in (("確定", "改行"), (KANA_KEY, "確定を取り消す")):
+            if idle in self.keys:
+                self.keys.setdefault(name, self.keys[idle])
 
     def raw(self, point):
         out = []
@@ -127,8 +131,10 @@ class Finger:
         angle, length = r.choice([0, 0.5, 1, 1.5]) * math.pi + r.gauss(0, 0.12), r.uniform(32, 55)
         far = (length * math.cos(angle), length * math.sin(angle))
         rest = r.uniform(-0.1, 0.25)
-        self.stroke(key, [(0, 0), far, (far[0] * rest + r.gauss(0, 2), far[1] * rest + r.gauss(0, 2))], r.uniform(130, 220))
+        end = self.stroke(key, [(0, 0), far, (far[0] * rest + r.gauss(0, 2), far[1] * rest + r.gauss(0, 2))], r.uniform(130, 220))
         self.wait(gap)
+        # 戻しきる前に次のキーに触れたら、払った字になる。戻してから次へ移る
+        self.now = max(self.now, end + 8)
 
     def wait(self, ms):
         """次に触れるのは、いま触れたときから ms 後。短ければ、前の指が残っているうちに触れる"""
@@ -359,6 +365,24 @@ def editing():
     assert text() == "あいうんえお", text()
 
 
+def stolen():
+    """ホームへの払いや通知などで、指の動きを途中でシステムに取り上げられる"""
+    print("取り上げられたあと")
+    finger = fresh(*d.PHONE, 17)
+    for name in ("あ", "わ", "空白", "削除", MARK, "確定"):
+        x, y = finger.keys[name]
+        for wait in ("0.05", "0.6"):
+            before = text()
+            d.shell(f"input motionevent DOWN {x} {y}; sleep {wait}; input motionevent MOVE {x} {y - 60}; input motionevent CANCEL {x} {y - 60}")
+            time.sleep(0.5)
+            after = text()
+            if name != "削除":  # 押し続けた削除は、取り上げられる前に消してよい
+                assert after == before, f"取り上げられた {name} が効いた: {before} が {after}"
+            d.tap(d.key("か"))
+            time.sleep(0.5)
+            assert text() == after + "か", f"{name} のあとのタップが抜けた: {after} が {text()}"
+
+
 def kinds():
     """「あa1」を、打ちながら続けて押す"""
     print("あa1")
@@ -426,7 +450,7 @@ def main():
     d.settle()
     d.shell("logcat -c")
     failed = []
-    for check in (reading, returning, live, editing, kinds, tablet):
+    for check in (reading, returning, live, editing, kinds, stolen, tablet):
         if len(sys.argv) > 2 and check.__name__ not in sys.argv[2:]:
             continue
         try:
