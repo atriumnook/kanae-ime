@@ -101,6 +101,9 @@ def kotlin(base):
             continue
         if "Composer;" in found["methodDescription"] or "kotlin/jvm/internal/Intrinsics" in found["description"]:
             continue
+        # コルーチンのために、コンパイラが足すもの
+        if "kotlin/ResultKt::throwOnFailure" in found["description"] or (found["mutatedMethod"] == "invokeSuspend" and found["mutator"].endswith("NullReturnValsMutator")):
+            continue
         # 値を持つだけのプロパティ
         source = (ROOT / file).read_text(encoding="utf-8").splitlines()
         if found["mutatedMethod"].startswith("get") and "get()" not in source[line - 1] and "ReturnVals" in found["mutator"].replace("PrimitiveReturns", "ReturnVals"):
