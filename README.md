@@ -18,7 +18,7 @@ Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。
 
 ## 試験
 
-何をもって合格とするかは [docs/TESTS.md](docs/TESTS.md)。CI の「テストOK」が、その全部をまとめて判定する。
+何をもって合格とするかは [docs/TESTS.md](docs/TESTS.md)。CI の「ci-gate」が、その全部をまとめて判定する。
 
 ```sh
 cd rust && cargo test && cargo clippy --all-targets   # 入力コア
