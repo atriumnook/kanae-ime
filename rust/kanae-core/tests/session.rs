@@ -699,6 +699,26 @@ fn the_typed_spelling_is_offered_before_many_candidates() {
     assert!(position(&u, "sakuraqkana") <= 4, "{:?}", u.candidates);
 }
 
+/// 綴りを前に出すのは、英単語かもしれないときだけ。ほかは一番後ろ
+#[test]
+fn the_typed_spelling_stays_last_when_it_is_not_english() {
+    let entry = |reading: &str| {
+        format!(r#"{{"reading":"{reading}","surfaces":["1","2","3","4","5","6","7","8"]}}"#)
+    };
+    let entries = ["さくらな", "と", "きたけ"].map(entry).join(",");
+    let s = InputSession::from_json(format!(r#"{{"entries":[{entries}]}}"#)).unwrap();
+    let is_last = |u: &SessionUpdate, raw: &str| {
+        assert_eq!(surfaces(u).last(), Some(&raw), "{raw}");
+        s.reset();
+    };
+    is_last(&ascii(&s, "sakurana"), "sakurana");
+    // 2文字の英単語は、日本語で打つことの方が多い
+    is_last(&ascii(&s, "to"), "to");
+    // かなの後ろに続けた綴り
+    s.input_kana("き".into());
+    is_last(&ascii(&s, "take"), "きtake");
+}
+
 /// 打っている途中で単語を登録しても、すぐに英語とみなす
 #[test]
 fn registering_a_word_while_typing_takes_effect_at_once() {
