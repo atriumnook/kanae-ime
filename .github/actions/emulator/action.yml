@@ -40,12 +40,15 @@ runs:
         sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
         echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
         .github/actions/emulator/start.sh -no-snapshot-load -no-snapshot-save
-        # 起動直後は裏の処理で混み、打った文字が抜けることがある
-        for _ in $(seq 60); do
+        # 起動直後は裏の処理で混み、打った文字が抜けることがある。負荷の値は遅れて上がるので、低い値が30秒続くまで待つ
+        calm=0
+        for _ in $(seq 100); do
           load=$(adb shell cat /proc/loadavg); echo "負荷 $load"
-          [ "${load%%.*}" -lt 3 ] && break
+          if [ "${load%%.*}" -lt 2 ]; then calm=$((calm + 1)); else calm=0; fi
+          [ $calm -ge 6 ] && [ $SECONDS -ge 120 ] && break
           sleep 5
         done
+        [ $calm -ge 6 ] || { echo "負荷が下がらない"; exit 1; }
         adb emu avd snapshot save ready
         adb emu kill
         for _ in $(seq 60); do pgrep -f qemu-system > /dev/null || break; sleep 1; done
