@@ -391,6 +391,20 @@ def editing():
     print("   ", text())
     # 3つ左へ行って、1つ戻る
     assert text() == "あいうんえお", text()
+    print("確定した文の中を、素早く動かす")
+    for ms, seed in ((15, 19), (40, 20), (120, 21), (300, 22)):
+        finger = fresh(*d.PHONE, seed)
+        finger.type("あいうえお", 170)
+        finger.tap("確定", 200)
+        finger.rest(600)
+        finger.stroke("空白", [(0, 0), (-49, 3)], ms, hold=480)
+        finger.rest(400)
+        finger.type("ん", 170)
+        finger.tap("確定", 200)
+        finger.play()
+        time.sleep(0.8)
+        print(f"    {ms}ミリ秒: {text()}")
+        assert text() == "あいんうえお", text()
 
 
 def stolen():
