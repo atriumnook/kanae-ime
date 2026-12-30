@@ -88,5 +88,5 @@ interface KeyFeedback {
 
 internal val LocalKeyFeedback = staticCompositionLocalOf<KeyFeedback> { KeyFeedback.None }
 /** キーの見た目と、触れる範囲の端とのすき間 */
-internal val LocalKeyGap = compositionLocalOf { 2.5.dp }
+internal val LocalKeyGap = compositionLocalOf { 2.5.dp } // 試験なし: 見た目だけの値
 internal val LocalTyping = compositionLocalOf { TypingSettings() }

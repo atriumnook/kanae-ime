@@ -101,6 +101,10 @@ class KeyboardControllerTest {
     private class SpyEngine(private val inner: InputEngine) : InputEngine by inner {
         override var converter = inner.converter
         var inputs = 0
+        var commits = 0
+        val asked = mutableListOf<String>()
+        override fun commit() = inner.commit().also { commits++ }
+        override fun suggestEnglish(word: String) = inner.suggestEnglish(word).also { asked += word }
         val learning = mutableListOf<String>()
         override fun undoLearning() = inner.undoLearning().also { if (it) learning += "undo" }
         override fun save() { learning += "save" }
@@ -186,6 +190,44 @@ class KeyboardControllerTest {
         now += 400
         press(Enter)
         assertEquals(listOf("enter"), field.log)
+    }
+
+    @Test fun `確定してから0_3秒たてば改行し、それより前ならしない`() {
+        for ((ms, log) in listOf(299L to emptyList(), 300L to listOf("enter"))) {
+            now += 5_000
+            field.log.clear()
+            flick("あ"); press(Enter)
+            now += ms
+            press(Enter)
+            assertEquals("$ms", log, field.log)
+        }
+    }
+
+    @Test fun `記号と履歴の画面は確定してから開き、数字の画面は読みを続ける`() {
+        for ((pane, isKept) in listOf(Pane.SYMBOLS to false, Pane.CLIPS to false, Pane.NUMBERS to true, Pane.LETTERS to true)) {
+            field.text = ""; flick("あ"); press(ShowPane(pane))
+            assertEquals("$pane", isKept, controller.uiState.isComposing)
+            press(Enter, ShowPane(Pane.LETTERS))
+            assertEquals("$pane", "あ", field.text)
+        }
+    }
+
+    @Test fun `英字から開いた数字の画面も、次は日本語`() {
+        press(ToggleLanguage, ShowPane(Pane.NUMBERS))
+        assertEquals(false, controller.uiState.isJapanese)
+        press(NextKind)
+        assertEquals(Pane.LETTERS to true, controller.uiState.pane to controller.uiState.isJapanese)
+    }
+
+    @Test fun `変換中にカーソルを動かすと、選んだ変換を学習に渡して確定する`() {
+        flick("きょう"); press(Space, MoveCursor(Direction.LEFT))
+        assertEquals(1 to "今日", engine.commits to field.text)
+    }
+
+    @Test fun `英単語とみなすのは、英字と数字とアポストロフィだけ`() {
+        press(ToggleLanguage)
+        for (c in "azAZ09'") { field.text = "x-$c"; type("m"); assertEquals("${c}m", engine.asked.last()) }
+        for (c in "`{@[/:&(-") { field.text = "x$c"; type("m"); assertEquals("$c", "m", engine.asked.last()) }
     }
 
     @Test fun `文字の種類は、表示と同じ日本語、英字、数字の順に替わる`() {
