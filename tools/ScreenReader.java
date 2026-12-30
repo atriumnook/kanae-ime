@@ -9,8 +9,9 @@ import java.nio.file.Files;
 import java.util.concurrent.TimeoutException;
 
 /**
- * 画面の読み取りを続けて受け付ける。標準入力の1行(画面が静かになるのを待つミリ秒)ごとに、uiautomator dump --windows と同じ XML を返す。
- * uiautomator dump は1回ごとにプロセスを起動し、必ず1秒待つので、試験の時間のほとんどを占める。
+ * 画面の内容を続けて答える。標準入力の1行(画面が静かになるのを待つミリ秒)ごとに、uiautomator dump --windows と同じ XML を返す。
+ * uiautomator dump は1回ごとにプロセスを起動して必ず1秒待つので、何百回も読む試験では、時間のほとんどがその待ちになる。
+ * device-check.py が、端末の上で動かす。
  */
 public class ScreenReader {
     public static void main(String[] args) throws Exception {
@@ -24,7 +25,6 @@ public class ScreenReader {
         out.println("READY");
         out.flush();
         for (String line; (line = in.readLine()) != null; ) {
-            long t0 = System.nanoTime();
             String problem = "";
             file.delete();
             try {
@@ -39,7 +39,7 @@ public class ScreenReader {
                     try {
                         automation.waitForIdle(Long.parseLong(line.trim()), 10000);
                     } catch (TimeoutException e) {
-                        problem = "idle timeout";
+                        problem = "10秒待っても画面が静かにならない";
                     }
                     dumper.getMethod("dumpWindowsToFile", SparseArray.class, File.class, displays)
                         .invoke(null, automation.getWindowsOnAllDisplays(), file, display);
@@ -47,10 +47,10 @@ public class ScreenReader {
                     wrapperClass.getMethod("disconnect").invoke(wrapper);
                 }
             } catch (Exception e) {
-                problem = "error " + e + " / " + e.getCause();
+                problem = e + " / " + e.getCause();
             }
             byte[] xml = file.exists() ? Files.readAllBytes(file.toPath()) : new byte[0];
-            out.println(xml.length + " " + (System.nanoTime() - t0) / 1000000 + " " + problem.replace('\n', ' '));
+            out.println(xml.length + " " + problem.replace('\n', ' '));
             out.write(xml, 0, xml.length);
             out.flush();
         }

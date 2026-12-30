@@ -2,6 +2,7 @@
 """エミュレーターに入れた Kanae で、人の速さと指のぶれをまねて文を続けて打ち、欄に入った字を確かめる。
 
 使い方: tools/typing-check.py <apk> [<試験の名前>...]
+reading と returning は「reading/速い」のように、速さを1つに絞れる。
 device-check.py は1つずつの機能を、こちらは普段の打ち方を見る。タッチを入力デバイスへ直接書くので、root になれるエミュレーター専用。
 """
 import importlib.util
@@ -292,15 +293,15 @@ def readings(size=d.PHONE[0], density=d.PHONE[1], landscape=False, paces=PACES, 
     return wrong
 
 
-def reading():
+def reading(paces=PACES):
     print("続けて打った読み (゛゜小のキー)")
-    wrong = readings(ways=[False])
+    wrong = readings(ways=[False], paces=paces)
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
 
-def returning():
+def returning(paces=PACES):
     print("続けて打った読み (払って戻す濁点)")
-    wrong = readings(ways=[True])
+    wrong = readings(ways=[True], paces=paces)
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
 
@@ -506,6 +507,7 @@ def become_root():
 
 def main():
     d.adb("install", "-r", "-t", sys.argv[1])
+    d.reader.install()
     become_root()
     with tempfile.TemporaryDirectory() as out:
         subprocess.run(["cc", "-O2", "-static", "-o", f"{out}/touch-replay", str(HERE / "touch-replay.c")], check=True)
@@ -515,10 +517,12 @@ def main():
     d.shell("logcat -c")
     failed = []
     for check in (reading, returning, live, editing, kinds, stolen, tablet):
-        if len(sys.argv) > 2 and check.__name__ not in sys.argv[2:]:
+        asked = [name.split("/") for name in sys.argv[2:]]
+        if asked and check.__name__ not in [name for name, *_ in asked]:
             continue
+        paces = {pace: PACES[pace] for name, *some in asked for pace in some if name == check.__name__}
         try:
-            check()
+            check(paces) if paces else check()
         except Exception:
             traceback.print_exc()
             d.shoot(f"failure-typing-{check.__name__}")
