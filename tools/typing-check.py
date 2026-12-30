@@ -73,6 +73,11 @@ class Finger:
             if last is not None and not same:
                 print(f"    キーの場所が落ち着くのを待つ: あ {last.get('あ')} → {keys.get('あ')}、重なり {covered}", flush=True)
             last = keys
+            if time.time() > end:
+                print([(n.description, n.box) for n in nodes if n.package == d.PACKAGE and n.description])
+                print([(n.type.split(".")[-1], n.description, n.box) for n in nodes if n.package.endswith("launcher")])
+                print(d.shell("dumpsys window | grep -iE 'InsetsSource|Taskbar|touchable region' | cut -c1-260 | sort -u | head -60", check=False))
+                d.log_picture("taskbar")
             assert time.time() < end, f"キーの場所が落ち着かない: {covered}"
             time.sleep(1)
         self.keys = last
