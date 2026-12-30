@@ -68,17 +68,13 @@ class Finger:
         while same < 2:
             nodes = d.screen()
             keys = {n.description: n.center for n in nodes if n.package == d.PACKAGE and n.description}
+            # 重なった所を押すと、隣のアプリが開く
             covered = [f"{n.description} {n.box}" for n in nodes if n.package.endswith("launcher") and self.is_over(n, nodes)]
             same = same + 1 if keys == last and not covered else 0
             if last is not None and not same:
                 print(f"    キーの場所が落ち着くのを待つ: あ {last.get('あ')} → {keys.get('あ')}、重なり {covered}", flush=True)
             last = keys
-            if time.time() > end:
-                print([(n.description, n.box) for n in nodes if n.package == d.PACKAGE and n.description])
-                print([(n.type.split(".")[-1], n.description, n.box) for n in nodes if n.package.endswith("launcher")])
-                print(d.shell("dumpsys window | grep -iE 'InsetsSource|Taskbar|touchable region' | cut -c1-260 | sort -u | head -60", check=False))
-                d.log_picture("taskbar")
-            assert time.time() < end, f"キーの場所が落ち着かない: {covered}"
+            assert time.time() < end, f"キーが動き続けるか、タスクバーと重なっている: {covered}"
             time.sleep(1)
         self.keys = last
         # 何も打っていない間は、同じ場所のキーが別の名前になっている
@@ -477,7 +473,7 @@ def kinds():
 def tablet():
     print("タブレットの12キー")
     size, density = d.TABLET
-    # Tab S9+ と同じ3ボタンのナビゲーションにする。ジェスチャーだと、画面の下で払ったときにホームへ移ることがある
+    # Tab S9+ と同じ3ボタンのナビゲーションにする
     d.use_buttons()
 
     def twelve():
