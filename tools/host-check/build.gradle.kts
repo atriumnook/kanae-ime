@@ -11,7 +11,10 @@ val root = rootDir.resolve("../..").canonicalFile
 val compose = "1.5.11"
 val bindings = layout.buildDirectory.dir("generated/uniffi")
 
+val pitest by configurations.creating
+
 dependencies {
+    pitest("org.pitest:pitest-command-line:1.31.1")
     kotlinCompilerPluginClasspath("org.jetbrains.compose.compiler:compiler:1.5.14")
     implementation("org.jetbrains.compose.material3:material3-desktop:$compose")
     implementation("org.jetbrains.compose.foundation:foundation-desktop:$compose")
@@ -49,14 +52,43 @@ kotlin.sourceSets {
     }
 }
 
+val testProperties = mapOf(
+    "jna.library.path" to root.resolve("rust/target/debug").path,
+    "screenshots" to layout.buildDirectory.dir("screenshots").get().asFile.path,
+    "core-ui" to root.resolve("core-ui/src/main/kotlin").path,
+    "fonts" to root.resolve("app/src/main/res/font").path,
+    "java.awt.headless" to "true",
+)
+
 tasks.test {
-    systemProperty("jna.library.path", root.resolve("rust/target/debug").path)
-    systemProperty("screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
-    systemProperty("core-ui", root.resolve("core-ui/src/main/kotlin").path)
-    systemProperty("fonts", root.resolve("app/src/main/res/font").path)
-    systemProperty("java.awt.headless", "true")
+    testProperties.forEach { (name, value) -> systemProperty(name, value) }
     testLogging { events("failed"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 // 本体で使う新しい Compose では試験的な扱いの外れた部品が、この版ではまだ試験的
 kotlin.compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") }
+
+// コードをわざと壊し、試験が気づくかを調べる。tools/mutation-check.py が、変えたファイルのクラスだけを渡して動かす
+tasks.register<JavaExec>("mutation") {
+    dependsOn(tasks.testClasses)
+    classpath = pitest
+    mainClass = "org.pitest.mutationtest.commandline.MutationCoverageReport"
+    val reports = layout.buildDirectory.dir("mutation").get().asFile
+    val classes = providers.gradleProperty("mutationClasses").getOrElse("")
+    val runtime = sourceSets.test.get().runtimeClasspath
+    val source = root.resolve("core-ui/src/main/kotlin").path
+    doFirst {
+        args(
+            "--classPath", runtime.files.filter { it.exists() }.joinToString(","),
+            "--targetClasses", classes,
+            "--targetTests", "app.kanae.*Test,KeyboardViewTest",
+            "--sourceDirs", source,
+            "--reportDir", reports.path,
+            "--outputFormats", "XML",
+            "--timestampedReports", "false",
+            "--failWhenNoMutations", "false",
+            "--threads", "2",
+            "--jvmArgs", (testProperties + ("mutating" to "true")).map { (name, value) -> "-D$name=$value" }.joinToString(","),
+        )
+    }
+}

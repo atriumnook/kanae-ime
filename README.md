@@ -18,11 +18,15 @@ Rust のビルドと UniFFI の Kotlin 生成は Gradle から自動で動く。
 
 ## 試験
 
+何をもって合格とするかは [docs/TESTS.md](docs/TESTS.md)。CI の「テストOK」が、その全部をまとめて判定する。
+
 ```sh
 cd rust && cargo test && cargo clippy --all-targets   # 入力コア
 ./gradlew test                                        # Kotlin(本物の Rust を呼ぶ)
 LC_ALL=C.UTF-8 gradle -p tools/host-check test        # Android SDK なしで画面と接続を確かめる
 tools/check-apk.sh app/build/outputs/apk/release/app-release.apk
+tools/check-repo.py origin/main                       # 版、消した試験、ライセンス文、鍵の混入
+tools/mutation-check.py origin/main                   # 変えた行を壊し、試験が気づくか。cargo-mutants が要る
 tools/device-check.py app/build/outputs/apk/release/app-release.apk  # エミュレーターで実際に打つ
 ```
 
