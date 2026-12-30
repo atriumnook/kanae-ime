@@ -27,15 +27,16 @@ class ToolsTest {
     @Test fun `入れたり切ったりするツールは、いまの状態を見せ、押すと逆になる`() {
         fun item(state: KeyboardUiState, tool: Tool, settings: TypingSettings = TypingSettings()) =
             state.itemOf(tool, settings)!!.let { Triple(it.isOn, it.description, it.action) }
-        assertEquals(Triple(false, "片手で使う", KeyAction.SetHand(Hand.RIGHT)), item(phone, Tool.ONE_HAND))
+        assertEquals(Triple(false, "片手モードにする", KeyAction.SetHand(Hand.RIGHT)), item(phone, Tool.ONE_HAND))
         for (hand in listOf(Hand.LEFT, Hand.RIGHT)) {
-            assertEquals(Triple(true, "片手で使う", KeyAction.SetHand(Hand.BOTH)), item(phone, Tool.ONE_HAND, TypingSettings(hand = hand)))
+            assertEquals(Triple(true, "片手モードを解除", KeyAction.SetHand(Hand.BOTH)), item(phone, Tool.ONE_HAND, TypingSettings(hand = hand)))
         }
-        for (on in listOf(true, false)) assertEquals(on, item(tablet, Tool.HOLD, TypingSettings(tabletHold = on)).first)
-        assertEquals(Triple(false, "キーボードを浮かせる", KeyAction.ToggleFloating), item(tablet, Tool.FLOATING))
-        assertEquals(Triple(true, "キーボードを下に戻す", KeyAction.ToggleFloating), item(floating, Tool.FLOATING))
-        assertEquals(Triple(true, "フル配列に切り替え", KeyAction.ToggleSplit), item(split, Tool.SPLIT))
-        assertEquals(Triple(false, "分割配列に切り替え", KeyAction.ToggleSplit), item(tablet.copy(layout = KeyboardLayout.WIDE_QWERTY), Tool.SPLIT))
+        assertEquals(Triple(true, "両手持ちを解除", KeyAction.ToggleHold), item(tablet, Tool.HOLD, TypingSettings(tabletHold = true)))
+        assertEquals(Triple(false, "両手持ちにする", KeyAction.ToggleHold), item(tablet, Tool.HOLD, TypingSettings(tabletHold = false)))
+        assertEquals(Triple(false, "フローティングにする", KeyAction.ToggleFloating), item(tablet, Tool.FLOATING))
+        assertEquals(Triple(true, "フローティングを解除", KeyAction.ToggleFloating), item(floating, Tool.FLOATING))
+        assertEquals(Triple(true, "分割を解除", KeyAction.ToggleSplit), item(split, Tool.SPLIT))
+        assertEquals(Triple(false, "分割にする", KeyAction.ToggleSplit), item(tablet.copy(layout = KeyboardLayout.WIDE_QWERTY), Tool.SPLIT))
         assertEquals(false to KeyAction.ShowPane(Pane.CLIPS), item(phone, Tool.CLIPBOARD).let { it.first to it.third })
         assertEquals(true to KeyAction.ShowPane(Pane.LETTERS), item(phone.copy(pane = Pane.CLIPS), Tool.CLIPBOARD).let { it.first to it.third })
         assertEquals(null, item(phone, Tool.THEME).first)
