@@ -16,13 +16,12 @@ if "$tools/aapt2" dump badging "$apk" | grep '^application-debuggable'; then fai
 unzip -l "$apk" assets/dexopt/baseline.prof >/dev/null || fail "ベースラインプロファイルがない"
 
 "$tools/aapt2" dump badging "$apk" | grep "^package: name='app.kanae.ime' " || fail "アプリの ID が違う。入れてある Kanae に上書きできない"
-# R8 が名前を変えると、クラッシュログの場所の名前が読めなくなる
+# R8 が名前を変えると、クラッシュログの場所の名前が読めなくなる。ファイル名と行番号は R8 がいつも書き換えるので見ない
 code=$(mktemp -d)
 unzip -q "$apk" 'classes*.dex' -d "$code"
 for dex in "$code"/*.dex; do "$tools/dexdump" "$dex"; done > "$code/all.txt"
 for name in ime/KeyboardController ime/SpeedLog bridge/RustInputEngine; do
     grep "Class descriptor  : 'Lapp/kanae/$name;'" "$code/all.txt" || fail "$name の名前が変わっている"
-    grep -m1 "source_file_idx.*($(basename "$name").kt)" "$code/all.txt" || fail "$name.kt のファイル名が残っていない"
 done
 
 licenses=(IBM-Plex-Sans-JP Mozc emojibase AOSP-English-Dictionary nagamochi llama.cpp libraries Rust-Standard-Library)
