@@ -1,0 +1,51 @@
+name: 変換の正しさを版ごとに一度だけ測る
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  mozc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: mozc
+        with:
+          path: native/mozc-bridge/out-linux
+          key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
+      - if: steps.mozc.outputs.cache-hit != 'true'
+        run: native/mozc-bridge/build.sh linux
+  measure:
+    needs: mozc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # main は v0.12。2回測って、機械による揺れを見る
+        version: [289abab, 289abab again, origin/claude/project-thread-6kskym, HEAD]
+        tune: ['0']
+        include:
+          - { version: HEAD, tune: '1' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: native/mozc-bridge/out-linux
+          key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
+          fail-on-cache-miss: true
+      - env:
+          VERSION: ${{ matrix.version }}
+          KANAE_TUNE: ${{ matrix.tune }}
+        run: |
+          git checkout ${VERSION% again} -- rust/kanae-core/src rust/kanae-core/data rust/kanae-core/build.rs
+          native/zenz-bridge/fetch-model.sh
+          command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+          native/zenz-bridge/build.sh linux
+          tools/conversion-eval.py fetch items.json
+          grep -m1 'model name' /proc/cpuinfo
+          cd rust
+          cargo run --release --example conversion_eval -- ../native/mozc-bridge/out-linux/libkanae_mozc.so \
+            ../native/zenz-bridge/out-linux/libkanae_zenz.so ../native/zenz-bridge/model/nagamochi.gguf ../items.json ../result.tsv
+          echo RESULT; cat ../result.tsv

@@ -1,0 +1,70 @@
+# 公開の問題集で変換の正しさを測り、正解が基準より減ったら落とす。端末での速さは測れない。進め方は docs/EVAL.md
+name: 変換の正しさ
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      tune:
+        description: 調整用の問題だけで、候補を替えるのに要る差を比べる
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: 変換の正しさを測る
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # 中身が同じなら結果も同じなので、前の結果で合否だけを決める
+      - uses: actions/cache@v4
+        id: result
+        if: ${{ !inputs.tune }}
+        with:
+          path: result.tsv
+          key: conversion-eval-${{ hashFiles('native/zenz-bridge/*', '!native/zenz-bridge/README.md', 'native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py', 'rust/Cargo.lock', 'rust/rust-toolchain.toml', 'rust/kanae-core/src/**', 'rust/kanae-core/data/**', 'rust/kanae-core/examples/**', 'rust/kanae-core/eval/daily.tsv', 'tools/conversion-eval.py') }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: native/zenz-bridge/model
+          key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        id: mozc
+        with:
+          path: native/mozc-bridge/out-linux
+          key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
+      - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
+        run: native/mozc-bridge/build.sh linux
+      # 30分かかるので、このあとで落ちても残す
+      - if: steps.result.outputs.cache-hit != 'true' && steps.mozc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/mozc-bridge/out-linux
+          key: ${{ steps.mozc.outputs.cache-primary-key }}
+      - if: steps.result.outputs.cache-hit != 'true'
+        run: |
+          native/zenz-bridge/fetch-model.sh
+          command -v ninja || { sudo apt-get update -q; sudo apt-get install -qy ninja-build; }
+          native/zenz-bridge/build.sh linux
+      - if: steps.result.outputs.cache-hit != 'true'
+        working-directory: rust
+        env:
+          KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
+          KANAE_TUNE: ${{ inputs.tune && '1' || '0' }}
+        run: |
+          python3 -I ../native/zenz-bridge/check.py "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL"
+          cargo test --test zenz
+          ../tools/conversion-eval.py fetch "$RUNNER_TEMP/items.json"
+          cargo run --release --example conversion_eval -- \
+            "$GITHUB_WORKSPACE/native/mozc-bridge/out-linux/libkanae_mozc.so" "$KANAE_ZENZ_LIBRARY" "$KANAE_ZENZ_MODEL" \
+            "$RUNNER_TEMP/items.json" "$GITHUB_WORKSPACE/result.tsv"
+      # 基準を作り直すときに写せるように出す
+      - if: ${{ !inputs.tune }}
+        run: |
+          echo "::group::1問ずつの結果"; cut -f1-5 result.tsv; echo "::endgroup::"
+          tools/conversion-eval.py compare result.tsv

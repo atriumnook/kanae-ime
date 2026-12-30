@@ -18,7 +18,7 @@ const ABI: u32 = 2;
 /// モデルが学習したときの文脈の長さ
 const CONTEXT_CHARS: usize = 40;
 /// 差がこれより小さければ、変換エンジンの選んだ表記のままにする。
-/// これより小さくしても、正解の増え方は止まり、合っていた変換を悪くすることは減らない(examples/zenz_bench.rs)
+/// これより小さくしても、正解の増え方は止まり、合っていた変換を悪くすることは減らない(examples/conversion_eval.rs)
 const MARGIN: f32 = 1.0;
 /// 前に自分で選んだ表記は、はっきり合わないときだけ替える
 const LEARNED_MARGIN: f32 = 4.0;
@@ -193,7 +193,7 @@ impl Zenz {
         self.refine_with(&draft, &context, limit_ms, MARGIN)
     }
 
-    /// `margin` は、変換エンジンの選んだ表記から替えるのに要る差。examples/zenz_bench.rs で決める
+    /// `margin` は、変換エンジンの選んだ表記から替えるのに要る差。examples/conversion_eval.rs で決める
     pub fn refine_with(
         &self,
         draft: &Draft,

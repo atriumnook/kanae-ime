@@ -2,7 +2,7 @@
 //!
 //! `native/zenz-bridge/build.sh linux` で作った .so とモデルの場所を、KANAE_ZENZ_LIBRARY と KANAE_ZENZ_MODEL に入れて動かす。
 //! なければ何も確かめずに通る。どの表記を選ぶかはモデルしだいなので、どのモデルでも守ることだけを確かめる。
-//! 変換の良さは examples/zenz_bench.rs で測る。
+//! 変換の正しさは examples/conversion_eval.rs で測る。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
