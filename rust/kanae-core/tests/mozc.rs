@@ -163,7 +163,7 @@ fn omitted_marks_are_looked_up_only_when_asked() {
     assert_eq!(s.convert_live().composing, "何がいいですか？");
     s.reset();
     kana(s, "がつの10、11にち");
-    assert!(s.convert_live().composing.ends_with("11日"));
+    assert!(s.convert_live().composing.ends_with("10、11日"));
     s.reset();
     // 打っていない濁点は、自動変換でも変換キーでも勝手に付けない。候補からは選べる
     kana(s, "だいかく");

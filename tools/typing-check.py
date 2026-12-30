@@ -443,7 +443,7 @@ def kinds():
     finger.play()
     time.sleep(2)
     print("   ", text())
-    assert text().endswith("11日"), text()
+    assert text() == "10、11日", text()
 
 
 def tablet():

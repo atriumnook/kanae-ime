@@ -1,5 +1,6 @@
 //! `libkanae_mozc.so`(native/mozc-bridge)を実行時に読み込んで使う。
 
+use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::NonNull;
 
@@ -165,6 +166,10 @@ fn as_typed(mut segments: Vec<Segment>, reading: &str) -> Option<Vec<Segment>> {
     let half = |c: char| match c {
         '！'..='～' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
         '\u{3000}' => ' ',
+        '”' => '"',
+        '’' => '\'',
+        '￥' => '\\',
+        '〜' => '~',
         // 数字の前後では、これらも数字用の記号になる
         'ー' | '−' => '-',
         '、' => ',',
@@ -180,9 +185,24 @@ fn as_typed(mut segments: Vec<Segment>, reading: &str) -> Option<Vec<Segment>> {
         if !own.chars().map(half).eq(segment.reading.chars().map(half)) {
             return None;
         }
+        keep_marks(&mut segment.entries, &own);
         segment.reading = own;
     }
     typed.next().is_none().then_some(segments)
+}
+
+/// 数字に続く「、」と「。」は、候補でも「,」と「.」になる。打ったとおりの記号に戻す
+fn keep_marks(entries: &mut Vec<Entry>, reading: &str) {
+    for (typed, changed) in [('、', [',', '，']), ('。', ['.', '．'])] {
+        let count = reading.matches(typed).count();
+        for entry in entries.iter_mut() {
+            if count > 0 && entry.surface.matches(changed).count() == count {
+                entry.surface = entry.surface.replace(changed, &typed.to_string());
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    entries.retain(|e| seen.insert(e.surface.clone()));
 }
 
 /// NUL を含む入力は変換できない
@@ -216,7 +236,10 @@ impl Converter for Mozc {
         let result = unsafe { (self.api.predict)(self.handle.as_ptr(), c.as_ptr()) };
         self.take(result)
             .and_then(|mut segments| segments.pop())
-            .map_or(Vec::new(), |segment| segment.entries)
+            .map_or(Vec::new(), |mut segment| {
+                keep_marks(&mut segment.entries, reading);
+                segment.entries
+            })
     }
 
     fn commit_conversion(&mut self, ids: &[i32]) {
@@ -315,6 +338,13 @@ mod tests {
             as_typed(number, "10、2。ー3").unwrap()[0].reading,
             "10、2。ー3"
         );
+        let comma =
+            parse("10,11\u{1F}C0\u{1D}10,11\u{1F}C1\u{1D}10，11\u{1F}C2\u{1D}1011").unwrap();
+        let entries = as_typed(comma, "10、11").unwrap().remove(0).entries;
+        let shown: Vec<_> = entries.iter().map(|e| (e.id, e.surface.as_str())).collect();
+        assert_eq!(shown, [(Some(0), "10、11"), (Some(2), "1011")]);
+        let wave = parse("ね~\u{1F}C0\u{1D}ね〜").unwrap();
+        assert!(as_typed(wave, "ね〜").is_some());
         for other in ["なに？", "なに？！。", "なね？！", ""] {
             assert_eq!(readings(other), None, "{other}");
         }
