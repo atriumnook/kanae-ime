@@ -13,6 +13,9 @@ use crate::romaji::{RomajiResult, RomajiRule, Table, convert, parse};
 use crate::supplement::Supplement;
 use crate::zenz::{Draft, DraftSegment};
 
+#[cfg(test)]
+mod learning_tests;
+
 /// これより長い読みは、予測、学習、自動変換に渡さない。打鍵を待たせないため
 const MAX_LIVE_CHARS: usize = 60;
 /// 予測がたくさん出ても、ひらがなをこの位置より後ろへは下げない
@@ -1416,6 +1419,7 @@ impl Text {
         }
         let mut judged = self.judged.borrow_mut();
         if let Some((kana, ascii, language)) = &*judged
+            // 試験なし: 覚えた結果を使うかどうかだけの違いで、答えは同じ。速さのためにある
             && *kana == self.kana
             && *ascii == self.ascii
         {
