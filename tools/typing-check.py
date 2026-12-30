@@ -63,12 +63,35 @@ class Finger:
         raise AssertionError(f"画面の座標がわからない: {lines}")
 
     def learn(self):
-        """いま出ているキーの場所を覚える"""
-        self.keys = {n.description: n.center for n in d.screen() if n.package == d.PACKAGE and n.description}
+        """いま出ているキーの場所を覚える。タブレットでは、キーボードが出たあとにタスクバーが隠れて、キーが下へ動くことがある"""
+        same, last, end = 0, None, time.time() + 40
+        while same < 2:
+            nodes = d.screen()
+            keys = {n.description: n.center for n in nodes if n.package == d.PACKAGE and n.description}
+            # 重なった所を押すと、隣のアプリが開く
+            covered = [f"{n.description} {n.box}" for n in nodes if (n.package.endswith("launcher") or n.package == "com.android.systemui") and self.is_over(n, nodes)]
+            same = same + 1 if keys == last and not covered else 0
+            if last is not None and not same:
+                print(f"    キーの場所が落ち着くのを待つ: あ {last.get('あ')} → {keys.get('あ')}、重なり {covered}", flush=True)
+            last = keys
+            assert time.time() < end, f"キーが動き続けるか、タスクバーと重なっている: {covered}"
+            time.sleep(1)
+        self.keys = last
         # 何も打っていない間は、同じ場所のキーが別の名前になっている
         for name, idle in (("確定", "改行"), (KANA_KEY, "確定を取り消す")):
             if idle in self.keys:
                 self.keys.setdefault(name, self.keys[idle])
+
+    @staticmethod
+    def is_over(node, nodes):
+        a = node.box
+        boxes = [n.box for n in nodes if n.package == d.PACKAGE and n.description in ("あ", "空白", "確定", "改行", "わ", "、")]
+        return any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for b in boxes)
+
+    def check_place(self):
+        """打っている間に、キーの場所が動いていないか"""
+        now = next((n.center for n in d.screen() if n.package == d.PACKAGE and n.description == "あ"), None)
+        assert now == self.keys["あ"], f"キーボードが動いた: あ {self.keys['あ']} → {now}"
 
     def raw(self, point):
         out = []
@@ -248,6 +271,7 @@ def readings(size=d.PHONE[0], density=d.PHONE[1], landscape=False, paces=PACES, 
             typed = missed = 0
             for sentence, _ in SENTENCES:
                 want = katakana(sentence.replace(" ", ""))
+                finger.check_place()
                 before = text()
                 finger.type(sentence, pace, by_flick)
                 finger.play()
@@ -449,6 +473,12 @@ def kinds():
 def tablet():
     print("タブレットの12キー")
     size, density = d.TABLET
+    # Tab S9+ と同じ3ボタンのナビゲーションにする
+    d.use_buttons()
+    # このエミュレーターのホームアプリは、高さ60dpのタスクバーを、キーボードにだけ48dpと伝える (dumpsys window の
+    # insetsSizeOverrides)。どのキーボードも下が12dp隠れ、押すと別のアプリが開く。Kanae からは本当の高さを知れない
+    d.shell("pm disable-user --user 0 com.google.android.apps.nexuslauncher")
+    time.sleep(5)
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):
@@ -457,15 +487,26 @@ def tablet():
 
     d.open_app(size, density, True)
     twelve()
+    print("  ナビゲーションバー:", d.shell("dumpsys window | grep -E 'mSource=InsetsSource .*type=navigationBars'", check=False).strip() or "なし")
     wrong = readings(size, density, True, {"ふつう": 170})
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
 
+def become_root():
+    """起動してすぐは接続が切れることがあるので、root になれたと確かめるまで頼み直す"""
+    for _ in range(10):
+        answer = d.adb("root", check=False)
+        time.sleep(3)
+        d.adb("wait-for-device")
+        if d.shell("id -u", check=False).strip() == "0":
+            return
+        print("  root になれない:", answer.strip(), flush=True)
+    raise AssertionError("root になれない")
+
+
 def main():
     d.adb("install", "-r", "-t", sys.argv[1])
-    d.adb("root")
-    time.sleep(3)
-    d.adb("wait-for-device")
+    become_root()
     with tempfile.TemporaryDirectory() as out:
         subprocess.run(["cc", "-O2", "-static", "-o", f"{out}/touch-replay", str(HERE / "touch-replay.c")], check=True)
         d.adb("push", f"{out}/touch-replay", REPLAY)
@@ -481,6 +522,8 @@ def main():
         except Exception:
             traceback.print_exc()
             d.shoot(f"failure-typing-{check.__name__}")
+            # ほかのアプリへ移ったときに、何がきっかけかを残す
+            print(d.shell("logcat -d | grep -E 'START u0|TouchInteractionService|SwipeUp' | tail -30", check=False))
             failed.append(check.__name__)
     if d.crashed():
         failed.append("クラッシュ")

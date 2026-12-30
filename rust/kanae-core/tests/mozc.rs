@@ -1,7 +1,7 @@
 //! 本物の Mozc とつないだ試験。
 //!
 //! `native/mozc-bridge/build.sh linux` で作った .so の場所を KANAE_MOZC_LIBRARY に入れて動かす。
-//! なければ何も確かめずに通る。
+//! なければ何も確かめずに通る。CI では KANAE_TEST_EVERYTHING を入れて、なければ落とす。
 //! 辞書の版で変わりうる細かな順位は見ず、変換、学習、その取り消しが働くことだけを確かめる。
 #![cfg(not(target_os = "android"))]
 
@@ -19,9 +19,10 @@ struct Fixture {
     _guard: MutexGuard<'static, ()>,
 }
 
-/// Linux 用の .so は作るのに時間がかかるので、CI では飛ばす。端末用の .so は device-check.py が確かめる
 fn open() -> Option<Fixture> {
     let Ok(library) = std::env::var("KANAE_MOZC_LIBRARY") else {
+        let required = std::env::var_os("KANAE_TEST_EVERYTHING").is_some();
+        assert!(!required, "KANAE_MOZC_LIBRARY がない");
         eprintln!("KANAE_MOZC_LIBRARY がないので飛ばす");
         return None;
     };

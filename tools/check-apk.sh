@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 使い方: tools/check-apk.sh <apk>
-# APK がリリースビルドで、ネット権限を持たず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
+# APK がリリースビルドで、権限を求めず、arm64 だけを含み、16KB ページの端末でも読めることを確かめる。
 set -euo pipefail
 apk=$(realpath "$1")
 sdk=${ANDROID_HOME:?ANDROID_HOME を設定してください}
@@ -9,7 +9,9 @@ fail() { echo "NG: $1" >&2; exit 1; }
 
 permissions=$("$tools/aapt2" dump permissions "$apk")
 echo "$permissions"
-if grep -q 'android\.permission\.INTERNET' <<<"$permissions"; then fail "INTERNET 権限がある"; fi
+# AndroidX が、アプリの中だけで使うために自分で決めて自分で持つもの。ほかは、ライブラリが足したものも含めて認めない
+own="uses-permission: name='app.kanae.ime.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
+if grep '^uses-permission' <<<"$permissions" | grep -vxF "$own"; then fail "権限を求めている"; fi
 
 if "$tools/aapt2" dump badging "$apk" | grep '^application-debuggable'; then fail "デバッグビルドになっている"; fi
 # Compose が持っている、先に機械語にしておくコードの一覧。ないと、入れた直後の描画が遅い

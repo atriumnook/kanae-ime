@@ -1,7 +1,8 @@
 //! 本物の言語モデルとつないだ試験。
 //!
 //! `native/zenz-bridge/build.sh linux` で作った .so とモデルの場所を、KANAE_ZENZ_LIBRARY と KANAE_ZENZ_MODEL に入れて動かす。
-//! なければ何も確かめずに通る。どの表記を選ぶかはモデルしだいなので、どのモデルでも守ることだけを確かめる。
+//! なければ何も確かめずに通る。CI では KANAE_TEST_EVERYTHING を入れて、なければ落とす。
+//! どの表記を選ぶかはモデルしだいなので、どのモデルでも守ることだけを確かめる。
 //! 変換の良さは examples/zenz_bench.rs で測る。
 
 use std::sync::Arc;
@@ -19,6 +20,8 @@ fn open() -> Option<Zenz> {
     let (Some(library), Some(model)) =
         (variable("KANAE_ZENZ_LIBRARY"), variable("KANAE_ZENZ_MODEL"))
     else {
+        let required = std::env::var_os("KANAE_TEST_EVERYTHING").is_some();
+        assert!(!required, "KANAE_ZENZ_LIBRARY か KANAE_ZENZ_MODEL がない");
         eprintln!("KANAE_ZENZ_LIBRARY か KANAE_ZENZ_MODEL がないので飛ばす");
         return None;
     };

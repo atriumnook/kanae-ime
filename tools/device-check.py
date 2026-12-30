@@ -240,14 +240,24 @@ def add_word():
     shown("かなえ　名詞")
 
 
+def use_buttons():
+    """3ボタンのナビゲーションに替える"""
+    shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
+    for _ in range(30):
+        if shell("settings get secure navigation_mode") == "0":
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("3ボタンのナビゲーションにならない")
+    time.sleep(5)
+
+
 def upgrade():
     """前の版での学習、登録した単語、設定が、新しい版を上書きで入れても残っている"""
     print("前の版からの更新")
     size, density = PHONE
     # ジェスチャーナビゲーションだと、一番下の「わ」のフリックがホームの操作に取られることがある
-    shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
-    time.sleep(10)
-    print("  ナビゲーション:", shell("settings get secure navigation_mode"))
+    use_buttons()
     other = "講演" if first() != "講演" else "公園"
     open_app(size, density)
     choose(other)
