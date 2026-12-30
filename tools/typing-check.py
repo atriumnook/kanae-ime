@@ -477,13 +477,14 @@ def tablet():
     size, density = d.TABLET
     # Tab S9+ と同じ3ボタンのナビゲーションにする
     import os
-    if os.environ.get("NAV") != "gesture":
-        d.use_buttons()
-    print(d.shell("am get-config | head -1; cat /proc/bus/input/devices | grep -E 'Name|Phys|Sysfs|Handlers|B: KEY'; ls -d /sys/bus/serio/devices/* /sys/bus/serio/drivers/*", check=False))
-    if os.environ.get("UNPLUG") == "yes":
-        print(d.shell("for x in /sys/bus/serio/drivers/atkbd/serio*; do basename $x > /sys/bus/serio/drivers/atkbd/unbind; done", check=False))
-        time.sleep(8)
-        print(d.shell("am get-config | head -1; dumpsys input | grep -E '^ +[0-9-]+: |KeyboardType'", check=False))
+    d.shell(f"wm size {size}; wm density {density}")
+    time.sleep(5)
+    d.use_buttons()
+    if os.environ.get("RESTART") == "yes":
+        print(d.shell("am force-stop com.google.android.apps.nexuslauncher; sleep 1; input keyevent HOME; sleep 8", check=False))
+    if os.environ.get("RESTART") == "ui":
+        print(d.shell("killall com.android.systemui; sleep 5; am force-stop com.google.android.apps.nexuslauncher; sleep 1; input keyevent HOME; sleep 10", check=False))
+    print(d.shell("am get-config | head -1; dumpsys window | grep -E 'InsetsSource .*type=(navig|mandat|tapp)|insetsSizeOverride|InsetsFrameProvider' | sort | uniq | cut -c1-600 | head -40", check=False))
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):

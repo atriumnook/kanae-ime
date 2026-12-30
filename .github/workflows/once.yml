@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         n: [1, 2]
-        kind: [{keyboard: "no", nav: buttons, unplug: "yes"}, {keyboard: "yes", nav: buttons, unplug: "yes"}, {keyboard: "no", nav: buttons, unplug: "no"}]
-    name: 外付け ${{ matrix.kind.keyboard }} / ${{ matrix.kind.nav }} / 抜く ${{ matrix.kind.unplug }} (${{ matrix.n }})
+        kind: [{tablet: "yes", restart: "no"}, {tablet: "no", restart: "yes"}, {tablet: "no", restart: "ui"}]
+    name: 初めからタブレット ${{ matrix.kind.tablet }} / 起動し直す ${{ matrix.kind.restart }} (${{ matrix.n }})
     steps:
       - uses: actions/checkout@v4
       - env:
@@ -22,8 +22,7 @@ jobs:
         run: gh run download 52690950880 -R "$GITHUB_REPOSITORY" -n kanae-apk
       - uses: ./.github/actions/emulator
         with:
-          keyboard: ${{ matrix.kind.keyboard }}
+          tablet: ${{ matrix.kind.tablet }}
       - env:
-          NAV: ${{ matrix.kind.nav }}
-          UNPLUG: ${{ matrix.kind.unplug }}
+          RESTART: ${{ matrix.kind.restart }}
         run: python3 -u tools/typing-check.py kanae.apk tablet
