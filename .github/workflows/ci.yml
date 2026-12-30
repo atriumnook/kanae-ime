@@ -403,10 +403,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # マージの条件は「テストOK」の1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない。
+  # マージの条件は「test is ok」の1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない。
   # 下書きの間は別の名前にする。GitHub は、飛ばしたものを合格と数えるので、同じ名前のまま飛ばすと条件を満たしてしまう
   verdict:
-    name: ${{ github.event.pull_request.draft && '下書きの確認' || 'テストOK' }}
+    name: ${{ github.event.pull_request.draft && '下書きの確認' || 'test is ok' }}
     if: always()
     needs: [rules, real, mutation, conversion, mozc, zenz, lint, build, emulator, device, upgrade, typing]
     runs-on: ubuntu-24.04

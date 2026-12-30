@@ -98,13 +98,13 @@ def right_answers(text):
 
 
 def jobs(_):
-    """最後の「テストOK」が、全部のジョブを待っているか。端末の試験を分けた組に、抜けがないか"""
+    """最後の「test is ok」が、全部のジョブを待っているか。端末の試験を分けた組に、抜けがないか"""
     workflow = read(".github/workflows/ci.yml")
     names = set(re.findall(r"^  ([\w-]+):$", workflow.split("\njobs:\n")[1], re.M))
     waited = re.search(r"^  verdict:\n(?:    .*\n)*?    needs: \[([^]]*)\]", workflow, re.M)
     waited = {n.strip() for n in waited[1].split(",")} if waited else set()
     if names - {"verdict"} != waited:
-        yield f"「テストOK」が待っていないジョブがある: {sorted(names - {'verdict'} ^ waited)}"
+        yield f"「test is ok」が待っていないジョブがある: {sorted(names - {'verdict'} ^ waited)}"
     for file in sorted((ROOT / ".github").rglob("*.yml")):
         if "continue-on-error" in file.read_text(encoding="utf-8"):
             yield f"{file.relative_to(ROOT)} に、落ちても通す設定 (continue-on-error) がある"
