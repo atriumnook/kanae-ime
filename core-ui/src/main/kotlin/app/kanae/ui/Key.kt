@@ -1,8 +1,6 @@
 package app.kanae.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -24,7 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -371,19 +371,33 @@ private fun PressKey(
     val order = LocalPressOrder.current
     val feedback = LocalKeyFeedback.current
     val input = Modifier.pointerInput(restartOn, order, feedback) {
-        awaitEachGesture {
-            val down = awaitFirstDown().also { it.consume() }
-            pressed = true
-            feedback.press(sound)
-            try {
-                gesture(down, order)
-            } finally {
-                pressed = false
+        awaitPointerEventScope {
+            var next: PointerInputChange? = null
+            while (true) {
+                val down = (next ?: awaitNewDown()).also { it.consume() }
+                pressed = true
+                feedback.press(sound)
+                try {
+                    gesture(down, order)
+                } finally {
+                    pressed = false
+                }
+                next = currentEvent.newDown()
             }
         }
     }
     KeyCap(description, style, pressed, onClick, input, spokenActions, modifier, content)
 }
+
+/**
+ * 次に触れた指。前の指がまだ残っていてもよい。
+ * 両手の親指で同じキーを続けて打つと、前の指を離す前に触れる。そのとき、前の指は [trackUntil] が離したことにしている
+ */
+private suspend fun AwaitPointerEventScope.awaitNewDown(): PointerInputChange {
+    while (true) awaitPointerEvent().newDown()?.let { return it }
+}
+
+private fun PointerEvent.newDown() = changes.firstOrNull { it.changedToDown() }
 
 private suspend fun AwaitPointerEventScope.repeatUntilUp(down: PointerInputChange, firstWait: Long = REPEAT_DELAY_MS, action: () -> Unit) {
     if (firstWait > 0) action()
@@ -404,7 +418,10 @@ internal suspend fun AwaitPointerEventScope.trackUntilUp(down: PointerInputChang
 /** 指が離れるか、[isDone] になるまで追う。[isDone] で終わったら null */
 private suspend fun AwaitPointerEventScope.trackUntil(down: PointerInputChange, onMove: (Offset) -> Unit, isDone: () -> Boolean): Lift? {
     while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return Lift(isUp = false)
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return Lift(isUp = false)
+        // 同じキーに次の指が触れた。前の指は、離したことにする
+        if (event.newDown() != null) return Lift(isUp = true)
         if (change.isConsumed) return Lift(isUp = false)
         val isUp = change.changedToUp()
         change.consume()

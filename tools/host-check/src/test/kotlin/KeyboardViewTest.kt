@@ -216,6 +216,27 @@ class KeyboardViewTest {
         assertEquals(wrong.joinToString("\n"), 0, wrong.size)
     }
 
+    /** 両手の親指で「はは」「いう」のように打つと、同じキーの前の指を離す前に触れることがある */
+    @Test fun `同じキーに2本目の指が重なっても、両方入る`() {
+        drive()
+        rule.onNodeWithContentDescription("あ").performTouchInput {
+            down(0, center); moveBy(0, Offset(-40f, 0f)); down(1, center); moveBy(1, Offset(0f, -20f)); up(0); moveBy(1, Offset(0f, -20f)); up(1)
+        }
+        rule.waitForIdle()
+        assertEquals("いう", sink.pending)
+        rule.onNodeWithContentDescription("濁点・半濁点・小文字").performTouchInput { down(0, center); down(1, center); up(1); up(0) }
+        rule.waitForIdle()
+        assertEquals("いゔ", sink.pending)
+        tap("あ")
+        assertEquals("いゔあ", sink.pending)
+        rule.onNodeWithContentDescription("削除").performTouchInput { down(0, center); down(1, center); up(0); up(1) }
+        rule.waitForIdle()
+        assertEquals("い", sink.pending)
+        rule.onNodeWithContentDescription("空白").performTouchInput { down(0, center); down(1, center); up(0); up(1) }
+        rule.waitForIdle()
+        assertTrue(actions.takeLast(2).all { it == KeyAction.Space })
+    }
+
     @Test fun `空白の長押しは、時間と距離の境目で切り替わる`() {
         show(KeyboardUiState())
         fun press(ms: Long, dx: Float): List<KeyAction> {
