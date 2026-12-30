@@ -449,6 +449,8 @@ def kinds():
 def tablet():
     print("タブレットの12キー")
     size, density = d.TABLET
+    # Tab S9+ と同じ3ボタンのナビゲーションにする。ジェスチャーだと、画面の下で払ったときにホームへ移ることがある
+    d.use_buttons()
 
     def twelve():
         if any(n.description == "12キーに切り替え" for n in d.screen()):
@@ -481,6 +483,8 @@ def main():
         except Exception:
             traceback.print_exc()
             d.shoot(f"failure-typing-{check.__name__}")
+            # ほかのアプリへ移ったときに、何がきっかけかを残す
+            print(d.shell("logcat -d | grep -E 'START u0|TouchInteractionService|SwipeUp' | tail -30", check=False))
             failed.append(check.__name__)
     if d.crashed():
         failed.append("クラッシュ")

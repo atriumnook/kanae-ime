@@ -290,6 +290,13 @@ jobs:
           name: ${{ needs.build.outputs.apk }}
       - uses: ./.github/actions/emulator
       - run: python3 -u tools/typing-check.py kanae.apk ${{ matrix.check }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-typing-${{ strategy.job-index }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
 
   # マージの条件はこの1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない
   verdict:
