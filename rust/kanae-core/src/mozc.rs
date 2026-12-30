@@ -159,6 +159,32 @@ fn parse_entry(field: &str) -> Option<Entry> {
     })
 }
 
+/// Mozc は「？」などの全角の英数字と記号や、数字に続く「、」「ー」を、半角にした読みで返す。打ったままの読みに戻す。
+/// ほかの字が変わっていたら、画面の文字と食い違うので使わない
+fn as_typed(mut segments: Vec<Segment>, reading: &str) -> Option<Vec<Segment>> {
+    let half = |c: char| match c {
+        '！'..='～' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        '\u{3000}' => ' ',
+        // 数字の前後では、これらも数字用の記号になる
+        'ー' | '−' => '-',
+        '、' => ',',
+        '。' => '.',
+        _ => c,
+    };
+    let mut typed = reading.chars();
+    for segment in &mut segments {
+        let own: String = typed
+            .by_ref()
+            .take(segment.reading.chars().count())
+            .collect();
+        if !own.chars().map(half).eq(segment.reading.chars().map(half)) {
+            return None;
+        }
+        segment.reading = own;
+    }
+    typed.next().is_none().then_some(segments)
+}
+
 /// NUL を含む入力は変換できない
 fn c_string(text: &str) -> Option<CString> {
     CString::new(text).ok()
@@ -180,14 +206,7 @@ impl Converter for Mozc {
                 sizes.len(),
             )
         };
-        let segments = self.take(result)?;
-        // 読みが変わっていたら、画面の文字と食い違うので使わない
-        let same = segments
-            .iter()
-            .map(|s| s.reading.as_str())
-            .collect::<String>()
-            == reading;
-        same.then_some(segments)
+        as_typed(self.take(result)?, reading)
     }
 
     fn predict(&mut self, reading: &str) -> Vec<Entry> {
@@ -279,6 +298,27 @@ impl Drop for Mozc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_width_marks_in_the_reading_are_kept_as_typed() {
+        let halved = || parse("なに\u{1F}C0\u{1D}何\u{1E}?!\u{1F}C0\u{1D}？！").unwrap();
+        let readings = |typed| {
+            as_typed(halved(), typed).map(|s| s.into_iter().map(|s| s.reading).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            readings("なに？！"),
+            Some(vec!["なに".into(), "？！".into()])
+        );
+        assert_eq!(readings("なに?！"), Some(vec!["なに".into(), "?！".into()]));
+        let number = parse("10,2.−3\u{1F}C0\u{1D}10、2。ー3").unwrap();
+        assert_eq!(
+            as_typed(number, "10、2。ー3").unwrap()[0].reading,
+            "10、2。ー3"
+        );
+        for other in ["なに？", "なに？！。", "なね？！", ""] {
+            assert_eq!(readings(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn parses_segments_and_rejects_broken_text() {

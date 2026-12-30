@@ -215,6 +215,8 @@ SENTENCES = [
     ("べんとうをたべながら どうがをみていた。", "弁当を食べながら動画を見ていた。"),
     ("そのけんは わたしからせつめいしておきます。", "その件は私から説明しておきます。"),
     ("かさをわすれたので とりにかえります。", "傘を忘れたので取りに帰ります。"),
+    ("えー！ほんとうにいくの？", "えー！本当に行くの？"),
+    ("まあ、いいけど…またこんどね〜", "まあ、いいけど…また今度ね〜"),
 ]
 PACES = {"ゆっくり": 260, "ふつう": 170, "速い": 115}
 
@@ -290,6 +292,7 @@ def live():
         time.sleep(2.5)
         got = text()[len(before):]
         good += got == want
+        assert got != sentence.replace(" ", ""), f"変換されない: {got}"
         print(f"    {'○' if got == want else '△'} {got}", flush=True)
         # 確定の直後に、間を空けずに次の文を打つ
         finger.tap("確定", 130)
@@ -354,7 +357,7 @@ def editing():
     finger.type("あいうえお", 170)
     finger.tap("確定", 200)
     finger.rest(600)
-    finger.stroke("空白", [(0, 0), (-50, 5), (-50, 5), (-33, 8)], 900, hold=480)
+    finger.stroke("空白", [(0, 0), (-50, 5), (-50, 5), (-25, 8)], 900, hold=480)
     finger.rest(400)
     finger.type("ん", 170)
     finger.tap("確定", 200)
@@ -372,15 +375,19 @@ def stolen():
     for name in ("あ", "わ", "空白", "削除", MARK, "確定"):
         x, y = finger.keys[name]
         for wait in ("0.05", "0.6"):
+            d.tap(d.key("か"))
+            time.sleep(0.5)
             before = text()
             d.shell(f"input motionevent DOWN {x} {y}; sleep {wait}; input motionevent MOVE {x} {y - 60}; input motionevent CANCEL {x} {y - 60}")
             time.sleep(0.5)
             after = text()
             if name != "削除":  # 押し続けた削除は、取り上げられる前に消してよい
                 assert after == before, f"取り上げられた {name} が効いた: {before} が {after}"
-            d.tap(d.key("か"))
+            d.tap(d.key("さ"))
             time.sleep(0.5)
-            assert text() == after + "か", f"{name} のあとのタップが抜けた: {after} が {text()}"
+            assert text() == after + "さ", f"{name} のあとのタップが抜けた: {after} が {text()}"
+            d.tap(d.key("確定"))
+            time.sleep(0.5)
 
 
 def kinds():
@@ -421,6 +428,22 @@ def kinds():
     time.sleep(1)
     print("   ", text())
     assert text() == "午後3時ok" * 2, text()
+    print("数字と読点の続き")
+    finger = fresh(*d.PHONE, 18)
+    for numbers, kana in (("10", "、"), ("11", "にち")):
+        finger.keys = japanese
+        finger.tap(KINDS, 220)
+        finger.tap(KINDS, 220)
+        finger.keys = digits
+        for c in numbers:
+            finger.tap(c, 200)
+        finger.tap(KINDS, 220)
+        finger.keys = japanese
+        finger.type(kana, 170)
+    finger.play()
+    time.sleep(2)
+    print("   ", text())
+    assert text().endswith("11日"), text()
 
 
 def tablet():

@@ -158,6 +158,13 @@ fn omitted_marks_are_looked_up_only_when_asked() {
     assert_eq!(first(s, "ありかとう"), "ありがとう");
     assert_eq!(first(s, "てんき"), "天気", "打ったとおりの語が先");
     assert_eq!(surfaces("はしる")[0], usual[0]);
+    // 「？」があっても変換する
+    kana(s, "なにがいいですか？");
+    assert_eq!(s.convert_live().composing, "何がいいですか？");
+    s.reset();
+    kana(s, "がつの10、11にち");
+    assert!(s.convert_live().composing.ends_with("11日"));
+    s.reset();
     // 打っていない濁点は、自動変換でも変換キーでも勝手に付けない。候補からは選べる
     kana(s, "だいかく");
     assert_ne!(s.convert_live().composing, "大学");
