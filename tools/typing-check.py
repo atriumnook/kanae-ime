@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """エミュレーターに入れた Kanae で、人の速さと指のぶれをまねて文を続けて打ち、欄に入った字を確かめる。
 
-使い方: tools/typing-check.py <apk>
+使い方: tools/typing-check.py <apk> [<試験の名前>...]
 device-check.py は1つずつの機能を、こちらは普段の打ち方を見る。タッチを入力デバイスへ直接書くので、root になれるエミュレーター専用。
 """
 import importlib.util
@@ -47,8 +47,20 @@ class Finger:
         block = next(b for b in re.split(r"(?=add device)", listing) if re.search(r'virtio_input_multi_touch_1"', b))
         self.device = re.search(r"(/dev/input/event\d+)", block)[1]
         self.max = [int(re.search(rf"ABS_MT_POSITION_{a}.*?max (\d+)", block)[1]) for a in "XY"]
-        port = re.search(r"Viewport INTERNAL:.*?logicalFrame=\[([^]]*)\], physicalFrame=\[([^]]*)\], deviceSize=\[([^]]*)\]", d.shell("dumpsys input"))
-        self.logical, self.physical, self.size = [[float(n) for n in g.split(",")] for g in port.groups()]
+        self.look_at_screen()
+
+    def look_at_screen(self):
+        """画面の大きさを変えているので、キーの場所を、タッチの座標へ直す式を調べる"""
+        lines = [line for line in d.shell("dumpsys input").splitlines() if "Viewport INTERNAL" in line]
+        for line in lines:
+            found = re.search(r"orientation=(\d).*?logicalFrame=\[([^]]*)\], physicalFrame=\[([^]]*)\], deviceSize=\[([^]]*)\]", line)
+            if not found:
+                continue
+            self.turned = int(found[1])
+            self.logical, self.physical, self.size = [[float(n) for n in g.split(",")] for g in found.groups()[1:]]
+            if self.logical[2] > 0 and self.size[0] > 0 and self.turned in (0, 1):
+                return
+        raise AssertionError(f"画面の座標がわからない: {lines}")
 
     def learn(self):
         """いま出ているキーの場所を覚える"""
@@ -59,8 +71,11 @@ class Finger:
         for i in (0, 1):
             low, high = self.logical[i], self.logical[i + 2]
             at = (point[i] - low) / (high - low) * (self.physical[i + 2] - self.physical[i]) + self.physical[i]
-            out.append(round(at / self.size[i] * self.max[i]))
-        return out
+            out.append(at / self.size[i])
+        # 横向きでも、タッチは縦のままの座標で届く
+        if self.turned == 1:
+            out = [1 - out[1], out[0]]
+        return [round(a * m) for a, m in zip(out, self.max)]
 
     def stroke(self, key, path, ms, hold=0.0):
         """key から始めて path(中心からの距離、dp) を ms かけてなぞる。hold ミリ秒は、動かす前に止める"""
@@ -216,14 +231,12 @@ def distance(a, b):
     return row[-1]
 
 
-def readings(size=d.PHONE[0], density=d.PHONE[1], landscape=False, paces=PACES, prepare=lambda: None):
+def readings(size=d.PHONE[0], density=d.PHONE[1], landscape=False, paces=PACES, ways=(False, True)):
     """打った読みが、そのまま入るか。カタカナにして確かめる"""
     wrong = []
-    for by_flick in (False, True):
+    for by_flick in ways:
         for name, pace in paces.items():
             finger = fresh(size, density, len(name) * 100 + by_flick, landscape)
-            prepare()
-            finger.learn()
             typed = missed = 0
             for sentence, _ in SENTENCES:
                 want = katakana(sentence.replace(" ", ""))
@@ -248,8 +261,14 @@ def readings(size=d.PHONE[0], density=d.PHONE[1], landscape=False, paces=PACES, 
 
 
 def reading():
-    print("続けて打った読み")
-    wrong = readings()
+    print("続けて打った読み (゛゜小のキー)")
+    wrong = readings(ways=[False])
+    assert not wrong, f"{len(wrong)}文で、打った字と違う"
+
+
+def returning():
+    print("続けて打った読み (払って戻す濁点)")
+    wrong = readings(ways=[True])
     assert not wrong, f"{len(wrong)}文で、打った字と違う"
 
 
@@ -407,7 +426,9 @@ def main():
     d.settle()
     d.shell("logcat -c")
     failed = []
-    for check in (reading, live, editing, kinds, tablet):
+    for check in (reading, returning, live, editing, kinds, tablet):
+        if len(sys.argv) > 2 and check.__name__ not in sys.argv[2:]:
+            continue
         try:
             check()
         except Exception:

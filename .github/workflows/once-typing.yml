@@ -9,11 +9,15 @@ permissions:
 jobs:
   typing:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [reading, returning, live editing kinds, tablet]
     timeout-minutes: 60
     env:
       IMAGE: system-images;android-34;google_apis;x86_64
       ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
-      APK_RUN: "52641181159"
+      APK_RUN: "52643202453"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -43,4 +47,4 @@ jobs:
             sleep 5
           done
           tail -50 emulator.log; exit 1
-      - run: python3 -u tools/typing-check.py kanae.apk
+      - run: python3 -u tools/typing-check.py kanae.apk ${{ matrix.check }}
