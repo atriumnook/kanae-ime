@@ -1,0 +1,13 @@
+name: カーソルの動きを一度だけ数える
+on: { push: { branches: [claude/project-thread-2syjj0] } }
+permissions: { contents: read, actions: read }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download 52724579506 -R "$GITHUB_REPOSITORY" -n kanae-apk -D .
+      - uses: ./.github/actions/emulator
+      - run: python3 -u tools/experiment.py
