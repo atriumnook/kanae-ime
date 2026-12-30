@@ -36,8 +36,8 @@ internal fun ClipPanel(state: KeyboardUiState, onAction: (KeyAction) -> Unit, he
 
 @Composable
 internal fun ClipList(state: KeyboardUiState, onAction: (KeyAction) -> Unit, modifier: Modifier) = LazyColumn(modifier) {
-    item { Heading("コピーした文") }
-    if (state.clips.isEmpty()) item { Note("コピーした文はありません") }
+    item { Heading("クリップボード") }
+    if (state.clips.isEmpty()) item { Note("クリップボードは空です") }
     items(state.clips) { text ->
         TextRow(text, onAction) {
             BarButton(KeyIcon.PIN, "定型文にする") { onAction(KeyAction.KeepClip(text)) }

@@ -91,6 +91,10 @@ class SettingsActions(
     val openLayouts: () -> Unit = {},
     val clearLearning: () -> Unit = {},
     val readSpeed: () -> Unit = {},
+    /** 入力の遅延のほかに、AI変換の時間、メモリ、電池も写す */
+    val copySpeed: () -> Unit = {},
+    /** 消して、ここから測り直す */
+    val clearSpeed: () -> Unit = {},
     val copyCrashes: () -> Unit = {},
     val clearCrashes: () -> Unit = {},
 )
@@ -101,8 +105,18 @@ private enum class Tab(val label: String, /** 下に入力欄を置き、打ち�
 
 /** 設定。タブは1階層で、キーボードに効くものは打ちながら変えられる。 */
 @Composable
-fun SettingsScreen(settings: AppSettings, change: (AppSettings) -> Unit, status: SettingsStatus, actions: SettingsActions, modifier: Modifier = Modifier) {
-    var tab by rememberSaveable { mutableStateOf(Tab.KEYS) }
+fun SettingsScreen(
+    settings: AppSettings,
+    change: (AppSettings) -> Unit,
+    status: SettingsStatus,
+    actions: SettingsActions,
+    modifier: Modifier = Modifier,
+    /** 増えるたびに、テーマのあるタブを開く */
+    themeRequests: Int = 0,
+) {
+    var tab by rememberSaveable { mutableStateOf(if (themeRequests > 0) Tab.LOOK else Tab.KEYS) }
+    var served by remember { mutableStateOf(themeRequests) }
+    if (served != themeRequests) { served = themeRequests; tab = Tab.LOOK }
     // 画面を回しても保存しない。打った文を状態の保存先に残さないため
     var trial by remember { mutableStateOf("") }
     // 自分で閉じたあとは、タブを替えても開かない
@@ -176,7 +190,7 @@ private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit, i
     }
     if (isDocked) {
         if (!kinds.japanese || !kinds.latin) {
-            LineChoiceRow("12キーの位置", listOf(Hand.LEFT to "左", Hand.BOTH to "中央", Hand.RIGHT to "右"), typing.hand) { change(typing.copy(hand = it)) }
+            ChoiceRow("12キーの配置", listOf(false to "机に置く", true to "両手持ち"), typing.tabletHold) { change(typing.copy(tabletHold = it)) }
         }
         if (kinds.japanese || kinds.latin) ChoiceRow(
             "QWERTYの分割", listOf(SplitMode.LANDSCAPE to "横画面のみ", SplitMode.ALWAYS to "常に分割", SplitMode.NEVER to "オフ"), typing.split,
@@ -185,12 +199,14 @@ private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit, i
     if (isTablet) Note("フローティング中の種類は、別に保存されます。")
     SectionTitle("表示と操作")
     SwitchRow("フリックガイド", typing.flickGuide, "キーの上下左右に文字を表示") { change(typing.copy(flickGuide = it)) }
+    SwitchRow("入力中もメニューを表示", typing.menuWhileTyping, "候補の左にツールのボタンを出す") { change(typing.copy(menuWhileTyping = it)) }
     StepRow("キーの高さ", typing.heightPercent, TypingSettings.HEIGHT_RANGE, 5, { "$it%" }) { change(typing.copy(heightPercent = it)) }
     StepRow("キーの角の丸み", typing.radiusDp, TypingSettings.RADIUS_RANGE, 3) { change(typing.copy(radiusDp = it)) }
     if (!isTablet) ChoiceRow("片手モード", listOf(Hand.BOTH to "オフ", Hand.LEFT to "左", Hand.RIGHT to "右"), typing.hand) { change(typing.copy(hand = it)) }
     StepRow(
         "フリック感度", SENSITIVITY.indices.minBy { abs(SENSITIVITY[it].first - typing.flickDp) }, SENSITIVITY.indices, show = { SENSITIVITY[it].second },
     ) { change(typing.copy(flickDp = SENSITIVITY[it].first)) }
+    SwitchRow("フリックで濁点・小文字", typing.flickMarks, "フリックして戻すか、直角に曲げて入力") { change(typing.copy(flickMarks = it)) }
     SwitchRow("トグル入力", typing.multiTap, "同じキーを続けて押して文字を切り替える") { change(typing.copy(multiTap = it)) }
     SwitchRow("長押しで記号を入力", typing.holdSymbols, "QWERTYキーボードのみ") { change(typing.copy(holdSymbols = it)) }
     SwitchRow("振動", typing.haptics) { change(typing.copy(haptics = it)) }
@@ -263,6 +279,10 @@ private fun OtherItems(typing: TypingSettings, change: (TypingSettings) -> Unit,
     val speed = status.speed
     PlainRow("入力の遅延", if (speed == null) "計測データなし" else "中央値 ${speed.median} ms、95% ${speed.slow} ms(直近${speed.count}回)") {
         TextButton(actions.readSpeed) { Text("更新") }
+    }
+    PlainRow("計測結果", "入力内容は含まれません") {
+        TextButton(actions.copySpeed) { Text("コピー") }
+        TextButton(actions.clearSpeed) { Text("リセット") }
     }
     PlainRow("クラッシュログ", "${status.crashes}件(入力内容は含まれません)") {
         if (status.crashes > 0) {

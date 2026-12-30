@@ -2,6 +2,7 @@ package app.kanae.ime.android
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -35,13 +36,17 @@ class SettingsActivity : ComponentActivity() {
     /** 打鍵の設定はキーボードの側からも変わるので、ここの [AppSettings.typing] は使わない */
     private var others by mutableStateOf(AppSettings())
     private var readiness by mutableStateOf(Readiness.IN_USE)
-    private var speed by mutableStateOf(KanaeInputMethodService.keyTimer.summary())
+    private var speed by mutableStateOf(Measurement.log.touch.summary())
     private var crashes by mutableIntStateOf(0)
+    /** ツールの「テーマ」から開いた回数。開いたままの画面でも、押すたびに外観へ移る */
+    private var themeRequests by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         refresh()
+        // 画面を回して作り直したときは、見ていたタブのままにする
+        if (savedInstanceState == null) take(intent)
         val actions = SettingsActions(
             getReady = ::getReady,
             openDictionary = { startActivity(DictionaryActivity.intent(this)) },
@@ -50,21 +55,27 @@ class SettingsActivity : ComponentActivity() {
                 SharedEngine.get(this).clearLearning()
                 preferences.recentSymbols = emptyList()
             },
-            readSpeed = { speed = KanaeInputMethodService.keyTimer.summary() },
-            copyCrashes = {
-                getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("Kanae", Troubles.read(this).joinToString("\n\n")))
-            },
+            readSpeed = { speed = Measurement.log.touch.summary() },
+            copySpeed = { copy(Measurement.report(this)) },
+            clearSpeed = { Measurement.restart(this); speed = null },
+            copyCrashes = { copy(Troubles.read(this).joinToString("\n\n")) },
             clearCrashes = { Troubles.clear(this); crashes = Troubles.read(this).size },
         )
         setContent {
             KanaeTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    SettingsScreen(others.copy(typing = preferences.typing), ::change, status(), actions, Modifier.safeDrawingPadding())
+                    SettingsScreen(others.copy(typing = preferences.typing), ::change, status(), actions, Modifier.safeDrawingPadding(), themeRequests)
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent) { if (intent.getBooleanExtra(THEME, false)) themeRequests++ }
 
     override fun onResume() {
         super.onResume()
@@ -77,10 +88,14 @@ class SettingsActivity : ComponentActivity() {
         if (hasFocus) refresh()
     }
 
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Kanae", text))
+    }
+
     private fun refresh() {
         others = preferences.settings
         readiness = checkReadiness()
-        speed = KanaeInputMethodService.keyTimer.summary()
+        speed = Measurement.log.touch.summary()
         crashes = Troubles.read(this).size
     }
 
@@ -119,8 +134,11 @@ class SettingsActivity : ComponentActivity() {
         else getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
     }
 
-    private companion object {
+    companion object {
         /** これより低い画面では、キーボードを出すと設定がほとんど見えない */
-        const val TALL_DP = 600
+        private const val TALL_DP = 600
+        private const val THEME = "theme"
+
+        fun themeIntent(context: Context) = Intent(context, SettingsActivity::class.java).putExtra(THEME, true)
     }
 }

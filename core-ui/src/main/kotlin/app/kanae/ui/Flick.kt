@@ -32,6 +32,47 @@ private val CYCLES = mapOf(
     "あ" to "あいうえおぁぃぅぇぉ", "た" to "たちつてとっ", "や" to "やゆよゃゅょ", "わ" to "わをんーゎ〜",
 ).mapValues { (_, kana) -> kana.map(Char::toString) }
 
+/** 濁点か小文字にした字。なければ元の字 */
+internal fun marked(kana: String): String = MARKS[kana] ?: kana
+
+private val MARKS = "あぁいぃうぅえぇおぉかがきぎくぐけげこごさざしじすずせぜそぞただちぢつってでとどはばひびふぶへべほぼやゃゆゅよょわゎ"
+    .chunked(2).associate { it.take(1) to it.drop(1) }
+
+/**
+ * 指の動きから、入る字を決める。
+ * [marks] なら、払ってから元へ戻すと中央の字を、払ってから直角に曲げると払った字を、濁点か小文字にする。
+ */
+internal class FlickTrace(private val threshold: Float, private val marks: Boolean) {
+    private var direction: Direction? = null
+    /** 払った向きへ、いちばん遠くまで進んだ距離 */
+    private var peak = 0f
+    /** まっすぐ払っていた間の位置。払った向きと、それに直角な向き */
+    private val straight = mutableListOf<Pair<Float, Float>>()
+
+    fun text(key: FlickKey, dx: Float, dy: Float): String {
+        val now = flickDirection(dx, dy, threshold)
+        val first = direction ?: now?.also { direction = it } ?: return key.center
+        val along = when (first) { Direction.LEFT -> -dx; Direction.RIGHT -> dx; Direction.UP -> -dy; Direction.DOWN -> dy }
+        val across = if (first == Direction.LEFT || first == Direction.RIGHT) dy else dx
+        peak = maxOf(peak, along)
+        // 離すときに指が少し戻って、しきい値を割っても、払ったことにする
+        val settled = now ?: first.takeIf { along > peak * 0.5f }
+        // タップの指が少しぶれて戻っただけなら、濁らせない
+        if (!marks || peak < threshold * 1.5f) return key.resolve(settled)
+        // 押した所まできっちり戻さなくても、戻したとみなす。行き過ぎてもよい
+        if (along <= maxOf(threshold * 0.5f, peak * 0.4f) && abs(across) <= maxOf(threshold, peak * 0.6f)) return marked(key.center)
+        if (isBent(along, across)) return marked(key.resolve(first))
+        if (along >= threshold && abs(across) <= along * 0.5f) straight += along to across
+        return key.resolve(now ?: first)
+    }
+
+    /** まっすぐ払っていた所のどこかから、ほぼ直角に曲がった。斜めや弓なりに払っただけなら false */
+    private fun isBent(along: Float, across: Float) = straight.any { (a, c) ->
+        val turned = abs(across - c)
+        turned >= threshold * 1.3f && abs(along - a) <= turned * 0.5f
+    }
+}
+
 /** 同じキーを続けて押したかを見て、次に出す字を決める。 */
 class MultiTap(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private var key: FlickKey? = null

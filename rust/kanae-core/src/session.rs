@@ -1,5 +1,6 @@
 //! 入力状態機械。未確定文字列、変換、候補、選択を1か所で持つ。
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::converter::{CandidateKind, Converter, ConverterKind, Entry, Segment, UserWord};
@@ -11,6 +12,9 @@ use crate::mozc::{Mozc, MozcError};
 use crate::romaji::{RomajiResult, RomajiRule, Table, convert, parse};
 use crate::supplement::Supplement;
 use crate::zenz::{Draft, DraftSegment};
+
+#[cfg(test)]
+mod learning_tests;
 
 /// これより長い読みは、予測、学習、自動変換に渡さない。打鍵を待たせないため
 const MAX_LIVE_CHARS: usize = 60;
@@ -61,6 +65,7 @@ pub struct SessionUpdate {
     pub is_refined: bool,
     pub segments: Vec<SegmentView>,
     pub can_undo_segments: bool,
+    pub caret: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,8 +111,6 @@ struct Core {
     pins: Vec<Pin>,
     /// 登録した単語の、読みと表記
     own_words: Vec<(String, String)>,
-    /// 登録した単語のうち、英字のもの
-    own_english: Vec<String>,
     /// 操作のたびに増える。写しを取ったときから変わっていないかを見分ける
     generation: u64,
     /// いま打っている分について、文脈から選び直した文節の読みと表記
@@ -118,6 +121,8 @@ struct Core {
     stays: bool,
     /// エンジンが最後に変換したのは、いま見せているものではない
     is_engine_ahead: bool,
+    /// 濁点と小文字を省いた読みでも引く
+    is_loose: bool,
 }
 
 /// 確定する前の状態。候補はエンジンが確定を境に忘れるので、読みと選んでいた表記だけを残す
@@ -140,7 +145,13 @@ struct BeforeConversion {
 struct Text {
     kana: String,
     ascii: String,
+    /// カーソルを途中へ動かしたときの、カーソルより後ろの読み。末尾にあれば空
+    after: String,
     table: Arc<Table>,
+    /// 登録した単語のうち、英字のもの
+    own_english: Arc<[String]>,
+    /// 最後に判定した `kana` と `ascii` と、その結果。1打ごとに何度も聞かれるので覚えておく
+    judged: RefCell<Option<(String, String, LanguageGuess)>>,
 }
 
 enum View {
@@ -203,12 +214,12 @@ impl InputSession {
                 phrases: Vec::new(),
                 pins: Vec::new(),
                 own_words: Vec::new(),
-                own_english: Vec::new(),
                 generation: 0,
                 refined: Vec::new(),
                 history: Vec::new(),
                 stays: false,
                 is_engine_ahead: false,
+                is_loose: false,
             }),
         }
     }
@@ -248,6 +259,17 @@ impl InputSession {
             return core.update(String::new());
         }
         core.edit(Text::pop)
+    }
+
+    pub fn move_caret(&self, by: i32) -> SessionUpdate {
+        let mut core = self.lock();
+        if !matches!(core.view, View::Converting { .. }) && !core.text.is_english() {
+            // 変換した表記の途中には入れないので、読みに戻して見せる
+            core.back_to_reading();
+            core.text.move_caret(by);
+            core.offers = core.build_offers();
+        }
+        core.update(String::new())
     }
 
     pub fn next_candidate(&self) -> SessionUpdate {
@@ -444,9 +466,15 @@ impl InputSession {
         let Some(entry) = core.offers.get(index).cloned() else {
             return core.update(String::new());
         };
+        core.text.join();
         let reading = core.text.reading();
         let before = core.snapshot();
-        core.just_committed = entry.kind != CandidateKind::Phrase;
+        // 間違えた綴りの読みは覚えない。綴りのまま選んだなら、間違いではなく知らない英単語
+        core.just_committed = match entry.kind {
+            CandidateKind::Phrase => false,
+            CandidateKind::Raw => true,
+            _ => !core.is_mistyped(),
+        };
         match entry.id {
             _ if !core.just_committed => core.converter.reset_context(),
             Some(id) => core.converter.commit_prediction(id),
@@ -514,11 +542,12 @@ impl InputSession {
             .iter()
             .map(|w| (w.reading.clone(), w.surface.clone()))
             .collect();
-        core.own_english = words
+        core.text.own_english = words
             .iter()
             .map(|w| w.surface.clone())
             .filter(|s| s.chars().all(|c| c.is_ascii_graphic()))
             .collect();
+        core.text.judged.take();
         core.converter.set_words(&words) as u32
     }
 
@@ -556,7 +585,7 @@ impl InputSession {
     }
 
     pub fn suggest_english(&self, word: String) -> Vec<Candidate> {
-        candidates(&english::suggest(&word, &self.lock().own_english), &[])
+        candidates(&english::suggest(&word, &self.lock().text.own_english), &[])
     }
 
     pub fn set_romaji_rules(&self, rules: Vec<RomajiRule>) {
@@ -566,6 +595,7 @@ impl InputSession {
         } else {
             Arc::new(Table::new(&rules))
         };
+        core.text.judged.take();
     }
 
     pub fn set_live(&self, settings: LiveSettings) {
@@ -577,7 +607,9 @@ impl InputSession {
     }
 
     pub fn set_loose(&self, is_loose: bool) {
-        self.lock().converter.set_loose(is_loose);
+        let mut core = self.lock();
+        core.is_loose = is_loose;
+        core.converter.set_loose(is_loose);
     }
 
     pub fn undo_learning(&self) -> bool {
@@ -626,7 +658,9 @@ impl Core {
     }
 
     fn clear(&mut self) {
-        self.text = Text::new(self.text.table.clone());
+        self.text.kana.clear();
+        self.text.ascii.clear();
+        self.text.after.clear();
         self.view = View::Typing;
         self.offers.clear();
         self.live_held = false;
@@ -646,8 +680,10 @@ impl Core {
 
     /// 見えているとおりに確定し、確定した文字列を返す
     fn finish(&mut self) -> String {
+        self.text.join();
         let tail = self.live_tail();
         let before = self.snapshot();
+        let is_mistyped = self.is_mistyped();
         let committed = match std::mem::replace(&mut self.view, View::Typing) {
             View::Converting { conversion, .. } => {
                 let text = conversion.text();
@@ -658,7 +694,7 @@ impl Core {
                 self.teach_conversion(&conversion);
                 self.text.fold_ascii();
                 let tail = self.text.kana[conversion.reading.len()..].to_string();
-                if !tail.is_empty() {
+                if !tail.is_empty() && !is_mistyped {
                     self.teach(&tail, &tail, true);
                 }
                 conversion.text() + &tail
@@ -667,13 +703,16 @@ impl Core {
                 let kana = !self.text.is_english();
                 self.text.fold_ascii();
                 let text = std::mem::take(&mut self.text.kana);
-                self.just_committed = kana && !text.is_empty();
+                self.just_committed = kana && !text.is_empty() && !is_mistyped;
                 if self.just_committed {
                     self.teach(&text, &text, false);
                 }
                 text
             }
         };
+        if is_mistyped {
+            self.converter.reset_context();
+        }
         self.clear();
         if !committed.is_empty() {
             self.before_commit = Some(before);
@@ -702,7 +741,8 @@ impl Core {
     }
 
     fn restore(&mut self, before: Before) {
-        self.text = before.text;
+        self.text.kana = before.text.kana;
+        self.text.ascii = before.text.ascii;
         self.offers = self.build_offers();
         // 戻した表記を直すためなので、次に打つまで自動で変換し直さない
         self.live_held = true;
@@ -782,7 +822,18 @@ impl Core {
         }
     }
 
+    /// 打ち間違えて、読めない綴りが日本語の中に残っているか。変換し直している文字列に初めからある英字は、間違いではない
+    fn is_mistyped(&self) -> bool {
+        let letters = |text: &str| text.chars().filter(char::is_ascii_alphabetic).count();
+        let original = self.origin.as_deref().map_or(0, letters);
+        !self.text.is_english() && letters(&self.text.reading()) > original
+    }
+
     fn teach_conversion(&mut self, conversion: &Conversion) {
+        // 間違えた綴りの読みは覚えない
+        if self.is_mistyped() {
+            return;
+        }
         if conversion
             .segments
             .iter()
@@ -840,6 +891,7 @@ impl Core {
     }
 
     fn start_conversion(&mut self) {
+        self.text.join();
         let reading = self.text.reading();
         if reading.is_empty() {
             return;
@@ -915,10 +967,38 @@ impl Core {
     fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
         self.is_engine_ahead = false;
         let mut segments = self.converter.convert(reading, sizes)?;
+        if self.is_loose && segments.iter().any(is_guess) {
+            segments = self.convert_as_typed(reading, sizes).unwrap_or(segments);
+        }
         let is_whole = segments.len() == 1;
         for Segment { reading, entries } in &mut segments {
             self.supplement.add(reading, is_whole, entries);
             self.add_pins(reading, entries);
+        }
+        Some(segments)
+    }
+
+    /// 打っていない濁点や小文字が勝手に付かないよう、区切りと1番目は打ったとおりの読みで決め、
+    /// 省いたとみなした語は2番目からに回す
+    fn convert_as_typed(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+        self.converter.set_loose(false);
+        let typed = self.converter.convert(reading, sizes);
+        self.converter.set_loose(true);
+        let typed = typed?;
+        let sizes: Vec<_> = typed.iter().map(|s| s.reading.chars().count()).collect();
+        // 確定で使う番号は最後の変換のものなので、省いた読みの語も入る変換をあとにする
+        let mut segments = self.converter.convert(reading, &bytes(&sizes)?)?;
+        if segments.len() != typed.len() {
+            return None;
+        }
+        for (segment, typed) in segments.iter_mut().zip(typed) {
+            let first = typed.entries.into_iter().next()?;
+            let entries = &mut segment.entries;
+            let first = match entries.iter().position(|e| e.surface == first.surface) {
+                Some(at) => entries.remove(at),
+                None => Entry { id: None, ..first },
+            };
+            entries.insert(0, first);
         }
         Some(segments)
     }
@@ -1074,6 +1154,7 @@ impl Core {
     }
 
     fn transliterate(&mut self, form: Form) {
+        self.text.join();
         let reading = self.text.reading();
         let chars = reading.chars().count();
         if chars == 0 {
@@ -1131,6 +1212,7 @@ impl Core {
             && !self.live_held
             && !matches!(self.view, View::Converting { .. })
             && !self.text.is_english()
+            && self.text.after.is_empty()
             && (self.live.min_chars.max(1) as usize..=MAX_LIVE_CHARS).contains(&chars)
     }
 
@@ -1142,9 +1224,9 @@ impl Core {
         }
         if self.text.is_english() {
             let raw = self.text.raw();
-            out = english::suggest(&raw, &self.own_english);
+            out = english::suggest(&raw, &self.text.own_english);
             out.insert(0, Entry::own(raw, CandidateKind::Raw));
-            if parse(&self.text.table, &self.text.ascii).unreadable {
+            if self.text.unreadable() > 0 {
                 self.add_phrases(&reading, &mut out);
                 self.add_pins(&reading, &mut out);
                 return out;
@@ -1163,10 +1245,11 @@ impl Core {
             let hiragana = Entry::own(reading.clone(), CandidateKind::Hiragana);
             out.insert(out.len().min(HIRAGANA_POSITION), hiragana);
         }
-        // 「take」のように、日本語としても英単語としても読める綴りは、英字も見える所に出す
+        // 「take」のように、日本語としても英単語としても読める綴りは、英字も見える所に出す。
+        // 読めない綴りが混じっているときも、知らない英単語かもしれないので同じ
         let raw = self.text.raw();
-        if self.text.kana.is_empty() && raw.len() > 2 && english::is_word(&raw) && !has(&out, &raw)
-        {
+        let may_be_english = english::is_word(&raw) || self.text.unreadable() > 0;
+        if self.text.kana.is_empty() && raw.len() > 2 && may_be_english && !has(&out, &raw) {
             let at = out.len().min(HIRAGANA_POSITION + 1);
             out.insert(at, Entry::own(raw.clone(), CandidateKind::Raw));
         }
@@ -1227,6 +1310,8 @@ impl Core {
             is_refined: false,
             segments: self.segments().map_or(Vec::new(), |c| views(&c.segments)),
             can_undo_segments: !self.history.is_empty(),
+            caret: (!self.text.after.is_empty())
+                .then(|| self.text.before_caret().encode_utf16().count() as u32),
         };
         let (reading, entries) = self.shown();
         update.candidates = candidates(entries, &self.pinned(&reading));
@@ -1320,12 +1405,34 @@ impl Text {
         Self {
             kana: String::new(),
             ascii: String::new(),
+            after: String::new(),
             table,
+            own_english: Arc::new([]),
+            judged: RefCell::new(None),
         }
     }
 
     fn guess(&self) -> LanguageGuess {
-        guess(&self.table, &self.ascii)
+        // カーソルを動かせるのは、日本語として読めているときだけ
+        if !self.after.is_empty() {
+            return LanguageGuess::Japanese;
+        }
+        let mut judged = self.judged.borrow_mut();
+        if let Some((kana, ascii, language)) = &*judged
+            // 試験なし: 覚えた結果を使うかどうかだけの違いで、答えは同じ。速さのためにある
+            && *kana == self.kana
+            && *ascii == self.ascii
+        {
+            return *language;
+        }
+        let language = guess(&self.table, &self.own_english, &self.kana, &self.ascii);
+        *judged = Some((self.kana.clone(), self.ascii.clone(), language));
+        language
+    }
+
+    /// ローマ字として読めない英字の数
+    fn unreadable(&self) -> usize {
+        parse(&self.table, &self.ascii).unreadable
     }
 
     /// 綴りを読む。`finalize` なら、打ちかけの末尾も決める
@@ -1354,6 +1461,22 @@ impl Text {
         } else {
             self.ascii.pop();
         }
+        self.reopen();
+    }
+
+    /// カーソルのすぐ前に、読めずに残った英字があれば打ちかけに戻し、続きを打てば読めるようにする
+    fn reopen(&mut self) {
+        if self.ascii.is_empty() {
+            let is_letter = |c: char| c.is_ascii_alphabetic();
+            let at = self.kana.trim_end_matches(is_letter).len();
+            let shown = self.kana.clone();
+            self.ascii = self.kana.split_off(at);
+            // 変換し直している「sushi」などの英字は、かなに読み替えない
+            if self.before_caret() != shown {
+                self.kana = shown;
+                self.ascii.clear();
+            }
+        }
     }
 
     fn fold_ascii(&mut self) {
@@ -1366,24 +1489,54 @@ impl Text {
         self.ascii.clear();
     }
 
+    /// カーソルを末尾に戻し、後ろの読みとつなぐ
+    fn join(&mut self) {
+        if !self.after.is_empty() {
+            self.fold_ascii();
+            self.kana.push_str(&std::mem::take(&mut self.after));
+        }
+    }
+
+    /// 読みの中で、カーソルを `by` 文字動かす。端では止まる
+    fn move_caret(&mut self, by: i32) {
+        self.fold_ascii();
+        for _ in 0..by.unsigned_abs() {
+            // 試験なし: 0 ならここへ来ないので、0 を含めても同じ
+            let moved = if by < 0 {
+                self.kana.pop().map(|c| self.after.insert(0, c))
+            } else {
+                (!self.after.is_empty()).then(|| self.kana.push(self.after.remove(0)))
+            };
+            if moved.is_none() {
+                break;
+            }
+        }
+        self.reopen();
+    }
+
     /// 打ったままの綴り
     fn raw(&self) -> String {
-        format!("{}{}", self.kana, self.ascii)
+        format!("{}{}{}", self.kana, self.ascii, self.after)
     }
 
     /// 確定したときのかな読み
     fn reading(&self) -> String {
-        self.kana.clone() + &self.read(true).kana
+        self.kana.clone() + &self.read(true).kana + &self.after
     }
 
-    /// まだかなにできない末尾を除いた読み
+    /// カーソルより前の、まだかなにできない末尾を除いた読み
     fn settled(&self) -> String {
         self.kana.clone() + &self.read(false).kana
     }
 
     fn unconverted(&self) -> String {
+        self.before_caret() + &self.after
+    }
+
+    /// カーソルより前の、画面に見せている文字
+    fn before_caret(&self) -> String {
         if self.is_english() {
-            self.raw()
+            self.kana.clone() + &self.ascii
         } else {
             self.settled() + &self.read(false).pending
         }
@@ -1444,6 +1597,12 @@ fn utf16_len(choices: &[Choice]) -> u32 {
 }
 
 /// 濁点・半濁点・小文字キー。標準的なフリック入力と同じ順に巡回する。
+/// 打ったとおりの読みではない語が、1番目に来ている
+fn is_guess(segment: &Segment) -> bool {
+    let first = segment.entries.first();
+    first.is_some_and(|e| e.kind == CandidateKind::Correction)
+}
+
 fn next_modified(c: char) -> char {
     const CYCLES: &[&str] = &[
         "かが",
@@ -1486,4 +1645,159 @@ fn next_modified(c: char) -> char {
             })
         })
         .unwrap_or(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「だいかく」を、省いた読みでも引くなら「大学」、引かないなら「大」「角」と変換する
+    #[derive(Default)]
+    struct Fake {
+        is_loose: bool,
+        committed: Arc<Mutex<Vec<i32>>>,
+        taught: Arc<Mutex<Vec<String>>>,
+        conversions: Arc<Mutex<usize>>,
+    }
+
+    fn entry(id: i32, surface: &str, kind: CandidateKind) -> Entry {
+        Entry {
+            id: Some(id),
+            ..Entry::own(surface, kind)
+        }
+    }
+
+    impl Converter for Fake {
+        fn kind(&self) -> ConverterKind {
+            ConverterKind::Mozc
+        }
+        fn convert(&mut self, reading: &str, sizes: &[u8]) -> Option<Vec<Segment>> {
+            use CandidateKind::{Correction, Dictionary};
+            *self.conversions.lock().unwrap() += 1;
+            let segment = |reading: &str, entries| Segment {
+                reading: reading.into(),
+                entries,
+            };
+            match reading {
+                "だいかく" => {}
+                // 省いた読みでも引くと、打ったとおりの語が候補からあふれる
+                "かき" => {
+                    let entry = match self.is_loose {
+                        true => entry(0, "鍵", Correction),
+                        false => entry(7, "柿", Dictionary),
+                    };
+                    return Some(vec![segment(reading, vec![entry])]);
+                }
+                // 省いた読みでは引かなくても、よくある読み間違いは直して出す
+                "ふいんき" => {
+                    return Some(vec![segment(reading, vec![entry(0, "雰囲気", Correction)])]);
+                }
+                _ => return Some(vec![segment(reading, vec![entry(0, "語", Dictionary)])]),
+            }
+            Some(match (self.is_loose, sizes) {
+                (true, []) => vec![segment(reading, vec![entry(0, "大学", Correction)])],
+                (true, _) => vec![
+                    segment("だい", vec![entry(0, "大", Dictionary)]),
+                    segment(
+                        "かく",
+                        vec![entry(0, "学", Correction), entry(1, "角", Dictionary)],
+                    ),
+                ],
+                (false, _) => vec![
+                    segment("だい", vec![entry(0, "大", Dictionary)]),
+                    segment("かく", vec![entry(0, "角", Dictionary)]),
+                ],
+            })
+        }
+        fn predict(&mut self, _: &str) -> Vec<Entry> {
+            Vec::new()
+        }
+        fn commit_conversion(&mut self, ids: &[i32]) {
+            *self.committed.lock().unwrap() = ids.to_vec();
+        }
+        fn commit_prediction(&mut self, _: i32) {}
+        fn commit_text(&mut self, reading: &str, text: &str, _: bool) {
+            self.taught
+                .lock()
+                .unwrap()
+                .push(format!("{reading}={text}"));
+        }
+        fn undo_learning(&mut self) {}
+        fn forget(&mut self, _: &str, _: &str) {}
+        fn set_words(&mut self, _: &[UserWord]) -> usize {
+            0
+        }
+        fn reading_of(&mut self, _: &str) -> Option<String> {
+            None
+        }
+        fn reset_context(&mut self) {}
+        fn set_private(&mut self, _: bool) {}
+        fn set_loose(&mut self, is_loose: bool) {
+            self.is_loose = is_loose;
+        }
+        fn save(&mut self) {}
+        fn clear_learning(&mut self) {}
+    }
+
+    fn convert(s: &InputSession, reading: &str) -> SessionUpdate {
+        s.reset();
+        for c in reading.chars() {
+            s.input_kana(c.into());
+        }
+        s.next_candidate()
+    }
+
+    #[test]
+    fn a_word_missing_from_the_loose_candidates_is_learned_by_its_text() {
+        let fake = Fake::default();
+        let (committed, taught) = (fake.committed.clone(), fake.taught.clone());
+        let s = InputSession::with(Box::new(fake));
+        s.set_loose(true);
+        assert_eq!(convert(&s, "かき").composing, "柿");
+        s.commit();
+        // 別の変換で付いた番号を渡すと、違う語を学習する
+        assert_eq!(*committed.lock().unwrap(), [] as [i32; 0]);
+        assert_eq!(*taught.lock().unwrap(), ["かき=柿"]);
+    }
+
+    #[test]
+    fn converts_again_only_when_a_guess_comes_first() {
+        let fake = Fake::default();
+        let conversions = fake.conversions.clone();
+        let s = InputSession::with(Box::new(fake));
+        let count = |reading: &str| {
+            let before = *conversions.lock().unwrap();
+            convert(&s, reading);
+            *conversions.lock().unwrap() - before
+        };
+        assert_eq!((count("ふいんき"), count("ことば")), (1, 1));
+        // 設定を入れていないのに、省いた読みで引き始めない
+        assert_eq!(convert(&s, "かき").composing, "柿");
+        s.set_loose(true);
+        assert_eq!((count("だいかく"), count("ことば")), (3, 1));
+    }
+
+    #[test]
+    fn never_adds_marks_that_were_not_typed() {
+        let fake = Fake::default();
+        let committed = fake.committed.clone();
+        let s = InputSession::with(Box::new(fake));
+        s.set_loose(true);
+        s.set_live(LiveSettings {
+            enabled: true,
+            delay_ms: 250,
+            min_chars: 3,
+        });
+        s.input_kana("た".into());
+        s.toggle_modifier();
+        for c in ["い", "か", "く"] {
+            s.input_kana(c.into());
+        }
+        assert_eq!(s.convert_live().composing, "大角", "自動変換");
+        assert_eq!(s.next_candidate().composing, "大角", "変換キー");
+        let u = s.focus_segment(true);
+        assert_eq!(u.candidates[1].surface, "学", "省いたとみなした語も選べる");
+        assert_eq!(s.commit().committed, "大角");
+        assert_eq!(*committed.lock().unwrap(), [0, 1], "選んだ語を学習する");
+    }
 }

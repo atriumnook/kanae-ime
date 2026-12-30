@@ -21,6 +21,7 @@ import app.kanae.ui.KeyAction.FocusSegment
 import app.kanae.ui.KeyAction.Kana
 import app.kanae.ui.KeyAction.Modifier
 import app.kanae.ui.KeyAction.MoveCursor
+import app.kanae.ui.KeyAction.NextKind
 import app.kanae.ui.KeyAction.ResizeSegment
 import app.kanae.ui.KeyAction.Reconvert
 import app.kanae.ui.KeyAction.UndoCommit
@@ -38,6 +39,7 @@ import app.kanae.ui.Keypad
 import app.kanae.ui.Pane
 import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shift
+import app.kanae.ui.Tool
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,7 +55,8 @@ class KeyboardControllerTest {
         var focused = ""
         var hasSelection = false
         var capitals = false
-        override fun setComposing(text: String, focus: IntRange?) { pending = text; focused = focus?.let(text::substring) ?: "" }
+        var caretAt: Int? = null
+        override fun setComposing(text: String, focus: IntRange?, caret: Int?) { pending = text; caretAt = caret; focused = focus?.let(text::substring) ?: "" }
         override fun finishComposing() { text += pending; pending = "" }
         override fun deleteBackward() { text = text.dropLast(1) }
         override fun textBefore(max: Int) = if (hasSelection) null else (text + pending).takeLast(max)
@@ -65,7 +68,7 @@ class KeyboardControllerTest {
         /** 英字の欄のまね: 文頭だけ */
         override fun wantsCapital() = capitals && (text.isEmpty() || text.endsWith(". "))
         override fun endsWith(text: String) = this.text.endsWith(text)
-        override fun moveCursor(direction: Direction) { log += "move $direction" }
+        override fun moveCursor(direction: Direction, staysInField: Boolean) { log += "move $direction" }
         override fun pressTab() { log += "tab" }
         override fun performEnter() { log += "enter" }
         override fun batch(block: () -> Unit) = block()
@@ -98,6 +101,10 @@ class KeyboardControllerTest {
     private class SpyEngine(private val inner: InputEngine) : InputEngine by inner {
         override var converter = inner.converter
         var inputs = 0
+        var commits = 0
+        val asked = mutableListOf<String>()
+        override fun commit() = inner.commit().also { commits++ }
+        override fun suggestEnglish(word: String) = inner.suggestEnglish(word).also { asked += word }
         val learning = mutableListOf<String>()
         override fun undoLearning() = inner.undoLearning().also { if (it) learning += "undo" }
         override fun save() { learning += "save" }
@@ -125,6 +132,7 @@ class KeyboardControllerTest {
         press(Enter)
         assertEquals("きょう" to "", field.text to field.pending)
         assertTrue(controller.uiState.candidates.isEmpty())
+        now += 400
         press(Enter)
         assertEquals(listOf("enter"), field.log)
     }
@@ -148,6 +156,12 @@ class KeyboardControllerTest {
         assertEquals("今日Kotlin で", field.text)
     }
 
+    @Test fun `打ち間違いがあっても、空白キーは英字のまま確定せずに変換する`() {
+        type("kyouhaiitenkdesu"); press(Space)
+        assertEquals("", field.text)
+        assertTrue(field.pending, field.pending.startsWith("今日は"))
+    }
+
     @Test fun `削除は未確定があればそこから、なければ入力先から消す`() {
         flick("あい"); press(Backspace)
         assertEquals("あ", field.pending)
@@ -158,10 +172,83 @@ class KeyboardControllerTest {
         assertEquals("x", field.text)
     }
 
-    @Test fun `カーソル移動は未確定を確定してから行う`() {
-        flick("あ"); press(MoveCursor(Direction.LEFT))
-        assertEquals("あ", field.text)
+    @Test fun `カーソルは打ちかけの読みの中を動き、変換中なら確定してから動く`() {
+        flick("あう"); press(MoveCursor(Direction.LEFT))
+        assertEquals(Triple("あう", 1, ""), Triple(field.pending, field.caretAt, field.text))
+        flick("い")
+        assertEquals("あいう" to 2, field.pending to field.caretAt)
+        press(MoveCursor(Direction.RIGHT))
+        assertEquals(null, field.caretAt)
+        press(Space, MoveCursor(Direction.LEFT))
+        assertEquals("", field.pending)
         assertEquals(listOf("move LEFT"), field.log)
+    }
+
+    @Test fun `確定を続けて押しても、すぐなら改行しない`() {
+        flick("あ"); press(Enter, Enter)
+        assertEquals("あ" to emptyList<String>(), field.text to field.log)
+        now += 400
+        press(Enter)
+        assertEquals(listOf("enter"), field.log)
+    }
+
+    @Test fun `確定してから0_3秒たてば改行し、それより前ならしない`() {
+        for ((ms, log) in listOf(299L to emptyList(), 300L to listOf("enter"))) {
+            now += 5_000
+            field.log.clear()
+            flick("あ"); press(Enter)
+            now += ms
+            press(Enter)
+            assertEquals("$ms", log, field.log)
+        }
+    }
+
+    @Test fun `記号と履歴の画面は確定してから開き、数字の画面は読みを続ける`() {
+        for ((pane, isKept) in listOf(Pane.SYMBOLS to false, Pane.CLIPS to false, Pane.NUMBERS to true, Pane.LETTERS to true)) {
+            field.text = ""; flick("あ"); press(ShowPane(pane))
+            assertEquals("$pane", isKept, controller.uiState.isComposing)
+            press(Enter, ShowPane(Pane.LETTERS))
+            assertEquals("$pane", "あ", field.text)
+        }
+    }
+
+    @Test fun `英字から開いた数字の画面も、次は日本語`() {
+        press(ToggleLanguage, ShowPane(Pane.NUMBERS))
+        assertEquals(false, controller.uiState.isJapanese)
+        press(NextKind)
+        assertEquals(Pane.LETTERS to true, controller.uiState.pane to controller.uiState.isJapanese)
+    }
+
+    @Test fun `変換中にカーソルを動かすと、選んだ変換を学習に渡して確定する`() {
+        flick("きょう"); press(Space, MoveCursor(Direction.LEFT))
+        assertEquals(1 to "今日", engine.commits to field.text)
+    }
+
+    @Test fun `英単語とみなすのは、英字と数字とアポストロフィだけ`() {
+        press(ToggleLanguage)
+        for (c in "azAZ09'") { field.text = "x-$c"; type("m"); assertEquals("${c}m", engine.asked.last()) }
+        for (c in "`{@[/:&(-") { field.text = "x$c"; type("m"); assertEquals("$c", "m", engine.asked.last()) }
+    }
+
+    @Test fun `文字の種類は、表示と同じ日本語、英字、数字の順に替わる`() {
+        press(NextKind)
+        assertEquals(Pane.LETTERS to KeyboardLayout.FLICK_LATIN, controller.uiState.pane to controller.uiState.layout)
+        press(NextKind)
+        assertEquals(Pane.NUMBERS to true, controller.uiState.pane to controller.uiState.isJapanese)
+        press(NextKind)
+        assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
+        // 途中で切り替えても、同じ読みを続けられる
+        flick("あ"); press(NextKind, NextKind); flick("3"); press(NextKind); flick("し")
+        assertEquals("あ3し" to "", field.pending to field.text)
+        // 英字を打つなら、先に確定する
+        press(NextKind, Character("a"))
+        assertEquals("あ3しa" to "", field.text to field.pending)
+    }
+
+    @Test fun `ツールの並びは、知らない名前や数の違う並びなら初めに戻す`() {
+        assertEquals(listOf(Tool.THEME, Tool.LAYOUT, Tool.CLIPBOARD, Tool.SYMBOLS), Tool.parse("THEME,LAYOUT,CLIPBOARD,SYMBOLS", Tool.PHONE))
+        assertEquals(Tool.PHONE, Tool.parse("THEME,LAYOUT,CLIPBOARD,NONE", Tool.PHONE))
+        assertEquals(Tool.PHONE, Tool.parse(null, Tool.PHONE))
     }
 
     @Test fun `パスワード欄では変換エンジンに1文字も渡さず候補も出さない`() {
@@ -732,6 +819,14 @@ class KeyboardControllerTest {
         assertEquals(emptyList<String>(), shown)
         field.after = 'x'; type("keyb")
         assertEquals(emptyList<String>(), shown)
+    }
+
+    @Test fun `単語の途中かどうかは、後ろの1字が英数字かアポストロフィーかで決まる`() {
+        // それぞれの範囲の両端と、文字コードですぐ外側の字
+        for ((chars, isInWord) in listOf("azAZ09'" to true, "`{@[/:&( あ" to false)) for (c in chars) {
+            field.text = ""; startLatin(); field.after = c; type("keyb")
+            assertEquals("後ろが「$c」", isInWord, shown.isEmpty())
+        }
     }
 
     @Test fun `削除が遅れて届いても、残った単語の候補になる`() {

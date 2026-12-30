@@ -28,6 +28,7 @@ class RustInputEngine(private val session: InputSession = InputSession()) : Inpu
     override fun inputAscii(text: String) = session.inputAscii(text).toState()
     override fun toggleModifier() = session.toggleModifier().toState()
     override fun backspace() = session.backspace().toState()
+    override fun moveCaret(by: Int) = session.moveCaret(by).toState()
     override fun nextCandidate() = session.nextCandidate().toState()
     override fun previousCandidate() = session.previousCandidate().toState()
     override fun transliterate(form: Form) = session.transliterate(FfiForm.valueOf(form.name)).toState()
@@ -122,6 +123,7 @@ private fun SessionUpdate.toState() = EngineState(
     isRefined = isRefined,
     segments = segments.map { it.toSegment() },
     canUndoSegments = canUndoSegments,
+    caret = caret?.toInt(),
 )
 
 private fun SegmentView.toSegment() = Segment(reading, surface)

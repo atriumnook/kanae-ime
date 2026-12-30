@@ -1,7 +1,7 @@
 //! 本物の Mozc とつないだ試験。
 //!
 //! `native/mozc-bridge/build.sh linux` で作った .so の場所を KANAE_MOZC_LIBRARY に入れて動かす。
-//! なければ何も確かめずに通る。
+//! なければ何も確かめずに通る。CI では KANAE_TEST_EVERYTHING を入れて、なければ落とす。
 //! 辞書の版で変わりうる細かな順位は見ず、変換、学習、その取り消しが働くことだけを確かめる。
 #![cfg(not(target_os = "android"))]
 
@@ -19,9 +19,10 @@ struct Fixture {
     _guard: MutexGuard<'static, ()>,
 }
 
-/// Linux 用の .so は作るのに時間がかかるので、CI では飛ばす。端末用の .so は device-check.py が確かめる
 fn open() -> Option<Fixture> {
     let Ok(library) = std::env::var("KANAE_MOZC_LIBRARY") else {
+        let required = std::env::var_os("KANAE_TEST_EVERYTHING").is_some();
+        assert!(!required, "KANAE_MOZC_LIBRARY がない");
         eprintln!("KANAE_MOZC_LIBRARY がないので飛ばす");
         return None;
     };
@@ -158,13 +159,17 @@ fn omitted_marks_are_looked_up_only_when_asked() {
     assert_eq!(first(s, "ありかとう"), "ありがとう");
     assert_eq!(first(s, "てんき"), "天気", "打ったとおりの語が先");
     assert_eq!(surfaces("はしる")[0], usual[0]);
-    // 文節の読みは、打ったままで残る
-    kana(s, "ありかとう");
-    let u = s.next_candidate();
-    assert_eq!(
-        (u.composing.as_str(), u.reading.as_str()),
-        ("ありがとう", "ありかとう")
-    );
+    // 「？」があっても変換する
+    kana(s, "なにがいいですか？");
+    assert_eq!(s.convert_live().composing, "何がいいですか？");
+    s.reset();
+    kana(s, "がつの10、11にち");
+    assert!(s.convert_live().composing.ends_with("10、11日"));
+    s.reset();
+    // 打っていない濁点は、自動変換でも変換キーでも勝手に付けない。候補からは選べる
+    kana(s, "だいかく");
+    assert_ne!(s.convert_live().composing, "大学");
+    assert_ne!(s.next_candidate().composing, "大学");
     s.reset();
     s.set_loose(false);
     assert!(!surfaces("かつこう").contains(&"学校".into()));

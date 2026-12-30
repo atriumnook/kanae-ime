@@ -90,3 +90,46 @@ fn no_flicker_to_english_while_typing_japanese() {
         }
     }
 }
+
+/// 1打の誤りで読めない綴りが混じっても、日本語とみなす
+#[test]
+fn a_typo_in_japanese_stays_japanese() {
+    for w in [
+        "kyouhaiitenkdesu",   // 抜けた
+        "kyouhaiitrnkidesu",  // 隣のキーを押した
+        "kyouhaiitenkoidesu", // 隣のキーも一緒に押した(読める)
+        "kyouhaiitenklidesu", // 隣のキーも一緒に押した
+        "kyouhaiitneki",      // 前後が入れ替わった
+        "arigatpu",
+        "yoroshikuonegaishimsu",
+        "kaiginosiryouwpokuttekudasai",
+    ] {
+        assert_eq!(detect_language(w.into()), Japanese, "{w}");
+    }
+}
+
+/// かなが十分に読めても、英単語の打ちかけ、打ち間違い、大文字、知っている用語は英語のまま
+#[test]
+fn unreadable_english_with_many_kana_stays_english() {
+    for w in [
+        "international",
+        "internationali",
+        "informatoin",
+        "beginnkng",
+        "approximaely",
+        "terraform",
+        "kubernetes",
+        "sukiyakiHost",
+    ] {
+        assert_eq!(detect_language(w.into()), English, "{w}");
+    }
+}
+
+/// 誤打のあとは、続きを打っても英語に戻らない
+#[test]
+fn no_flicker_after_a_typo() {
+    let w = "kyouhaiitenkdesukarasanponiikimasu";
+    for i in "kyouhaiitenkd".len()..=w.len() {
+        assert_eq!(detect_language(w[..i].into()), Japanese, "{}", &w[..i]);
+    }
+}

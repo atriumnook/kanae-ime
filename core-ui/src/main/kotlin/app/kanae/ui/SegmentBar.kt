@@ -164,7 +164,7 @@ private fun RowScope.Segments(state: KeyboardUiState, onAction: (KeyAction) -> U
     }
 }
 
-private fun ColorScheme.segment() = surface.copy(alpha = if (surfaceVariant == Color.Black) 0.8f else 0.55f)
+internal fun ColorScheme.segment() = surface.copy(alpha = if (surfaceVariant == Color.Black) 0.8f else 0.55f)
 
 /** 押すとその文節の候補を出し、長押しすると1文字ずつ開く */
 @OptIn(ExperimentalFoundationApi::class)

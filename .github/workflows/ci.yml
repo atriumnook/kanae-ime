@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,7 +12,115 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # 何と比べて「変えた」とみなすか。別のプルリクエストの上に積んだときも、main にまだ入っていない分を全部調べる
+  BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+
 jobs:
+  rules:
+    name: 版、試験の数、ライセンス文、鍵の混入を調べる
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 tools/check-repo.py "$BASE"
+
+  real:
+    name: 本物の変換とつないで、入力コアと画面を試す
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: mozc
+        with:
+          path: native/mozc-bridge/out-linux
+          key: mozc-linux-${{ hashFiles('native/mozc-bridge/*', '!native/mozc-bridge/README.md', '!native/mozc-bridge/licenses.py') }}
+      - if: steps.mozc.outputs.cache-hit != 'true'
+        run: native/mozc-bridge/build.sh linux
+      # 30分かかるので、このあとで落ちても残す
+      - if: steps.mozc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/mozc-bridge/out-linux
+          key: ${{ steps.mozc.outputs.cache-primary-key }}
+      - uses: actions/cache@v4
+        id: zenz
+        with:
+          path: native/zenz-bridge/out-linux
+          key: zenz-linux-${{ hashFiles('native/zenz-bridge/LLAMA_COMMIT', 'native/zenz-bridge/build.sh', 'native/zenz-bridge/CMakeLists.txt', 'native/zenz-bridge/exports.lds', 'native/zenz-bridge/kanae_zenz.*') }}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy ninja-build libgl1 libegl1 fontconfig
+      - if: steps.zenz.outputs.cache-hit != 'true'
+        run: native/zenz-bridge/build.sh linux
+      - uses: actions/cache@v4
+        with:
+          path: native/zenz-bridge/model
+          key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
+      - run: native/zenz-bridge/fetch-model.sh
+      # ライブラリがないときに黙って飛ばさないよう、KANAE_TEST_EVERYTHING を入れる
+      - name: 試験を全部動かし、動いた数を数える
+        env:
+          LC_ALL: C.UTF-8
+          KANAE_TEST_EVERYTHING: 1
+          KANAE_MOZC_LIBRARY: ${{ github.workspace }}/native/mozc-bridge/out-linux/libkanae_mozc.so
+          KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
+        shell: bash
+        run: |
+          (cd rust && cargo test 2>&1 | tee ../cargo-test.log && cargo build -p kanae-core)
+          ./gradlew -p tools/host-check test
+          tools/count-tests.py cargo-test.log tools/host-check/build/test-results/test
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: tools/host-check/build/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-libraries
+          path: |
+            native/mozc-bridge/out-linux
+            native/zenz-bridge/out-linux
+            native/zenz-bridge/model
+          retention-days: 1
+
+  mutation:
+    name: 変えた行を壊して、試験が気づくかを調べる
+    needs: real
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-libraries
+          path: native
+      - run: cargo install cargo-mutants --version 27.1.0 --locked
+      - name: 壊して確かめる
+        env:
+          LC_ALL: C.UTF-8
+          KANAE_TEST_EVERYTHING: 1
+          KANAE_MOZC_LIBRARY: ${{ github.workspace }}/native/mozc-bridge/out-linux/libkanae_mozc.so
+          KANAE_ZENZ_LIBRARY: ${{ github.workspace }}/native/zenz-bridge/out-linux/libkanae_zenz.so
+          KANAE_ZENZ_MODEL: ${{ github.workspace }}/native/zenz-bridge/model/nagamochi.gguf
+        run: |
+          (cd rust && cargo build -p kanae-core)
+          python3 -u tools/mutation-check.py "$BASE"
+
+  # real が作った Mozc を使い回すので、そのあとに動かす
+  conversion:
+    name: 変換の正しさ
+    needs: real
+    uses: ./.github/workflows/conversion-eval.yml
+
   mozc:
     name: Mozc を arm64 向けにビルドする
     runs-on: ubuntu-24.04
@@ -82,23 +191,22 @@ jobs:
           path: native/zenz-bridge/model
           key: zenz-model-${{ hashFiles('native/zenz-bridge/fetch-model.sh', 'native/zenz-bridge/model.sha256') }}
       - run: native/zenz-bridge/fetch-model.sh
-      - name: 入力コアの試験
+      - name: 入力コアの書式と lint
         working-directory: rust
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-          cargo test
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Kotlin の試験、lint、APK
         run: |
-          ./gradlew test lintDebug :app:assembleDebug
+          ./gradlew test lintRelease :app:assembleRelease
       # 鍵はこの手順だけに渡す。Gradle や cargo が動かす外部の部品からは見えない
       - name: 署名
         id: sign
         env:
           KANAE_SIGNING_KEY: ${{ secrets.KANAE_SIGNING_KEY }}
         run: |
-          built=app/build/outputs/apk/debug/app-debug.apk
+          built=app/build/outputs/apk/release/app-release.apk
           if [ -n "$KANAE_SIGNING_KEY" ]; then
             tools/sign-apk.sh "$built" kanae.apk
             echo name=kanae-apk >> "$GITHUB_OUTPUT"
@@ -112,45 +220,27 @@ jobs:
         with:
           name: ${{ steps.sign.outputs.name }}
           path: kanae.apk
-          retention-days: 14
+          # main の分は、次の版の「上書きで更新」の試験で前の版として使う
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+      # R8 がコードをまとめるので、クラッシュログの行番号を元のコードに戻すのに要る
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
 
   device:
     name: エミュレーターで入力を確かめる
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      # この x86_64 のイメージは arm64 の変換機能を持つので、実機用の APK をそのまま入れられる
-      IMAGE: system-images;android-34;google_apis;x86_64
-      # 既定のままだと avdmanager と emulator が別の場所を見る
-      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.apk }}
-      - name: エミュレーターを起動
-        run: |
-          mkdir -p "$ANDROID_AVD_HOME"
-          sudo chmod 666 /dev/kvm
-          # 仮想端末は 7GB 以上の空きを求める。このジョブで使わない NDK と .NET をランナーから消して空ける
-          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
-          df -h /
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$IMAGE" < /dev/null > /dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n kanae -k "$IMAGE"
-          sed -i '/^hw.keyboard=/d' "$ANDROID_AVD_HOME/kanae.avd/config.ini"
-          echo hw.keyboard=yes >> "$ANDROID_AVD_HOME/kanae.avd/config.ini"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          # 既定の1コアだと、起動直後は Android 自体が応答しなくなることがある
-          nohup "$ANDROID_HOME/emulator/emulator" -avd kanae -no-window -no-audio -no-boot-anim -no-snapshot \
-            -no-metrics -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          emulator=$!
-          for _ in $(seq 120); do
-            kill -0 $emulator || { cat emulator.log; exit 1; }
-            [ "$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && exit 0
-            sleep 5
-          done
-          tail -50 emulator.log; exit 1
+      - uses: ./.github/actions/emulator
       - run: python3 -u tools/device-check.py kanae.apk
       - if: always()
         uses: actions/upload-artifact@v4
@@ -159,3 +249,71 @@ jobs:
           path: shots
           if-no-files-found: ignore
           retention-days: 14
+
+  upgrade:
+    name: main の版に上書きして、学習が残るかを確かめる
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.apk }}
+          path: new
+      # 見つからなければ落とす。main で CI を手動で動かせば、作り直せる
+      - name: main の APK を取ってくる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n kanae-apk -D old
+      - uses: ./.github/actions/emulator
+      - run: python3 -u tools/device-check.py new/kanae.apk old/kanae.apk
+
+  typing:
+    name: 人の速さで文を続けて打つ
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [reading, returning, live editing kinds stolen, tablet]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.apk }}
+      - uses: ./.github/actions/emulator
+      - run: python3 -u tools/typing-check.py kanae.apk ${{ matrix.check }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-typing-${{ strategy.job-index }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # マージの条件はこの1つ。落ちた、飛ばした、取り消した、のどれでも合格にしない
+  verdict:
+    name: テストOK
+    if: always()
+    needs: [rules, real, mutation, conversion, mozc, zenz, build, device, upgrade, typing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo '| 調べたこと | 結果 |'
+            echo '|---|---|'
+            jq -r 'to_entries[] | "| \(.key) | \(if .value.result == "success" then "合格" else "不合格 (\(.value.result))" end) |"' <<<"$RESULTS"
+            echo
+            echo '押しやすさ、手応え、端末での速さと電池、アプリごとの入力欄の違いは、ここではわからない。実機で確かめる。'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS"
