@@ -65,9 +65,26 @@ pub(crate) fn is_prefix(typed: &str) -> bool {
     !starting_with(typed).is_empty()
 }
 
-/// 1か所直せば英単語になるか。1000回ほど辞書を引くので、打鍵ごとに何度も呼ばない
-pub(crate) fn is_misspelled(typed: &str) -> bool {
-    typed.len() <= MAX_WORD && !corrections(typed).is_empty()
+/// 1か所直せば、英単語かその打ちかけになるか
+pub(crate) fn is_nearly_prefix(typed: &str) -> bool {
+    let word = typed.to_ascii_lowercase();
+    let bytes = word.as_bytes();
+    let is_known = |parts: &[&[u8]]| String::from_utf8(parts.concat()).is_ok_and(|w| is_prefix(&w));
+    typed.len() <= MAX_WORD
+        && (0..=bytes.len())
+            // 直す所より前が英単語の始まりでなければ、その先を直しても英単語にならない
+            .take_while(|&i| is_known(&[&bytes[..i]]))
+            .any(|i| {
+                let (head, tail) = bytes.split_at(i);
+                let rest = tail.get(1..).unwrap_or_default();
+                let is_swapped =
+                    matches!(tail, [a, b, rest @ ..] if is_known(&[head, &[*b, *a], rest]));
+                is_swapped
+                    || is_known(&[head, rest])
+                    || (b'a'..=b'z')
+                        .chain(*b"'")
+                        .any(|c| is_known(&[head, &[c], rest]) || is_known(&[head, &[c], tail]))
+            })
 }
 
 /// `word` の続きと、間違いを直したもの。`own` は自分で登録した語で、当てはまれば先に出す
