@@ -41,15 +41,15 @@ internal fun KeyboardUiState.itemOf(tool: Tool, settings: TypingSettings): ToolI
         }
         Tool.ONE_HAND -> {
             val isOn = settings.hand != Hand.BOTH
-            ToolItem("片手モード", "片手で使う", KeyIcon.ONE_HAND, isOn, KeyAction.SetHand(if (isOn) Hand.BOTH else Hand.RIGHT)).takeIf { hasKeys && !canFloat }
+            ToolItem("片手モード", if (isOn) "片手モードを解除" else "片手モードにする", KeyIcon.ONE_HAND, isOn, KeyAction.SetHand(if (isOn) Hand.BOTH else Hand.RIGHT)).takeIf { hasKeys && !canFloat }
         }
-        Tool.HOLD -> ToolItem("両手持ち", "両手で持つ配置", KeyIcon.ONE_HAND, settings.tabletHold, KeyAction.ToggleHold).takeIf { hasKeys && isTabletPad }
+        Tool.HOLD -> ToolItem("両手持ち", if (settings.tabletHold) "両手持ちを解除" else "両手持ちにする", KeyIcon.ONE_HAND, settings.tabletHold, KeyAction.ToggleHold).takeIf { hasKeys && isTabletPad }
         Tool.SPLIT -> {
             val isOn = layout == KeyboardLayout.SPLIT_QWERTY
-            ToolItem("分割", if (isOn) "フル配列に切り替え" else "分割配列に切り替え", KeyIcon.SPLIT, isOn, KeyAction.ToggleSplit).takeIf { hasKeys && isTablet && !isFlick }
+            ToolItem("分割", if (isOn) "分割を解除" else "分割にする", KeyIcon.SPLIT, isOn, KeyAction.ToggleSplit).takeIf { hasKeys && isTablet && !isFlick }
         }
         Tool.FLOATING ->
-            ToolItem("フローティング", if (isFloating) "キーボードを下に戻す" else "キーボードを浮かせる", KeyIcon.FLOAT, isFloating, KeyAction.ToggleFloating)
+            ToolItem("フローティング", if (isFloating) "フローティングを解除" else "フローティングにする", KeyIcon.FLOAT, isFloating, KeyAction.ToggleFloating)
                 .takeIf { hasKeys && canFloat }
         Tool.DICTIONARY -> ToolItem("ユーザー辞書", "ユーザー辞書", KeyIcon.BOOK, action = KeyAction.OpenDictionary).takeIf { !isDirectInput }
         Tool.THEME -> ToolItem("テーマ", "テーマ", KeyIcon.LOOK, action = KeyAction.OpenTheme)

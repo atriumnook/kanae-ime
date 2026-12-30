@@ -574,7 +574,7 @@ def daily():
 
     print("片手と候補の一覧")
     wide = key("あ").box
-    tap(key("片手で使う"))
+    tap(key("片手モードにする"))
     narrow = wait("狭くなったキー", lambda ns: next(
         (n for n in ns if n.description == "あ" and n.box[2] - n.box[0] < wide[2] - wide[0]), None))
     assert narrow.box[0] > wide[0], "右に寄っていない"
@@ -604,17 +604,17 @@ def words():
     tap(candidate("Kanae"))
     expect_text(0, "Kanae")
 
-    print("コピーした文と定型文")
+    print("クリップボードと定型文")
     hold_control("A")
     key("選んだ語を単語登録")
     hold_control("C")
-    tap(key("コピーした文と定型文"))
+    tap(key("クリップボードと定型文"))
     tap(key("定型文にする"))
     open_app(size, density)
     shell(f"am force-stop {PACKAGE}")
     time.sleep(2)
     open_app(size, density)
-    tap(key("コピーした文と定型文"))
+    tap(key("クリップボードと定型文"))
     tap(candidate("Kanae"))
     expect_text(0, "Kanae")
     tap(key("文字に戻る"))
@@ -722,7 +722,7 @@ def floating():
     size, density = TABLET
     open_app(size, density, landscape=True)
     print("フローティング")
-    tap(key("キーボードを浮かせる"))
+    tap(key("フローティングにする"))
     before = key("あ").box
     x, y = key("動かすつまみ").center
     shell(f"input swipe {x} {y} {x - 1000} {y - 60} 600")
@@ -737,7 +737,7 @@ def floating():
     key("q")
     print("  外のタップで、パスワード欄に移れた")
     tap(wait("テキストの欄", lambda ns: next((n for n in fields(ns) if not n.is_password), None)))
-    tap(key("キーボードを下に戻す"))
+    tap(key("フローティングを解除"))
     gone("つまみがないこと", "動かすつまみ")
 
 
@@ -1038,7 +1038,7 @@ def tablet():
 def wide_keys(size, density):
     """横のタブレットで、PC と同じ並びに替えて打つ"""
     open_app(size, density, landscape=True)
-    tap(key("フル配列に切り替え"))
+    tap(key("分割を解除"))
     key("Tab")
     # wm size で頼んだ大きさどおりとは限らないので、画面の幅との比で見る
     pitch, width = (key("p").box[0] - key("q").box[0]) / 9, max(n.box[2] for n in screen())
@@ -1049,8 +1049,8 @@ def wide_keys(size, density):
         tap(key(c))
     expect_text(0, "ラーメン")
     tap(key("確定"))
-    tap(key("分割配列に切り替え"))
-    key("フル配列に切り替え")
+    tap(key("分割にする"))
+    key("分割を解除")
 
 
 def twelve_keys(size, density, landscape):
@@ -1070,12 +1070,12 @@ def twelve_keys(size, density, landscape):
     margin, wide = measure("机に置く配置")
     assert abs(margin / width - 151 / 1280) < 0.01, "余白が違う"
     shoot(f"tablet-12keys-{name}")
-    tap(key("両手で持つ配置"))
+    tap(key("両手持ちにする"))
     wait("替わったキー", lambda ns: next((n for n in ns if n.description == "1" and n.box[0] != margin), None))
     margin, narrow = measure("両手で持つ配置")
     assert 50 < margin * 160 / density < 65 and narrow <= wide, "両手で持つ幅になっていない"
     shoot(f"tablet-12keys-hold-{name}")
-    tap(key("両手で持つ配置"))
+    tap(key("両手持ちを解除"))
     tap(key("QWERTYに切り替え"))
     key("q")
     tap(key("12キーに切り替え"))

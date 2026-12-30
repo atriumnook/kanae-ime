@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal const val SYMBOLS_KEY = "絵文字・顔文字・記号"
-internal const val CLIPS_KEY = "コピーした文と定型文"
+internal const val CLIPS_KEY = "クリップボードと定型文"
 internal val MENU_WIDTH = 44.dp
 
 /** ツールバーと、その一覧の開き具合。文字を打つと、初めの状態に戻す */

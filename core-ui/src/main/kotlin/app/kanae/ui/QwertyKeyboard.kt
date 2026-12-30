@@ -72,7 +72,7 @@ private fun CenterChoice(state: KeyboardUiState, onAction: (KeyAction) -> Unit) 
         BarButton(icon, description, isOn = state.shownCenter == center) { onAction(KeyAction.SetCenter(center)) }
     choice(KeyIcon.ARROWS, "中央に矢印", SplitCenter.ARROWS)
     choice(KeyIcon.TWELVE_KEYS, "中央に数字", SplitCenter.NUMBERS)
-    if (!state.isDirectInput) choice(KeyIcon.CLIP, "中央にコピーした文と定型文", SplitCenter.CLIPS)
+    if (!state.isDirectInput) choice(KeyIcon.CLIP, "中央にクリップボードと定型文", SplitCenter.CLIPS)
 }
 
 @Composable
