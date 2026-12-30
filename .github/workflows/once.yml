@@ -1,0 +1,22 @@
+name: タブレットの続け打ちを一度だけくり返す
+on:
+  push:
+    branches: [claude/project-thread-y0stnu]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tablet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52690950880 -R "$GITHUB_REPOSITORY" -n kanae-apk
+      - uses: ./.github/actions/emulator
+      - run: python3 -u tools/typing-check.py kanae.apk tablet
