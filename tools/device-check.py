@@ -216,6 +216,30 @@ def first():
     return fields(screen())[0].text
 
 
+def add_word():
+    """ユーザー辞書の画面で、「かなえ」と打って「Kanae」が出るようにする"""
+    tap(shown("単語を追加"))
+
+    def dialog_fields():
+        """品詞のボタンのすぐ上にある2つ"""
+        def find(ns):
+            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
+            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
+            return above[-2:] if above and len(above) >= 2 else None
+        return wait("語と読みの欄", find)
+
+    tap(dialog_fields()[0])
+    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
+    tap(key("日本語と英字の切り替え"))
+    shell("input text Kanae")
+    tap(dialog_fields()[1])
+    time.sleep(1)
+    press_all("かなえ", PHONE[1])
+    tap(key("確定"))
+    tap(shown("保存"))
+    shown("かなえ　名詞")
+
+
 def upgrade():
     """前の版での学習、登録した単語、設定が、新しい版を上書きで入れても残っている"""
     print("前の版からの更新")
@@ -510,30 +534,6 @@ def daily():
 
 def hold_control(letter):
     shell(f"input keycombination KEYCODE_CTRL_LEFT KEYCODE_{letter}")
-
-
-def add_word():
-    """ユーザー辞書の画面で、「かなえ」と打って「Kanae」が出るようにする"""
-    tap(shown("単語を追加"))
-
-    def dialog_fields():
-        """品詞のボタンのすぐ上にある2つ"""
-        def find(ns):
-            part = next((n for n in ns if n.text == "品詞: 名詞"), None)
-            above = part and sorted((f for f in fields(ns) if f.box[3] <= part.box[1]), key=lambda f: f.box[1])
-            return above[-2:] if above and len(above) >= 2 else None
-        return wait("語と読みの欄", find)
-
-    tap(dialog_fields()[0])
-    # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
-    tap(key("日本語と英字の切り替え"))
-    shell("input text Kanae")
-    tap(dialog_fields()[1])
-    time.sleep(1)
-    press_all("かなえ", PHONE[1])
-    tap(key("確定"))
-    tap(shown("保存"))
-    shown("かなえ　名詞")
 
 
 def words():
