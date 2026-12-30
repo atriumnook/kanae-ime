@@ -196,7 +196,7 @@ fn keep_marks(entries: &mut Vec<Entry>, reading: &str) {
     for (typed, changed) in [('、', [',', '，']), ('。', ['.', '．'])] {
         let count = reading.matches(typed).count();
         for entry in entries.iter_mut() {
-            if count > 0 && entry.surface.matches(changed).count() == count {
+            if entry.surface.matches(changed).count() == count {
                 entry.surface = entry.surface.replace(changed, &typed.to_string());
             }
         }
@@ -343,6 +343,12 @@ mod tests {
         let entries = as_typed(comma, "10、11").unwrap().remove(0).entries;
         let shown: Vec<_> = entries.iter().map(|e| (e.id, e.surface.as_str())).collect();
         assert_eq!(shown, [(Some(0), "10、11"), (Some(2), "1011")]);
+        // 桁の区切りのように、打っていない記号が混じる候補は替えない
+        let digits = parse("1,2\u{1F}C0\u{1D}1,2\u{1F}C1\u{1D}1,000,2").unwrap();
+        let entries = as_typed(digits, "1、2").unwrap().remove(0).entries;
+        assert_eq!(entries[1].surface, "1,000,2");
+        let quotes = parse(" \"'\\\u{1F}C0\u{1D}x").unwrap();
+        assert_eq!(as_typed(quotes, "　”’￥").unwrap()[0].reading, "　”’￥");
         let wave = parse("ね~\u{1F}C0\u{1D}ね〜").unwrap();
         assert!(as_typed(wave, "ね〜").is_some());
         for other in ["なに？", "なに？！。", "なね？！", ""] {
