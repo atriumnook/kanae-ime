@@ -7,6 +7,10 @@ package app.kanae.ime
 class SpeedLog {
     /** 指が触れるか離れるかしてから、画面の描画が終わるまで */
     val touch = KeyTimer()
+    /** [touch] を、遅くなりそうなわけで分けたもの。キーボードを開いて最初の1回、AI変換の計算と重なった分、残り */
+    private val opening = KeyTimer()
+    private val refining = KeyTimer()
+    private val others = KeyTimer()
     /** キーの処理を始めてから、画面の描画が終わるまで。v0.12 までの「入力の遅延」と同じ測り方 */
     val drawn = KeyTimer()
     /** そのうち、変換などの処理 */
@@ -21,15 +25,21 @@ class SpeedLog {
     var refineCpuMs = 0L
     /** 閉じるかリセットするたびに増やす。その前に押したキーの描画は数えない */
     private var round = 0
+    private var isOpening = false
 
-    /** キーの処理が終わったときに呼ぶ。返すものは、その描画が終わったときに、終わった時刻で呼ぶ。[touchedAt] は、タッチで動いたときだけ */
-    fun worked(startedAt: Long, touchedAt: Long?, endedAt: Long): (Long) -> Unit {
+    /** 閉じていたキーボードが出たときに呼ぶ */
+    fun opened() { isOpening = true }
+
+    /** キーの処理が終わったときに呼ぶ。返すものは、その描画が終わったときに、終わった時刻で呼ぶ。[touchedAt] は、タッチで動いたときだけ。[isRefining] は、AI変換の計算と重なった */
+    fun worked(startedAt: Long, touchedAt: Long?, endedAt: Long, isRefining: Boolean): (Long) -> Unit {
         work.add(endedAt - startedAt)
         val started = round
+        val kind = if (isOpening) opening else if (isRefining) refining else others
+        isOpening = false
         return { drawnAt ->
             if (round == started) {
                 drawn.add(drawnAt - startedAt)
-                if (touchedAt != null) touch.add(drawnAt - touchedAt)
+                if (touchedAt != null) for (timer in listOf(touch, kind)) timer.add(drawnAt - touchedAt)
             }
         }
     }
@@ -39,7 +49,7 @@ class SpeedLog {
 
     /** モデルは読み込んだままなので、[loadMs] は残す */
     fun clear() {
-        listOf(touch, drawn, work).forEach(KeyTimer::clear)
+        listOf(touch, opening, refining, others, drawn, work).forEach(KeyTimer::clear)
         listOf(live, space).forEach(RefineLog::clear)
         refineCpuMs = 0
         round++
@@ -51,6 +61,9 @@ class SpeedLog {
         appendLine("計測時間: ${device.elapsedMs / 60_000}分${device.elapsedMs / 1000 % 60}秒")
         appendLine()
         appendLine("入力の遅延(タッチから描画まで): ${touch.text()}")
+        appendLine("うち開いて最初の1回: ${opening.text()}")
+        appendLine("うちAI変換の計算中: ${refining.text()}")
+        appendLine("うちそれ以外: ${others.text()}")
         appendLine("キーの処理から描画まで: ${drawn.text()}")
         appendLine("うち変換などの処理: ${work.text()}")
         appendLine()

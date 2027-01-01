@@ -97,6 +97,7 @@ internal object SharedZenz {
 internal class ZenzCorrector(private val context: Context, private val isEnabled: () -> Boolean) : Corrector {
     private val power = context.getSystemService(PowerManager::class.java)
     private var running: Draft? = null
+    val isRunning get() = running != null
     /** [running] の時間を記録する先 */
     private var log: RefineLog? = null
 

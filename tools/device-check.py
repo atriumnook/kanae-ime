@@ -945,7 +945,7 @@ def speed():
     tap(shown("リセット"))
     shoot("speed")
     empty = report()
-    for name in (touch, drawn, "うち変換などの処理", live, space):
+    for name in (touch, drawn, "うち変換などの処理", live, space, "うち開いて最初の1回", "うちAI変換の計算中", "うちそれ以外"):
         assert empty[name] == "計測データなし", f"リセットしたのに、{name}が残っている"
 
     open_app(size, density)
@@ -971,6 +971,12 @@ def speed():
         # 押したのは12回。最後の1回は、閉じる前に描画が終わったときだけ数える
         assert count in (11, 12), f"{name}: 押した回数と違う: {count}回"
         assert 0 < median <= slow < 5000, f"{name}: 閉じていた時間まで数えている: {slow} ms"
+    kinds = {name: numbers(name)[-1] if "回)" in result[name] else 0 for name in ("うち開いて最初の1回", "うちAI変換の計算中", "うちそれ以外")}
+    print("  場面ごとの回数:", kinds)
+    assert sum(kinds.values()) == numbers(touch)[-1], "場面ごとの回数の合計が、全部の回数と違う"
+    # 開いてから打つまでに計測をリセットし、そのあと開いて打ったのは1度だけ
+    assert kinds["うち開いて最初の1回"] == 1, "開いて最初の1回を、1回と数えていない"
+    assert kinds["うちAI変換の計算中"] >= 1, "計算をやめさせた空白を、計算中に数えていない"
     ends = {name: [int(n) for n in re.search(r"完了 (\d+)、時間切れ (\d+)、中断 (\d+)", result[name]).groups()] for name in (live, space)}
     print("  完了、時間切れ、中断:", ends)
     assert ends[live][2] >= 1, "空白で止めた自動変換を、中断に数えていない"
