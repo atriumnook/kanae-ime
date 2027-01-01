@@ -26,6 +26,9 @@ class SpeedLogTest {
             計測時間: 2分5秒
 
             入力の遅延(タッチから描画まで): 中央値 18 ms、95% 18 ms(1回)
+            うち開いて最初の1回: 計測データなし
+            うちAI変換の計算中: 計測データなし
+            うちそれ以外: 計測データなし
             キーの処理から描画まで: 中央値 14 ms、95% 14 ms(1回)
             うち変換などの処理: 中央値 3 ms、95% 3 ms(1回)
 
@@ -59,9 +62,9 @@ class SpeedLogTest {
         log.clear()
         val lines = log.report(device.copy(usedMah = null, isCharging = true, peakMb = null)).lines()
         assertEquals("入力の遅延(タッチから描画まで): 計測データなし", lines[4])
-        assertEquals("AI変換(入力中): 計測データなし", lines[8])
-        assertEquals("モデルの読み込み: 420 ms", lines[10])
-        assertEquals("メモリ: 210 MB、起動後の最大 不明", lines[12])
+        assertEquals("AI変換(入力中): 計測データなし", lines[11])
+        assertEquals("モデルの読み込み: 420 ms", lines[13])
+        assertEquals("メモリ: 210 MB、起動後の最大 不明", lines[15])
         assertEquals("電池(端末全体): 計測できません(充電中)", lines.last())
     }
 
@@ -94,9 +97,9 @@ class SpeedLogTest {
 
     @Test fun `タッチと処理と描画の時間を、それぞれの始まりから測る`() {
         val log = SpeedLog()
-        log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)(130)
+        log.worked(startedAt = 105, touchedAt = 100, endedAt = 108, isRefining = false)(130)
         // 外付けキーボードや長押しのくり返しは、タッチの時刻がない
-        log.worked(startedAt = 200, touchedAt = null, endedAt = 201)(210)
+        log.worked(startedAt = 200, touchedAt = null, endedAt = 201, isRefining = false)(210)
         assertEquals(KeyTimer.Summary(1, 30, 30), log.touch.summary())
         assertEquals(KeyTimer.Summary(2, 10, 25), log.drawn.summary())
         assertEquals(KeyTimer.Summary(2, 1, 3), log.work.summary())
@@ -104,18 +107,18 @@ class SpeedLogTest {
 
     @Test fun `描画の前にキーボードを閉じたら、次に開くまでの時間を遅延に数えない`() {
         val log = SpeedLog()
-        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108, isRefining = false)
         log.closed()
         onDrawn(60_000)
         assertEquals(null, log.touch.summary())
         assertEquals(null, log.drawn.summary())
-        log.worked(startedAt = 60_005, touchedAt = 60_000, endedAt = 60_006)(60_020)
+        log.worked(startedAt = 60_005, touchedAt = 60_000, endedAt = 60_006, isRefining = false)(60_020)
         assertEquals(KeyTimer.Summary(1, 20, 20), log.touch.summary())
     }
 
     @Test fun `リセットの前に押したキーは、リセットしたあとの結果に入れない`() {
         val log = SpeedLog()
-        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+        val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108, isRefining = false)
         log.clear()
         onDrawn(130)
         assertEquals(null, log.touch.summary())
@@ -126,13 +129,72 @@ class SpeedLogTest {
         val steps = listOf<SpeedLog.() -> Unit>({ closed() }, { clear() })
         for (first in steps) for (second in steps) {
             val log = SpeedLog()
-            val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108)
+            val onDrawn = log.worked(startedAt = 105, touchedAt = 100, endedAt = 108, isRefining = false)
             log.first()
             log.second()
             onDrawn(60_000)
             assertEquals(null, log.touch.summary())
             assertEquals(null, log.drawn.summary())
         }
+    }
+
+    /** 入力の遅延の、場面ごとの回数と時間。開いて最初の1回、AI変換の計算中、それ以外の順 */
+    private fun kinds(log: SpeedLog) = listOf("うち開いて", "うちAI変換の", "うちそれ以外").map { line(log, it).substringAfter(": ") }
+    private fun once(ms: Int) = "中央値 $ms ms、95% $ms ms(1回)"
+    private val none = "計測データなし"
+
+    private fun SpeedLog.type(ms: Long, isRefining: Boolean = false, touchedAt: Long? = 100) =
+        worked(startedAt = 100, touchedAt, endedAt = 101, isRefining)(100 + ms)
+
+    @Test fun `入力の遅延を、開いて最初の1回、AI変換の計算中、それ以外に分ける`() {
+        val log = SpeedLog()
+        log.opened()
+        log.type(90)
+        log.type(50, isRefining = true)
+        log.type(20)
+        assertEquals(listOf(once(90), once(50), once(20)), kinds(log))
+        assertEquals(KeyTimer.Summary(3, 50, 90), log.touch.summary())
+        log.clear()
+        assertEquals(listOf(none, none, none), kinds(log))
+    }
+
+    @Test fun `最初の1回が計算と重なったら、最初の1回だけに数える`() {
+        val log = SpeedLog()
+        log.opened()
+        log.type(90, isRefining = true)
+        assertEquals(listOf(once(90), none, none), kinds(log))
+    }
+
+    @Test fun `開き直すたびに、最初の1回を数える`() {
+        val log = SpeedLog()
+        repeat(2) { log.opened(); log.type(90); log.type(20); log.closed() }
+        assertEquals(listOf("中央値 90 ms、95% 90 ms(2回)", none, "中央値 20 ms、95% 20 ms(2回)"), kinds(log))
+    }
+
+    @Test fun `開いてから計測をリセットしても、次のキーが最初の1回になる`() {
+        val log = SpeedLog()
+        log.opened()
+        log.clear()
+        log.type(90)
+        assertEquals(listOf(once(90), none, none), kinds(log))
+    }
+
+    @Test fun `タッチでないキーは場面に数えないが、そのあとのキーは最初の1回ではない`() {
+        val log = SpeedLog()
+        log.opened()
+        log.type(90, touchedAt = null)
+        log.type(20)
+        assertEquals(listOf(none, none, once(20)), kinds(log))
+    }
+
+    @Test fun `場面は、描画が終わったときではなく、キーを押したときで決まる`() {
+        val log = SpeedLog()
+        log.opened()
+        val first = log.worked(startedAt = 100, touchedAt = 100, endedAt = 101, isRefining = false)
+        val second = log.worked(startedAt = 110, touchedAt = 110, endedAt = 111, isRefining = true)
+        first(190)
+        second(160)
+        assertEquals(listOf(once(90), once(50), none), kinds(log))
     }
 
     @Test fun `電池の減りは、充電の影響を受けない値だけを出す`() {
