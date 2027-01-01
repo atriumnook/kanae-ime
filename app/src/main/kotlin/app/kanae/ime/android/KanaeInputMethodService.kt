@@ -66,6 +66,7 @@ class KanaeInputMethodService : InputMethodService() {
     /** 浮かせたキーボードが占めている範囲。ここだけがタップを受ける */
     private val floatingBounds = Rect()
     private val touchClock = TouchClock()
+    private lateinit var corrector: ZenzCorrector
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener(::onCopied)
     private var listensUnlock = false
     private val unlockListener = object : BroadcastReceiver() {
@@ -96,7 +97,7 @@ class KanaeInputMethodService : InputMethodService() {
         KeyboardPreferences.forget()
         preferences = KeyboardPreferences(this).apply { copyForLocked() }
         val memory = if (preferences.isLocked) KeyboardMemory.Volatile() else preferences
-        val corrector = ZenzCorrector(this) { preferences.zenz }
+        corrector = ZenzCorrector(this) { preferences.zenz }
         controller = KeyboardController(SharedEngine.get(this), sink, HandlerDelay(), memory, corrector)
         updateScreen(resources.configuration)
     }
@@ -211,9 +212,11 @@ class KanaeInputMethodService : InputMethodService() {
         val start = SystemClock.uptimeMillis()
         val touched = touchClock.touchedAt
         val before = controller.uiState
+        // このキーでやめさせた計算も、このキーで始めた計算も、描画と重なる
+        val wasRefining = corrector.isRunning
         work()
         if (controller.uiState == before || !isInputViewShown) return
-        val onDrawn = Measurement.log.worked(start, touched, SystemClock.uptimeMillis())
+        val onDrawn = Measurement.log.worked(start, touched, SystemClock.uptimeMillis(), wasRefining || corrector.isRunning)
         view?.viewTreeObserver?.registerFrameCommitCallback { onDrawn(SystemClock.uptimeMillis()) }
     }
 
@@ -276,6 +279,11 @@ class KanaeInputMethodService : InputMethodService() {
         controller.shiftSpace = typing.shiftSpace
         controller.suggestsWords = typing.englishWords
         controller.refreshLayout()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        Measurement.log.opened()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
