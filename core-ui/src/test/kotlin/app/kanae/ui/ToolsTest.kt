@@ -21,7 +21,11 @@ class ToolsTest {
         // 外付けキーボードの間は、画面のキーの形を変えるものを出さない
         for (state in listOf(phone, floating, tablet, split)) assertEquals(with(), state.copy(isBarOnly = true).tools())
         // パスワードの欄
-        assertEquals(listOf(Tool.ONE_HAND, Tool.THEME), phone.copy(isDirectInput = true, layout = KeyboardLayout.FULL_QWERTY).tools())
+        val password = phone.copy(isDirectInput = true, isJapanese = false)
+        for (layout in listOf(KeyboardLayout.FLICK_LATIN, KeyboardLayout.FULL_QWERTY)) {
+            assertEquals(listOf(Tool.LAYOUT, Tool.ONE_HAND, Tool.THEME), password.copy(layout = layout).tools())
+            assertEquals(listOf(Tool.ONE_HAND, Tool.THEME), password.copy(layout = layout, keypad = Keypad.NUMBER).tools())
+        }
     }
 
     @Test fun `入れたり切ったりするツールは、いまの状態を見せ、押すと逆になる`() {

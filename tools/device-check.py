@@ -586,12 +586,18 @@ def phone():
 
     print("パスワード欄")
     settings_item(size, "その他", "パスワードの欄", find_password)
-    for c in "ab1":
-        tap(key(c))
-    wait("伏せ字3つ", lambda ns: any(n.is_password and len(n.text) == 3 for n in fields(ns)), 15)
-    leaked = [n.text for n in screen() if n.text in ("a", "ab", "ab1", "あb1")]
+    tap(key("a"))
+    flick("a", -1, 0, density)
+    tap(key("数字に切り替え"))
+    tap(key("1"))
+    tap(key("QWERTYに切り替え"))
+    tap(key("q"))
+    wait("伏せ字4つ", lambda ns: any(n.is_password and len(n.text) == 4 for n in fields(ns)), 15)
+    tap(key("12キーに切り替え"))
+    key("数字に切り替え")
+    leaked = [n.text for n in screen() if n.text in ("ab", "ab1", "ab1q", "あb1")]
     assert not leaked, f"パスワードが候補に出ている: {leaked}"
-    print("  伏せ字3文字、候補なし")
+    print("  12キーと QWERTY で伏せ字4文字、候補なし")
 
 
 def daily():
@@ -790,7 +796,7 @@ def floating():
     tap(key("確定"))
     open_tab("その他")
     tap(wait("パスワードの欄", find_password))
-    key("q")
+    key("数字に切り替え")
     print("  外のタップで、パスワード欄に移れた")
     tap(wait("テキストの欄", lambda ns: next((n for n in fields(ns) if not n.is_password), None)))
     tap(key("フローティングを解除"))
@@ -1023,8 +1029,10 @@ def locked():
     time.sleep(10)
     assert user_state() == "RUNNING_LOCKED", f"ロックされていない: {user_state()}"
     shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
-    for c in "abcd":
-        tap(key(c))
+    tap(key("a"))
+    flick("a", -1, 0, density)
+    flick("a", 0, -1, density)
+    tap(key("d"))
     shoot("locked")
     press("ENTER")
     for _ in range(20):

@@ -83,7 +83,7 @@ internal fun NumberKeys(state: KeyboardUiState, onAction: (KeyAction) -> Unit) =
     }
 }
 
-private fun numberRows(state: KeyboardUiState) = state.keypad?.let(::keypadKeys) ?: NUMBER_KEYS
+private fun numberRows(state: KeyboardUiState) = state.keypad?.let(::keypadKeys) ?: if (state.isDirectInput) ASCII_NUMBER_KEYS else NUMBER_KEYS
 
 private enum class FlickPad { KANA, LATIN, NUMBERS }
 
@@ -140,7 +140,8 @@ private fun ColumnScope.TextKeys(
                 multiTap && text == shown.center -> onTap(textAction(text, pad, state))
                 else -> onAction(textAction(text, pad, state))
             }
-        }, modifier, pad == FlickPad.LATIN, marks && key != PUNCTUATION_KEY)
+            // パスワードの記号は、どのキーにあるか探すことが多い
+        }, modifier, pad == FlickPad.LATIN, marks && key != PUNCTUATION_KEY, listsFlicks = pad == FlickPad.NUMBERS && state.isDirectInput)
     }
     val rows = when (pad) {
         FlickPad.KANA -> KANA_KEYS

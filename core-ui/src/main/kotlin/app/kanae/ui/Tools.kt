@@ -35,7 +35,7 @@ internal fun KeyboardUiState.itemOf(tool: Tool, settings: TypingSettings): ToolI
             ToolItem("クリップボード", CLIPS_KEY, KeyIcon.CLIP, isOpen, KeyAction.ShowPane(if (isOpen) Pane.LETTERS else Pane.CLIPS)).takeIf { !isDirectInput }
         }
         Tool.LAYOUT -> when {
-            !hasKeys || isDirectInput -> null
+            !canToggleLayout -> null
             isFlick -> ToolItem("QWERTY", "QWERTYに切り替え", KeyIcon.QWERTY, action = KeyAction.ToggleQwerty)
             else -> ToolItem("12キー", "12キーに切り替え", KeyIcon.TWELVE_KEYS, action = KeyAction.ToggleQwerty)
         }
