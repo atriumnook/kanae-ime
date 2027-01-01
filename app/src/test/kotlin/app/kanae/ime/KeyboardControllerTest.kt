@@ -400,6 +400,12 @@ class KeyboardControllerTest {
         assertEquals("今日", field.text)
     }
 
+    @Test fun `打っている途中で配列を切り替えると、確定してから替わる`() {
+        flick("あ"); press(ToggleQwerty)
+        assertEquals("あ" to "", field.text to field.pending)
+        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+    }
+
     @Test fun `パスワード欄の配列は英字の選択と同じで、そこでも切り替えられる`() {
         for ((tablet, qwerty) in listOf(false to KeyboardLayout.FULL_QWERTY, true to KeyboardLayout.SPLIT_QWERTY)) {
             controller.setScreen(tablet = tablet, landscape = tablet)
