@@ -102,6 +102,12 @@ class LayoutTest {
         }
     }
 
+    @Test fun `テンキーへ戻るキーは、テンキーのある欄にだけ出る`() {
+        for (screen in screens) for (keypad in listOf(null, Keypad.NUMBER)) {
+            assertEquals("${screen.layout}", keypad != null, KeyAction.ShowPane(Pane.NUMBERS) in keys(screen.copy(keypad = keypad)).map { it.action })
+        }
+    }
+
     @Test fun `ふだんの配列を替えるのはツールバーだけで、キーの段には置かない`() {
         for (screen in screens) assertFalse(KeyAction.ToggleQwerty in keys(screen).map { it.action })
     }
