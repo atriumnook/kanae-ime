@@ -89,8 +89,22 @@ private enum class FlickPad { KANA, LATIN, NUMBERS }
 
 @Composable
 private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction: (KeyAction) -> Unit) {
-    if (!state.isDirectInput) {
-        val key = Modifier.weight(1f)
+    val key = Modifier.weight(1f)
+    // 数字やパスワードの欄には変換がないので、カーソルを動かすキーを置く
+    val arrows: @Composable () -> Unit = {
+        for ((label, direction) in listOf("←" to Direction.LEFT, "→" to Direction.RIGHT)) {
+            FunctionKey(label, horizontalArrowDescription(direction, state.isConverting), key, repeats = true) {
+                onAction(horizontalArrow(direction, state.isConverting))
+            }
+        }
+    }
+    if (state.isNumberField) {
+        if (pad == FlickPad.NUMBERS) FunctionKey("ABC", "文字に戻る", key, waits = true) { onAction(KeyAction.ShowPane(Pane.LETTERS)) }
+        else FunctionKey("123", "数字に切り替え", key, waits = true) { onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
+        arrows()
+        return
+    }
+    if (state.isDirectInput) arrows() else {
         when {
             state.isConverting -> FunctionKey("読み", "読みに戻す", key) { onAction(KeyAction.BackToReading) }
             state.isComposing -> FunctionKey("カナ", "カタカナにする", key) { onAction(KeyAction.Katakana) }
@@ -100,24 +114,16 @@ private fun ColumnScope.LeftKeys(state: KeyboardUiState, pad: FlickPad, onAction
         }
         if (state.isConverting) FunctionKey("前候補", "前の候補", key) { onAction(KeyAction.PreviousCandidate) }
         else FunctionKey("記号", SYMBOLS_KEY, key, waits = true) { onAction(KeyAction.ShowPane(Pane.SYMBOLS)) }
-        FunctionKey("あa1", KINDS_KEY, key, waits = true) { onAction(KeyAction.NextKind) }
-        FunctionKey(KeyIcon.GLOBE, LANGUAGE_KEY, key) { onAction(KeyAction.ToggleLanguage) }
-        return
     }
-    // 数字やパスワードの欄には変換も言語もないので、カーソルを動かすキーを置く
-    if (pad == FlickPad.NUMBERS) {
-        FunctionKey("ABC", "文字に戻る", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.LETTERS)) }
-    } else {
-        FunctionKey("123", "数字に切り替え", Modifier.weight(1f), waits = true) { onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
+    // タブレットは、数字のキーがいつも左にある
+    val kinds = when {
+        !state.isDirectInput -> if (state.isTablet) "あa" to LANGUAGE_KEY else "あa1" to "日本語、英字、数字の切り替え"
+        state.isTablet -> null
+        else -> "a1" to "英字と数字の切り替え"
     }
-    for ((label, direction) in listOf("←" to Direction.LEFT, "→" to Direction.RIGHT)) {
-        FunctionKey(label, horizontalArrowDescription(direction, state.isConverting), Modifier.weight(1f), repeats = true) {
-            onAction(horizontalArrow(direction, state.isConverting))
-        }
-    }
+    kinds?.let { (label, name) -> FunctionKey(label, name, key, waits = true) { onAction(KeyAction.NextKind) } }
+    FunctionKey(KeyIcon.GLOBE, state.globeDescription, key) { onAction(KeyAction.SwitchKeyboard) }
 }
-
-internal const val KINDS_KEY = "日本語、英字、数字の切り替え"
 
 @Composable
 private fun ColumnScope.TextKeys(

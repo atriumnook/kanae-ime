@@ -20,7 +20,6 @@ import app.kanae.ui.CandidateSize
 import app.kanae.ui.FloatPlace
 import app.kanae.ui.Hand
 import app.kanae.ui.LetterLayout
-import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shade
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SplitMode
@@ -39,11 +38,11 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     private val copy by lazy { context.createDeviceProtectedStorageContext().getSharedPreferences("locked", Context.MODE_PRIVATE) }
     private val store = if (isLocked) copy else context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 
-    override var qwerty: QwertyChoice
+    override var qwerty: Boolean
         get() = typing.qwerty
         set(value) { typing = typing.copy(qwerty = value) }
 
-    override var tabletQwerty: QwertyChoice
+    override var tabletQwerty: Boolean
         get() = typing.tabletQwerty
         set(value) { typing = typing.copy(tabletQwerty = value) }
 
@@ -146,10 +145,8 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
     fun copyForLocked() { if (!isLocked) write(copy, typing) }
 
     private fun write(store: SharedPreferences, value: TypingSettings) = store.edit()
-        .putBoolean("qwerty_japanese", value.qwerty.japanese)
-        .putBoolean("qwerty_latin", value.qwerty.latin)
-        .putBoolean("tablet_qwerty_japanese", value.tabletQwerty.japanese)
-        .putBoolean("tablet_qwerty_latin", value.tabletQwerty.latin)
+        .putBoolean("qwerty_japanese", value.qwerty)
+        .putBoolean("tablet_qwerty_japanese", value.tabletQwerty)
         .putString("split_mode", value.split.name)
         .putBoolean("haptics", value.haptics)
         .putBoolean("sound", value.sound)
@@ -181,11 +178,10 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
         val default = TypingSettings()
         val layouts = LetterLayout.BUILTIN + listOfNotNull(customLetters)
         fun letters(key: String) = layouts.find { it.name == store.getString(key, null) } ?: LetterLayout.QWERTY
-        fun kinds(key: String, default: QwertyChoice) =
-            QwertyChoice(store.getBoolean("${key}_japanese", default.japanese), store.getBoolean("${key}_latin", default.latin))
         return TypingSettings(
-            qwerty = kinds("qwerty", default.qwerty),
-            tabletQwerty = kinds("tablet_qwerty", default.tabletQwerty),
+            // 言語ごとに選べた版の、日本語の選択を引き継ぐ
+            qwerty = store.getBoolean("qwerty_japanese", default.qwerty),
+            tabletQwerty = store.getBoolean("tablet_qwerty_japanese", default.tabletQwerty),
             split = SplitMode.entries.find { it.name == store.getString("split_mode", null) } ?: default.split,
             haptics = store.getBoolean("haptics", default.haptics),
             sound = store.getBoolean("sound", default.sound),
@@ -231,7 +227,7 @@ internal class KeyboardPreferences(private val context: Context) : KeyboardMemor
 
     companion object {
         private val SWITCHES = setOf(
-            "qwerty_japanese", "qwerty_latin", "tablet_qwerty_japanese", "tablet_qwerty_latin", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
+            "qwerty_japanese", "tablet_qwerty_japanese", "clip_history", "haptics", "sound", "auto_capitalize", "shift_space", "live_enabled",
             "hold_symbols", "multi_tap", "english_words", "wallpaper_colors", "zenz", "flick_guide", "flick_marks", "omit_marks", "tablet_hold", "menu_while_typing",
         )
         private val NUMBERS = setOf("height_percent", "flick_dp", "live_delay_ms", "live_min_chars", "radius_dp", "floating_percent", "clip_hours")

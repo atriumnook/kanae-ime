@@ -14,10 +14,10 @@ enum class CandidateSize(internal val sp: Int, internal val paddingDp: Int, inte
 
 /** 打鍵の好み。設定画面で変え、開いているキーボードにもすぐ効く。 */
 data class TypingSettings(
-    /** スマートフォンと、浮かせているときのキーボードの種類 */
-    val qwerty: QwertyChoice = QwertyChoice(),
-    /** タブレットで、下に固定しているときの種類 */
-    val tabletQwerty: QwertyChoice = QwertyChoice(japanese = true, latin = true),
+    /** スマートフォンと、浮かせているときに、12キーの代わりに QWERTY をふだん使う */
+    val qwerty: Boolean = false,
+    /** タブレットで、下に固定しているときの [qwerty] */
+    val tabletQwerty: Boolean = true,
     val split: SplitMode = SplitMode.LANDSCAPE,
     val haptics: Boolean = true,
     val sound: Boolean = false,

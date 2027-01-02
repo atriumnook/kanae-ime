@@ -62,7 +62,7 @@ class LayoutTest {
     @Test fun `どの画面でも削除と改行と切り替えがある`() {
         for (screen in screens) for (symbols in listOf(false, true)) {
             val actions = keys(screen, symbols = symbols).map { it.action }
-            for (a in listOf(KeyAction.Backspace, KeyAction.Enter, KeyAction.Space, KeyAction.ToggleLanguage)) {
+            for (a in listOf(KeyAction.Backspace, KeyAction.Enter, KeyAction.Space, KeyAction.SwitchKeyboard)) {
                 assertTrue("${screen.layout} $symbols $a", a in actions)
             }
         }
@@ -81,32 +81,36 @@ class LayoutTest {
         }
     }
 
-    @Test fun `直接入力の欄ではかなへ切り替えられず、12キーへは数字だけの欄でなければ切り替えられる`() {
-        val state = KeyboardUiState(layout = FULL_QWERTY, isJapanese = false, isDirectInput = true)
-        val actions = keys(state).map { it.action }
-        assertFalse(KeyAction.ToggleLanguage in actions)
-        assertTrue(KeyAction.ToggleQwerty in actions)
-        assertFalse(KeyAction.ToggleQwerty in keys(state.copy(keypad = Keypad.NUMBER)).map { it.action })
-    }
-
-    @Test fun `言語の切り替えは地球儀の1つだけで、空白キーに今の言語が出る`() {
-        for (screen in screens) for ((japanese, name) in listOf(true to "日本語", false to "English")) {
-            val keys = keys(screen.copy(isJapanese = japanese))
-            assertEquals(listOf(KeyIcon.GLOBE), keys.filter { it.action == KeyAction.ToggleLanguage }.map { it.icon })
-            assertTrue(keys.filter { it.action == KeyAction.Space }.all { it.label == name })
+    @Test fun `地球儀は1つだけで、替わる先がある欄にだけ出る`() {
+        for (screen in screens) {
+            fun globes(state: KeyboardUiState) = keys(state).filter { it.icon == KeyIcon.GLOBE }.map { it.action to it.description }
+            val twelve = listOf<Pair<KeyAction?, String>>(KeyAction.SwitchKeyboard to "12キーとQWERTYの切り替え")
+            val language = listOf<Pair<KeyAction?, String>>(KeyAction.SwitchKeyboard to "日本語と英字の切り替え")
+            val password = screen.copy(isJapanese = false, isDirectInput = true)
+            assertEquals(twelve, globes(screen))
+            assertEquals(language, globes(screen.copy(usesQwerty = true)))
+            assertEquals(twelve, globes(password))
+            // 英字しか打てず、12キーも使わない
+            assertEquals(emptyList<Any>(), globes(password.copy(usesQwerty = true)))
+            assertEquals(emptyList<Any>(), globes(password.copy(isNumberField = true)))
         }
     }
 
-    @Test fun `12キーへ戻すキーはスマートフォンだけに出す(タブレットは道具の段)`() {
-        assertTrue(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY)).map { it.action })
-        assertFalse(KeyAction.ToggleQwerty in keys(KeyboardUiState(layout = FULL_QWERTY, isTablet = true)).map { it.action })
+    @Test fun `空白キーに今の言語が出る`() {
+        for (screen in screens) for ((japanese, name) in listOf(true to "日本語", false to "English")) {
+            assertTrue(keys(screen.copy(isJapanese = japanese)).filter { it.action == KeyAction.Space }.all { it.label == name })
+        }
+    }
+
+    @Test fun `ふだんの配列を替えるのはツールバーだけで、キーの段には置かない`() {
+        for (screen in screens) assertFalse(KeyAction.ToggleQwerty in keys(screen).map { it.action })
     }
 
     private fun List<KeySpec>.width() = sumOf { it.weight.toDouble() }
 
     @Test fun `分割配列は、数字、文字、テンキー、パスワードのどれでも、左右が同じ幅になる`() {
         val state = KeyboardUiState(layout = SPLIT_QWERTY, isTablet = true)
-        for (s in listOf(state, state.copy(isDirectInput = true, isJapanese = false), state.copy(keypad = Keypad.NUMBER))) for (symbols in listOf(false, true)) {
+        for (s in listOf(state, state.copy(isDirectInput = true, isJapanese = false), state.copy(isDirectInput = true, usesQwerty = true), state.copy(keypad = Keypad.NUMBER))) for (symbols in listOf(false, true)) {
             for (row in qwertyRows(s, symbols)) {
                 assertEquals(5.5, row.left.width(), 0.01)
                 assertEquals(5.5, row.right.width(), 0.01)
@@ -116,7 +120,7 @@ class LayoutTest {
 
     @Test fun `PCと同じ並びは、どの段も同じ幅で、どの英字の並びでも刻印の場所のとおりに並ぶ`() {
         val state = KeyboardUiState(layout = WIDE_QWERTY, isTablet = true, isJapanese = false)
-        for (s in listOf(state, state.copy(isDirectInput = true), state.copy(keypad = Keypad.NUMBER))) for (symbols in listOf(false, true)) {
+        for (s in listOf(state, state.copy(isDirectInput = true), state.copy(isDirectInput = true, usesQwerty = true), state.copy(keypad = Keypad.NUMBER))) for (symbols in listOf(false, true)) {
             for (row in qwertyRows(s, symbols)) assertEquals(14.0, row.left.width(), 0.01)
         }
         for (letters in LetterLayout.BUILTIN) {

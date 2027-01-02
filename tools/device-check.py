@@ -24,6 +24,8 @@ IME = f"{PACKAGE}/.android.KanaeInputMethodService"
 SETTINGS = f"{PACKAGE}/.android.SettingsActivity"
 PHONE = ("1080x2340", 480)  # Galaxy S24 相当: 最小幅 360dp
 TABLET = ("1752x2800", 340)  # Galaxy Tab S9+ 相当: 最小幅 824dp
+# 地球儀は、ふだんの配列が12キーなら GLOBE、QWERTY なら LANGUAGES という名前になる
+GLOBE, LANGUAGES, KINDS = "12キーとQWERTYの切り替え", "日本語と英字の切り替え", "日本語、英字、数字の切り替え"
 SHOTS = Path("shots")
 READER = "/data/local/tmp/screen-reader.jar"
 
@@ -286,7 +288,8 @@ def add_word():
 
     tap(dialog_fields()[0])
     # 英字にしておけば、外付けキーボードの文字はそのまま入力先に入る
-    tap(key("日本語と英字の切り替え"))
+    # 更新の試験では、地球儀の名前が違う前の版でも動かす
+    tap(wait("地球儀", lambda ns: next((n for n in ns if n.description in (GLOBE, LANGUAGES)), None)))
     shell("input text Kanae")
     tap(dialog_fields()[1])
     time.sleep(1)
@@ -567,20 +570,20 @@ def phone():
     tap(shown("テーマ"))
     wait("外観の設定", lambda ns: any(n.text == "壁紙の色を使う" for n in ns))
 
-    print("地球儀で英字の12キーへ")
+    print("「あa1」で英字の12キーへ、地球儀で英語の QWERTY へ")
     open_app(size, density)
-    tap(key("日本語と英字の切り替え"))
+    tap(key(KINDS))
     tap(key("シフト"))
     tap(key("G"))
     flick("g", 0, -1, density)  # i
     tap(key("t"))
     flick("@", 0, 1, density)  # 1
     expect_text(0, "Git1")
-    tap(key("QWERTYに切り替え"))
+    tap(key(GLOBE))
     tap(key("q"))
     expect_text(0, "Git1q")
-    tap(key("12キーに切り替え"))
-    tap(key("日本語と英字の切り替え"))
+    shoot("globe")
+    tap(key(GLOBE))
     key("あ")
     expect_ime()
 
@@ -588,13 +591,13 @@ def phone():
     settings_item(size, "その他", "パスワードの欄", find_password)
     tap(key("a"))
     flick("a", -1, 0, density)
-    tap(key("数字に切り替え"))
+    tap(key("英字と数字の切り替え"))
     tap(key("1"))
-    tap(key("QWERTYに切り替え"))
+    tap(key(GLOBE))
     tap(key("q"))
     wait("伏せ字4つ", lambda ns: any(n.is_password and len(n.text) == 4 for n in fields(ns)), 15)
-    tap(key("12キーに切り替え"))
-    key("数字に切り替え")
+    tap(key(GLOBE))
+    key("英字と数字の切り替え")
     leaked = [n.text for n in screen() if n.text in ("ab", "ab1", "ab1q", "あb1")]
     assert not leaked, f"パスワードが候補に出ている: {leaked}"
     print("  12キーと QWERTY で伏せ字4文字、候補なし")
@@ -605,12 +608,12 @@ def daily():
     size, density = PHONE
     open_app(size, density)
     print("数字と絵文字")
-    tap(key("日本語、英字、数字の切り替え"))
-    tap(key("日本語、英字、数字の切り替え"))
+    tap(key(KINDS))
+    tap(key(KINDS))
     tap(key("1"))
     tap(key("2"))
     # 日本語に戻っても、読みは続いている
-    tap(key("日本語、英字、数字の切り替え"))
+    tap(key(KINDS))
     press_all("か", density)
     tap(key("濁点・半濁点・小文字"))
     press_all("つ", density)
@@ -796,7 +799,7 @@ def floating():
     tap(key("確定"))
     open_tab("その他")
     tap(wait("パスワードの欄", find_password))
-    key("数字に切り替え")
+    key("英字と数字の切り替え")
     print("  外のタップで、パスワード欄に移れた")
     tap(wait("テキストの欄", lambda ns: next((n for n in fields(ns) if not n.is_password), None)))
     tap(key("フローティングを解除"))
@@ -848,8 +851,7 @@ def rules():
     size, density = PHONE
     open_app(size, density)
     print("英単語の候補と、長押しの記号")
-    tap(key("日本語と英字の切り替え"))
-    tap(key("QWERTYに切り替え"))
+    tap(key(GLOBE))
     for c in "keyb":
         tap(key(c))
     shoot("english")
@@ -858,7 +860,7 @@ def rules():
         tap(key(c))
     hold(key("q"))
     expect_text(0, "keyboard ok%")
-    tap(key("12キーに切り替え"))
+    tap(key(GLOBE))
 
     print("候補の固定")
     open_app(size, density)
@@ -1095,7 +1097,7 @@ def tablet():
         expect_text(0, "今日")  # 自動変換
         tap(candidate("今日"))
         expect_text(0, "今日")
-        tap(key("日本語と英字の切り替え"))
+        tap(key(LANGUAGES))
         for c in "ok":
             tap(key(c))
         expect_text(0, "今日ok")
@@ -1146,9 +1148,9 @@ def twelve_keys(size, density, landscape):
     assert 50 < margin * 160 / density < 65 and narrow <= wide, "両手で持つ幅になっていない"
     shoot(f"tablet-12keys-hold-{name}")
     tap(key("両手持ちを解除"))
-    tap(key("QWERTYに切り替え"))
+    tap(key(GLOBE))
     key("q")
-    tap(key("12キーに切り替え"))
+    tap(key(GLOBE))
     press_all("きのう", density)
     tap(candidate("昨日"))
     expect_text(0, "昨日")

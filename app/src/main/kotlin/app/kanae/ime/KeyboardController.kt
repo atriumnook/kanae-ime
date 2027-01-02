@@ -20,7 +20,6 @@ import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.NUMBERED_CANDIDATES
 import app.kanae.ui.Pane
-import app.kanae.ui.QwertyChoice
 import app.kanae.ui.SegmentItem
 import app.kanae.ui.Shift
 import app.kanae.ui.chooseLayout
@@ -58,6 +57,8 @@ class KeyboardController(
     private var policy = FieldPolicy.DEFAULT
     private var japanese = true
     private var tablet = false
+    /** ふだんは12キーで、英字の間だけ地球儀で QWERTY にしている */
+    private var full = false
     private var landscape = false
     private var pane = Pane.LETTERS
     private var shift = Shift.OFF
@@ -96,24 +97,27 @@ class KeyboardController(
 
     /** 設定画面でキーボードの種類が変わったときに、開いたままのキーボードへ効かせる */
     fun refreshLayout() {
-        if (layout() == uiState.layout) return
+        if (layout() == uiState.layout && qwerty == uiState.usesQwerty) return
         commit()
         leaveNumbers()
         render()
     }
 
-    private var kinds: QwertyChoice
+    /** ふだんの配列が QWERTY か */
+    private var qwerty: Boolean
         get() = if (tablet) memory.tabletQwerty else memory.qwerty
         set(value) { if (tablet) memory.tabletQwerty = value else memory.qwerty = value }
 
-    private fun layout() = chooseLayout(tablet, landscape, japanese, memory.split, kinds[japanese])
+    private fun layout() = chooseLayout(tablet, landscape, japanese, memory.split, showsQwerty)
 
-    /** 数字の欄でテンキーを出すか。タブレットの QWERTY には数字の段があるので、どちらかの言語で12キーを選んだときだけ */
-    private val usesKeypad get() = policy.keypad != null && (!tablet || !kinds.japanese || !kinds.latin)
+    private val showsQwerty get() = qwerty || full
 
-    /** タブレットの QWERTY からは、数字の画面を開けない */
+    /** 数字の欄でテンキーを出すか。タブレットの QWERTY には数字の段があるので、ふだん12キーを使うときだけ */
+    private val usesKeypad get() = policy.keypad != null && (!tablet || !qwerty)
+
+    /** タブレットには数字のキーがいつもあるので、数字の画面はテンキーにだけ使う */
     private fun leaveNumbers() {
-        if (tablet && pane == Pane.NUMBERS && !usesKeypad && kinds[japanese]) pane = Pane.LETTERS
+        if (tablet && pane == Pane.NUMBERS && !usesKeypad) pane = Pane.LETTERS
     }
 
     /** 外付けキーボードがつながっていて、画面のキーは要らない */
@@ -182,6 +186,7 @@ class KeyboardController(
         if (isNew) {
             field++ // 試験なし: 前と違えばよい番号なので、増やしても減らしても同じ
             japanese = !policy.startsInLatin
+            full = false
             shift = Shift.OFF
         }
         this.policy = policy
@@ -297,12 +302,12 @@ class KeyboardController(
                 pane = action.pane
             }
             KeyAction.NextKind -> when {
-                policy.isDirect -> Unit
+                policy.isDirect -> pane = if (pane == Pane.NUMBERS) Pane.LETTERS else Pane.NUMBERS
                 pane == Pane.NUMBERS -> { pane = Pane.LETTERS; useLanguage(true) }
                 // 英字を通り過ぎて数字へ進んでも読みを続けられるよう、英字を打つまでは確定しない
                 japanese -> useLanguage(false, keepsReading = true)
                 // 「12」のあとに「がつ」と続けて変換できるよう、数字は日本語の読みに入れる
-                else -> { useLanguage(true, keepsReading = true); pane = Pane.NUMBERS }
+                else -> { useLanguage(true, keepsReading = true); if (!tablet) pane = Pane.NUMBERS }
             }
             KeyAction.Modifier -> if (isComposing) apply(engine.toggleModifier())
             KeyAction.Backspace -> if (wasOpened) Unit else if (isComposing) apply(engine.backspace()) else deleteCommitted()
@@ -335,8 +340,13 @@ class KeyboardController(
             KeyAction.UndoSegments -> apply(engine.undoSegments())
             KeyAction.KeepBoundary, KeyAction.CloseSegment -> Unit
             KeyAction.ToggleLanguage -> if (!policy.isDirect) useLanguage(!japanese)
+            KeyAction.SwitchKeyboard -> when {
+                !showsQwerty -> { commit(); useLanguage(false, keepsReading = true); full = true; pane = Pane.LETTERS }
+                policy.isDirect -> full = false
+                else -> useLanguage(!japanese)
+            }
             KeyAction.ToggleSplit -> memory.split = memory.split.toggled(landscape)
-            KeyAction.ToggleQwerty -> { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
+            KeyAction.ToggleQwerty -> { commit(); qwerty = !showsQwerty; full = false; pane = Pane.LETTERS }
             KeyAction.UndoCommit -> if (!isComposing) undoCommit()
             KeyAction.Reconvert -> reconvert()
             is KeyAction.KeepClip -> {
@@ -420,6 +430,7 @@ class KeyboardController(
         if (policy.isDirect || this.japanese == japanese) return
         if (!keepsReading) commit()
         this.japanese = japanese
+        full = false
         pane = Pane.LETTERS
         shift = Shift.OFF
         updateCapital()
@@ -543,6 +554,8 @@ class KeyboardController(
             isTablet = tablet,
             isJapanese = japanese,
             isDirectInput = policy.isDirect,
+            isNumberField = policy.keypad != null,
+            usesQwerty = qwerty,
             pane = pane,
             keypad = policy.keypad.takeIf { usesKeypad },
             shift = shift,

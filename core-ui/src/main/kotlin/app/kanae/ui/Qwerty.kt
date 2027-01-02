@@ -28,6 +28,7 @@ data class QwertyRow(
 
 internal const val DELETE_KEY = "削除"
 internal const val LANGUAGE_KEY = "日本語と英字の切り替え"
+internal val KeyboardUiState.globeDescription get() = if (usesQwerty) LANGUAGE_KEY else "12キーとQWERTYの切り替え"
 private const val DIGITS = "1234567890"
 private val SYMBOLS = listOf("@#$%&-+()/", "*\"':;!?=_~", "\\|<>{}[]^`")
 /** 英字のキーを押し続けると入る記号。並びを変えても、場所は変わらない */
@@ -58,15 +59,12 @@ private fun phoneRows(state: KeyboardUiState, symbols: Boolean, letters: LetterL
     val body = if (symbols) SYMBOLS.map { it.keys() } else letters.onScreen.mapIndexed { i, row ->
         row.map { if (state.shift == Shift.OFF) it else LetterLayout.shifted(it) }.joinToString("").keys(HOLDS[i])
     }
-    val start = buildList {
-        if (!state.isDirectInput) add(globe(1f))
-        if (state.canToggleLayout) {
-            add(function("", KeyAction.ToggleQwerty, "12キーに切り替え", icon = KeyIcon.TWELVE_KEYS))
-        }
-        if (state.keypad != null) add(keypadKey(1.2f))
-        add(symbolsKey(symbols, 1.2f))
-    }
-    val bottom = start + state.space(4f) + ",.".keys("/?") + state.enterKey(1.6f)
+    val start = listOfNotNull(
+        state.globe(1f),
+        if (state.keypad == null) null else keypadKey(1.2f),
+        symbolsKey(symbols, 1.2f),
+    )
+    val bottom = start + state.space(5f) + ",.".keys("/?") + state.enterKey(1.6f)
     return listOf(DIGITS.keys(), body[0].centered(), body[1].centered(), state.edited(body[2], symbols), bottom).map { QwertyRow(it) }
 }
 
@@ -74,7 +72,7 @@ private fun phoneRows(state: KeyboardUiState, symbols: Boolean, letters: LetterL
 private fun portraitRows(state: KeyboardUiState, symbols: Boolean, letters: LetterLayout): List<QwertyRow> {
     val body = state.bodyRows(symbols, letters)
     val start = listOfNotNull(
-        if (state.isDirectInput) null else globe(1f),
+        state.globe(1f),
         if (state.keypad == null) null else keypadKey(1.2f),
         symbolsKey(symbols, 1.2f),
     )
@@ -95,7 +93,7 @@ private fun wideRows(state: KeyboardUiState, symbols: Boolean, letters: LetterLa
     )
     val start = listOfNotNull(
         symbolsKey(symbols, 1.5f),
-        if (state.isDirectInput) null else globe(1.25f),
+        state.globe(1.25f),
         if (state.keypad == null) null else keypadKey(1.25f),
     )
     val arrows = listOf(Direction.LEFT, Direction.UP, Direction.DOWN, Direction.RIGHT).map { arrow(it, state.isConverting) }
@@ -127,7 +125,7 @@ private fun splitRows(state: KeyboardUiState, symbols: Boolean, letters: LetterL
         QwertyRow(listOf(state.shiftKey(1.5f)) + left, center[2], right + question + backspace(1.5f))
     }
     val start = listOfNotNull(
-        if (state.isDirectInput) null else globe(1.25f),
+        state.globe(1.25f),
         if (state.keypad == null) null else keypadKey(1.25f),
         symbolsKey(symbols, 1.25f),
     )
@@ -198,7 +196,8 @@ private fun KeyboardUiState.enterKey(weight: Float) = KeySpec(
     description = enterDescription, icon = KeyIcon.ENTER.takeIf { enterLabel == null },
 )
 
-private fun globe(weight: Float) = function("", KeyAction.ToggleLanguage, LANGUAGE_KEY, weight, KeyIcon.GLOBE)
+private fun KeyboardUiState.globe(weight: Float) =
+    if (hasGlobe) function("", KeyAction.SwitchKeyboard, globeDescription, weight, KeyIcon.GLOBE) else null
 private fun backspace(weight: Float) = function("", KeyAction.Backspace, DELETE_KEY, weight, KeyIcon.BACKSPACE)
 private fun keypadKey(weight: Float) = function("123", KeyAction.ShowPane(Pane.NUMBERS), "テンキーに切り替え", weight)
 private fun symbolsKey(symbols: Boolean, weight: Float) = KeySpec(if (symbols) "abc" else "記号", null, weight, KeyStyle.FUNCTION, LocalAction.SYMBOLS)

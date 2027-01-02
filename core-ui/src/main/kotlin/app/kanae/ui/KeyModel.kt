@@ -43,7 +43,7 @@ sealed interface KeyAction {
     data object Katakana : KeyAction
     /** 変換をやめて読みに戻す */
     data object BackToReading : KeyAction
-    /** 日本語、数字、英字の順に替える */
+    /** 12キーのまま、日本語、英字、数字の順に替える。数字のキーがいつも出ているタブレットでは日本語と英字、パスワード欄では英字と数字 */
     data object NextKind : KeyAction
     data object Backspace : KeyAction
     /** 文節か単語をひとまとまり消す */
@@ -51,8 +51,10 @@ sealed interface KeyAction {
     data object Enter : KeyAction
     data object Space : KeyAction
     data object ToggleLanguage : KeyAction
+    /** 地球儀。12キーなら英語の QWERTY との行き来、QWERTY なら日本語と英字の切り替え */
+    data object SwitchKeyboard : KeyAction
     data object ToggleSplit : KeyAction
-    /** スマートフォンで、いまの言語の配列を12キーと QWERTY の間で切り替える */
+    /** ふだん使う配列を、12キーと QWERTY の間で替える */
     data object ToggleQwerty : KeyAction
     data object Shift : KeyAction
     /** シフトを固定するか、固定をやめる */
@@ -151,6 +153,10 @@ data class KeyboardUiState(
     val isJapanese: Boolean = true,
     /** パスワード欄など。英字の配列を使い、かなへ切り替えられず候補も出さない */
     val isDirectInput: Boolean = false,
+    /** 数字か電話番号だけを受け取る欄 */
+    val isNumberField: Boolean = false,
+    /** ふだんの配列が QWERTY。12キーから地球儀で英語の QWERTY に替えている間は false */
+    val usesQwerty: Boolean = false,
     val pane: Pane = Pane.LETTERS,
     /** 数字の欄でテンキーを使うなら、その種類 */
     val keypad: Keypad? = null,
@@ -196,7 +202,9 @@ data class KeyboardUiState(
     val field: Int = 0,
 ) {
     /** 12キーと QWERTY を切り替えられる。数字だけの欄では、テンキーがあるので要らない */
-    val canToggleLayout get() = !isBarOnly && !(isDirectInput && keypad != null)
+    val canToggleLayout get() = !isBarOnly && !isNumberField
+    /** 地球儀で替わる先がある。英字しか打てない欄では、12キーと QWERTY の行き来にだけ使う */
+    val hasGlobe get() = !isNumberField && !(isDirectInput && usesQwerty)
     val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
     /** タブレットの幅で出している12キー */
     val isTabletPad get() = isTablet && !isBarOnly && (isFlick || pane == Pane.NUMBERS)

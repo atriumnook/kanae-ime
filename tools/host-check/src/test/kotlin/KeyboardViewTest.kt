@@ -83,11 +83,11 @@ import app.kanae.ui.FloatingKeyboard
 import app.kanae.ui.Hand
 import app.kanae.ui.KeyAction
 import app.kanae.ui.KeyboardLayout
+import app.kanae.ui.Keypad
 import app.kanae.ui.KeyboardUiState
 import app.kanae.ui.KeyboardView
 import app.kanae.ui.LetterLayout
 import app.kanae.ui.Pane
-import app.kanae.ui.QwertyChoice
 import app.kanae.ui.SegmentItem
 import app.kanae.ui.SplitCenter
 import app.kanae.ui.SplitMode
@@ -348,11 +348,9 @@ class KeyboardViewTest {
         drive { startField(FieldPolicy.of(0x81)) }
         tap("シフト", "G")
         flick("a", -40f, 0f)
-        tap("数字に切り替え", "1"); flick("1", 40f, 0f); flick("2", -40f, 0f)
-        tap("文字に戻る", "QWERTYに切り替え", "q")
-        // ツールバーと、いちばん下の段の両方にある
-        rule.onAllNodesWithContentDescription("12キーに切り替え").onLast().performClick()
-        tap("d")
+        tap("英字と数字の切り替え", "1"); flick("1", 40f, 0f); flick("2", -40f, 0f)
+        tap("英字と数字の切り替え", "12キーとQWERTYの切り替え", "q")
+        tap("12キーとQWERTYの切り替え", "d")
         assertEquals("Gb1~{qd", sink.text)
     }
 
@@ -376,20 +374,38 @@ class KeyboardViewTest {
         assertEquals("Ad", sink.text)
     }
 
-    @Test fun `地球儀はどの配列でも言語の切り替え、配列キーは12キーとQWERTYの切り替え`() {
+    @Test fun `地球儀と配列ボタンは、どの配列でも1つずつ押せる`() {
         show(KeyboardUiState())
-        for (layout in KeyboardLayout.entries) for (japanese in listOf(true, false)) {
+        for (layout in KeyboardLayout.entries) for (japanese in listOf(true, false)) for (qwerty in listOf(true, false)) {
             actions.clear()
-            state = KeyboardUiState(layout = layout, isJapanese = japanese, isTablet = layout == KeyboardLayout.SPLIT_QWERTY || layout == KeyboardLayout.WIDE_QWERTY)
+            state = KeyboardUiState(
+                layout = layout, isJapanese = japanese, usesQwerty = qwerty, isTablet = layout == KeyboardLayout.SPLIT_QWERTY || layout == KeyboardLayout.WIDE_QWERTY,
+            )
             rule.waitForIdle()
-            touch("日本語と英字の切り替え") { down(center); up() }
-            when (layout) {
-                KeyboardLayout.FLICK_KANA, KeyboardLayout.FLICK_LATIN -> touch("QWERTYに切り替え") { down(center); up() }
-                // ツールバーのほかに、キーの段にもある
-                KeyboardLayout.FULL_QWERTY -> rule.onAllNodesWithContentDescription("12キーに切り替え").onLast().tap()
-                KeyboardLayout.SPLIT_QWERTY, KeyboardLayout.WIDE_QWERTY -> actions += KeyAction.ToggleQwerty
-            }
-            assertEquals("$layout", listOf(KeyAction.ToggleLanguage, KeyAction.ToggleQwerty), actions)
+            touch(if (qwerty) "日本語と英字の切り替え" else "12キーとQWERTYの切り替え") { down(center); up() }
+            touch(if (state.isFlick) "QWERTYに切り替え" else "12キーに切り替え") { down(center); up() }
+            assertEquals("$layout", listOf(KeyAction.SwitchKeyboard, KeyAction.ToggleQwerty), actions)
+        }
+    }
+
+    @Test fun `12キーの左の列は、欄と端末に合わせて替わる`() {
+        show(KeyboardUiState())
+        val globe = "12キーとQWERTYの切り替え"
+        val password = KeyboardUiState(layout = KeyboardLayout.FLICK_LATIN, isJapanese = false, isDirectInput = true)
+        val number = password.copy(isNumberField = true, keypad = Keypad.NUMBER)
+        val all = listOf("確定を取り消す", "絵文字・顔文字・記号", "カーソルを左へ", "カーソルを右へ", "日本語、英字、数字の切り替え", "日本語と英字の切り替え", "英字と数字の切り替え", "数字に切り替え", "文字に戻る", globe)
+        for ((shown, keys) in listOf(
+            KeyboardUiState() to listOf("確定を取り消す", "絵文字・顔文字・記号", "日本語、英字、数字の切り替え", globe),
+            KeyboardUiState(isTablet = true) to listOf("確定を取り消す", "絵文字・顔文字・記号", "日本語と英字の切り替え", globe),
+            password to listOf("カーソルを左へ", "カーソルを右へ", "英字と数字の切り替え", globe),
+            password.copy(pane = Pane.NUMBERS) to listOf("カーソルを左へ", "カーソルを右へ", "英字と数字の切り替え", globe),
+            password.copy(isTablet = true) to listOf("カーソルを左へ", "カーソルを右へ", globe),
+            number to listOf("カーソルを左へ", "カーソルを右へ", "数字に切り替え"),
+            number.copy(pane = Pane.NUMBERS) to listOf("カーソルを左へ", "カーソルを右へ", "文字に戻る"),
+        )) {
+            state = shown
+            rule.waitForIdle()
+            assertEquals("$shown", keys.toSet(), all.filter { rule.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }.toSet())
         }
     }
 
@@ -920,25 +936,25 @@ class KeyboardViewTest {
         assertEquals(24, app.clipHours)
     }
 
-    @Test fun `キーボードの種類は言語ごとに選び、タブレットでは位置と分割も選べる`() {
+    @Test fun `ふだん使う配列を選び、タブレットでは位置と分割も選べる`() {
         var tablet by mutableStateOf(false)
         rule.setContent { SettingsScreen(app, { app = it }, SettingsStatus(isTablet = tablet), SettingsActions()) }
         rule.onAllNodesWithText("QWERTY").onFirst().performClick()
-        assertEquals(QwertyChoice(japanese = true), app.typing.qwerty)
+        assertEquals(true, app.typing.qwerty)
         rule.onNodeWithText("QWERTYの分割").assertDoesNotExist()
         rule.onNodeWithText("片手モード").assertExists()
         tablet = true
         rule.onNodeWithText("片手モード").assertDoesNotExist()
         rule.onNodeWithText("12キーの配置").assertDoesNotExist()
         rule.onAllNodesWithText("12キー").onFirst().performClick()
-        assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
+        assertEquals(false, app.typing.tabletQwerty)
         rule.onNodeWithText("両手持ち").performClick()
         rule.onNodeWithText("常に分割").performScrollTo().performClick()
         assertEquals(true to SplitMode.ALWAYS, app.typing.tabletHold to app.typing.split)
         app = app.copy(typing = app.typing.copy(floating = true))
         rule.onAllNodesWithText("12キー").onFirst().performScrollTo().performClick()
-        assertEquals(QwertyChoice(), app.typing.qwerty)
-        assertEquals(QwertyChoice(japanese = false, latin = true), app.typing.tabletQwerty)
+        assertEquals(false, app.typing.qwerty)
+        assertEquals(false, app.typing.tabletQwerty)
     }
 
     /** タブレットの画面。右の端がウィンドウの外に出る幅は、指で押せない */
@@ -965,8 +981,9 @@ class KeyboardViewTest {
         assertTrue("かなと同じ幅", abs((box("1").width - box("あ").width).value) < 1f)
         tap("9")
         assertEquals(KeyAction.Kana("9"), actions.last())
-        tap(KINDS)
+        tap("日本語と英字の切り替え")
         rule.onAllNodesWithContentDescription("1").assertCountEquals(1)
+        rule.onNodeWithContentDescription("a").assertExists()
     }
 
     @Test fun `横のタブレットは、道具の段でPCと同じ並びと分割を切り替える`() {
@@ -1096,7 +1113,7 @@ class KeyboardViewTest {
         }
         fun KeyboardController.kana(s: String) = s.forEach { onAction(KeyAction.Kana(it.toString())) }
         fun KeyboardController.type(s: String) = s.forEach { onAction(KeyAction.Character(it.toString())) }
-        shot("phone-qwerty-words", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty); type("recie") }
+        shot("phone-qwerty-words", 360, 272, dark = false) { onAction(KeyAction.SwitchKeyboard); type("recie") }
         shot("phone-qwerty-onishi", 360, 272, dark = true, settings = TypingSettings(letters = LetterLayout.BUILTIN[1])) { onAction(KeyAction.ToggleQwerty) }
         shot("phone-pinned", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.PinCandidate(1)) }
         shot("phone-flick", 360, 272, dark = false) { kana("きょう"); onAction(KeyAction.Space) }
@@ -1117,8 +1134,8 @@ class KeyboardViewTest {
         shot("phone-correction", 360, 272, dark = true) { kana("しゅみれーしょん") }
         shot("phone-flick-dark", 360, 272, dark = true) { kana("ぎっとはぶ") }
         shot("phone-flick-latin", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage) }
-        shot("phone-qwerty-latin", 360, 324, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
-        shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
+        shot("phone-qwerty-latin", 360, 324, dark = false) { onAction(KeyAction.SwitchKeyboard) }
+        shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.SwitchKeyboard) }
         shot("phone-password-12", 360, 272, dark = false) { startField(FieldPolicy.of(0x81)) }
         shot("phone-password-12-numbers", 360, 272, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
         shot("tablet-password-12", 1280, 338, dark = false) { setScreen(tablet = true, landscape = true); startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
@@ -1174,7 +1191,7 @@ class KeyboardViewTest {
         val broken = SettingsStatus(isKeyboardOpen = true, isZenzBroken = true, speed = KeyTimer.Summary(200, 12, 25), crashes = 2)
         page("settings-keys") { SettingsScreen(AppSettings(), {}, SettingsStatus(isKeyboardOpen = true), SettingsActions()) }
         page("settings-keys-tablet") {
-            SettingsScreen(AppSettings(TypingSettings(tabletQwerty = QwertyChoice(latin = true))), {}, SettingsStatus(isKeyboardOpen = true, isTablet = true), SettingsActions())
+            SettingsScreen(AppSettings(TypingSettings(tabletQwerty = false)), {}, SettingsStatus(isKeyboardOpen = true, isTablet = true), SettingsActions())
         }
         page("settings-start") { SettingsScreen(AppSettings(), {}, SettingsStatus(Readiness.DISABLED), SettingsActions()) }
         for ((n, tab) in listOf("変換", "外観", "辞書", "その他").withIndex()) page("settings-${n + 2}", tapAt = Offset(72f * (n + 1) + 36, 24f)) {

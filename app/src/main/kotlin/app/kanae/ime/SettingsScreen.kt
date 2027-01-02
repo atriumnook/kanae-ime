@@ -181,18 +181,14 @@ private fun KeyItems(typing: TypingSettings, change: (TypingSettings) -> Unit, i
     SectionTitle("キーボードの種類")
     // いま出ているほうの種類を変える
     val isDocked = isTablet && !typing.floating
-    val kinds = if (isDocked) typing.tabletQwerty else typing.qwerty
-    for ((isJapanese, name) in listOf(true to "日本語", false to "英字")) {
-        LineChoiceRow(name, listOf(false to "12キー", true to "QWERTY"), kinds[isJapanese]) {
-            val next = kinds.with(isJapanese, it)
-            change(if (isDocked) typing.copy(tabletQwerty = next) else typing.copy(qwerty = next))
-        }
+    val qwerty = if (isDocked) typing.tabletQwerty else typing.qwerty
+    LineChoiceRow("ふだん使う配列", listOf(false to "12キー", true to "QWERTY"), qwerty) {
+        change(if (isDocked) typing.copy(tabletQwerty = it) else typing.copy(qwerty = it))
     }
+    Note(if (qwerty) "地球儀のキーで、日本語と英字を切り替えます。" else "地球儀のキーで、英語のQWERTYに切り替えます。もう一度押すと12キーに戻ります。")
     if (isDocked) {
-        if (!kinds.japanese || !kinds.latin) {
-            ChoiceRow("12キーの配置", listOf(false to "机に置く", true to "両手持ち"), typing.tabletHold) { change(typing.copy(tabletHold = it)) }
-        }
-        if (kinds.japanese || kinds.latin) ChoiceRow(
+        if (!qwerty) ChoiceRow("12キーの配置", listOf(false to "机に置く", true to "両手持ち"), typing.tabletHold) { change(typing.copy(tabletHold = it)) }
+        ChoiceRow(
             "QWERTYの分割", listOf(SplitMode.LANDSCAPE to "横画面のみ", SplitMode.ALWAYS to "常に分割", SplitMode.NEVER to "オフ"), typing.split,
         ) { change(typing.copy(split = it)) }
     }
