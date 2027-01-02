@@ -339,9 +339,21 @@ class KeyboardViewTest {
     }
 
     @Test fun `シフトは1文字だけ効き、記号へ切り替えられる`() {
-        drive { startField(FieldPolicy.of(0x81)) }
+        drive { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
         tap("シフト", "G", "h", "記号", "@", "abc", "a")
         assertEquals("Gh@a", sink.text)
+    }
+
+    @Test fun `パスワード欄を12キーで打ち、数字の画面とQWERTYへ行って戻れる`() {
+        drive { startField(FieldPolicy.of(0x81)) }
+        tap("シフト", "G")
+        flick("a", -40f, 0f)
+        tap("数字に切り替え", "1"); flick("1", 40f, 0f); flick("2", -40f, 0f)
+        tap("文字に戻る", "QWERTYに切り替え", "q")
+        // ツールバーと、いちばん下の段の両方にある
+        rule.onAllNodesWithContentDescription("12キーに切り替え").onLast().performClick()
+        tap("d")
+        assertEquals("Gb1~{qd", sink.text)
     }
 
     @Test fun `英字の12キーで打ち、シフトは1文字だけ効く`() {
@@ -478,7 +490,7 @@ class KeyboardViewTest {
     }
 
     @Test fun `QWERTYのキーは長押しで記号、設定で切ると文字のまま`() {
-        drive { startField(FieldPolicy.of(0x81)) }
+        drive { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
         hold("q"); tap("q"); hold("a")
         assertEquals("%q@", sink.text)
         settings = settings.copy(holdSymbols = false)
@@ -1106,7 +1118,10 @@ class KeyboardViewTest {
         shot("phone-flick-dark", 360, 272, dark = true) { kana("ぎっとはぶ") }
         shot("phone-flick-latin", 360, 272, dark = false) { onAction(KeyAction.ToggleLanguage) }
         shot("phone-qwerty-latin", 360, 324, dark = false) { onAction(KeyAction.ToggleLanguage); onAction(KeyAction.ToggleQwerty) }
-        shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)) }
+        shot("phone-password", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
+        shot("phone-password-12", 360, 272, dark = false) { startField(FieldPolicy.of(0x81)) }
+        shot("phone-password-12-numbers", 360, 272, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ShowPane(Pane.NUMBERS)) }
+        shot("tablet-password-12", 1280, 338, dark = false) { setScreen(tablet = true, landscape = true); startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty) }
         val numbers = KeyAction.ShowPane(Pane.NUMBERS)
         val symbols = KeyAction.ShowPane(Pane.SYMBOLS)
         shot("phone-idle", 360, 272, dark = false) {}
@@ -1125,7 +1140,7 @@ class KeyboardViewTest {
         shot("phone-recent", 360, 272, dark = true) { listOf("😀", "→", "(^^)", "👨‍👩‍👧", "🇯🇵").forEach { onAction(KeyAction.Symbol(it)) }; onAction(symbols) }
         shot("phone-one-hand", 360, 272, dark = false, settings = TypingSettings(hand = Hand.RIGHT)) { kana("きょう") }
         shot("phone-tall", 360, 336, dark = false, settings = TypingSettings(heightPercent = 130)) {}
-        shot("phone-shift-lock", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.Shift); onAction(KeyAction.Shift) }
+        shot("phone-shift-lock", 360, 324, dark = false) { startField(FieldPolicy.of(0x81)); onAction(KeyAction.ToggleQwerty); onAction(KeyAction.Shift); onAction(KeyAction.Shift) }
         val clips = KeyAction.ShowPane(Pane.CLIPS)
         shot("phone-clips-empty", 360, 272, dark = true) { onAction(clips) }
         shot("phone-clips", 360, 272, dark = false) {

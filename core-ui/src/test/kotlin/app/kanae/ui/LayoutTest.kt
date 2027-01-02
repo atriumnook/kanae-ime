@@ -49,7 +49,7 @@ class LayoutTest {
         .map { (layout, tablet) -> KeyboardUiState(layout = layout, isTablet = tablet) }
     private val tablets = screens.filter { it.isTablet }
 
-    /** パスワード欄では QWERTY だけが頼りなので、記号まで全部打てないと困る */
+    /** パスワード欄では、記号まで全部打てないと困る */
     @Test fun `印字できるASCII文字がどの配列でもすべて打てる`() {
         for (screen in screens) {
             val state = screen.copy(isJapanese = false, isDirectInput = true)
@@ -68,10 +68,25 @@ class LayoutTest {
         }
     }
 
-    @Test fun `直接入力の欄ではかなや12キーへ切り替えられない`() {
+    @Test fun `パスワード欄の12キーも、印字できるASCII文字をすべて打て、ほかの字は入らない`() {
+        val flicks = (LATIN_KEYS + ASCII_NUMBER_KEYS).flatten() + LATIN_ZERO_KEY + LATIN_PUNCTUATION_KEY
+        val typed = flicks.flatMap { key -> listOf(key, key.uppercase()).flatMap { k -> (Direction.entries + null).mapNotNull { k[it] } } }
+        assertEquals(('!'..'~').map { "$it" }.toSet(), typed.toSet())
+    }
+
+    @Test fun `パスワード欄の数字の画面では、ふだんの画面にもある字の場所を変えない`() {
+        for ((usual, ascii) in NUMBER_KEYS.flatten().zip(ASCII_NUMBER_KEYS.flatten())) for (direction in Direction.entries + null) {
+            val char = usual[direction] ?: continue
+            if (char.single() in '!'..'~') assertEquals(char, ascii[direction])
+        }
+    }
+
+    @Test fun `直接入力の欄ではかなへ切り替えられず、12キーへは数字だけの欄でなければ切り替えられる`() {
         val state = KeyboardUiState(layout = FULL_QWERTY, isJapanese = false, isDirectInput = true)
         val actions = keys(state).map { it.action }
-        assertFalse(KeyAction.ToggleLanguage in actions || KeyAction.ToggleQwerty in actions)
+        assertFalse(KeyAction.ToggleLanguage in actions)
+        assertTrue(KeyAction.ToggleQwerty in actions)
+        assertFalse(KeyAction.ToggleQwerty in keys(state.copy(keypad = Keypad.NUMBER)).map { it.action })
     }
 
     @Test fun `言語の切り替えは地球儀の1つだけで、空白キーに今の言語が出る`() {

@@ -193,6 +193,30 @@ val NUMBER_KEYS: List<List<FlickKey>> = listOf(
     ),
 )
 
+/** パスワード欄などの数字の12キー。「〒」などの代わりに、英字の12キーにない記号を置き、ASCII の記号を全部打てるようにする。両方にあるものは場所を変えない。 */
+val ASCII_NUMBER_KEYS: List<List<FlickKey>> = listOf(
+    listOf(
+        FlickKey("1", "`", "\"", "~"),
+        FlickKey("2", "{", "$", "}"),
+        FlickKey("3", "%", right = "#"),
+    ),
+    listOf(
+        FlickKey("4", up = "*"),
+        FlickKey("5", "+"),
+        FlickKey("6", "<", "=", ">"),
+    ),
+    listOf(
+        FlickKey("7", right = ":", down = ";"),
+        FlickKey("8"),
+        FlickKey("9", "^", "|", "\\"),
+    ),
+    listOf(
+        FlickKey("(", ")", "[", "]", "&"),
+        FlickKey("0"),
+        FlickKey(".", ",", "-", "/", "@"),
+    ),
+)
+
 /** 数字だけを受け取る欄のテンキー。欄が受け取らない字は置かない。 */
 fun keypadKeys(keypad: Keypad): List<List<FlickKey>> {
     val digits = "123456789".map { FlickKey(it.toString()) }.chunked(3)

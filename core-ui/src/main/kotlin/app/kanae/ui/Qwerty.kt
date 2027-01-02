@@ -59,8 +59,8 @@ private fun phoneRows(state: KeyboardUiState, symbols: Boolean, letters: LetterL
         row.map { if (state.shift == Shift.OFF) it else LetterLayout.shifted(it) }.joinToString("").keys(HOLDS[i])
     }
     val start = buildList {
-        if (!state.isDirectInput) {
-            add(globe(1f))
+        if (!state.isDirectInput) add(globe(1f))
+        if (state.canToggleLayout) {
             add(function("", KeyAction.ToggleQwerty, "12キーに切り替え", icon = KeyIcon.TWELVE_KEYS))
         }
         if (state.keypad != null) add(keypadKey(1.2f))

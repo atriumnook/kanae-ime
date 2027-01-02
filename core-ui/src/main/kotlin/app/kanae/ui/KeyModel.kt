@@ -149,7 +149,7 @@ data class KeyboardUiState(
     val layout: KeyboardLayout = KeyboardLayout.FLICK_KANA,
     val isTablet: Boolean = false,
     val isJapanese: Boolean = true,
-    /** パスワード欄などでは QWERTY だけを使い、かなへ切り替えられず候補も出さない */
+    /** パスワード欄など。英字の配列を使い、かなへ切り替えられず候補も出さない */
     val isDirectInput: Boolean = false,
     val pane: Pane = Pane.LETTERS,
     /** 数字の欄でテンキーを使うなら、その種類 */
@@ -195,6 +195,8 @@ data class KeyboardUiState(
     /** 入力欄が替わるたびに増える。開いていたツールの一覧などを閉じる */
     val field: Int = 0,
 ) {
+    /** 12キーと QWERTY を切り替えられる。数字だけの欄では、テンキーがあるので要らない */
+    val canToggleLayout get() = !isBarOnly && !(isDirectInput && keypad != null)
     val isFlick get() = layout == KeyboardLayout.FLICK_KANA || layout == KeyboardLayout.FLICK_LATIN
     /** タブレットの幅で出している12キー */
     val isTabletPad get() = isTablet && !isBarOnly && (isFlick || pane == Pane.NUMBERS)

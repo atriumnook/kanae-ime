@@ -106,15 +106,14 @@ class KeyboardController(
         get() = if (tablet) memory.tabletQwerty else memory.qwerty
         set(value) { if (tablet) memory.tabletQwerty = value else memory.qwerty = value }
 
-    /** 12キーでは打てない記号があるので、パスワード欄などは必ず QWERTY にする */
-    private fun layout() = chooseLayout(tablet, landscape, japanese, memory.split, policy.isDirect || kinds[japanese])
+    private fun layout() = chooseLayout(tablet, landscape, japanese, memory.split, kinds[japanese])
 
-    /** 数字の欄でテンキーを出すか。タブレットの QWERTY には数字の段があるので、12キーを選んだときだけ */
-    private val usesKeypad get() = policy.keypad != null && (!tablet || !kinds.japanese)
+    /** 数字の欄でテンキーを出すか。タブレットの QWERTY には数字の段があるので、どちらかの言語で12キーを選んだときだけ */
+    private val usesKeypad get() = policy.keypad != null && (!tablet || !kinds.japanese || !kinds.latin)
 
     /** タブレットの QWERTY からは、数字の画面を開けない */
     private fun leaveNumbers() {
-        if (tablet && pane == Pane.NUMBERS && !usesKeypad && (policy.isDirect || kinds[japanese])) pane = Pane.LETTERS
+        if (tablet && pane == Pane.NUMBERS && !usesKeypad && kinds[japanese]) pane = Pane.LETTERS
     }
 
     /** 外付けキーボードがつながっていて、画面のキーは要らない */
@@ -335,9 +334,9 @@ class KeyboardController(
             is KeyAction.SplitSegment -> apply(engine.splitSegment(action.index, action.at))
             KeyAction.UndoSegments -> apply(engine.undoSegments())
             KeyAction.KeepBoundary, KeyAction.CloseSegment -> Unit
-            KeyAction.ToggleLanguage -> useLanguage(!japanese)
+            KeyAction.ToggleLanguage -> if (!policy.isDirect) useLanguage(!japanese)
             KeyAction.ToggleSplit -> memory.split = memory.split.toggled(landscape)
-            KeyAction.ToggleQwerty -> if (!policy.isDirect) { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
+            KeyAction.ToggleQwerty -> { commit(); kinds = kinds.with(japanese, !kinds[japanese]); pane = Pane.LETTERS }
             KeyAction.UndoCommit -> if (!isComposing) undoCommit()
             KeyAction.Reconvert -> reconvert()
             is KeyAction.KeepClip -> {
