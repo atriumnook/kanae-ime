@@ -4,12 +4,6 @@ const val TABLET_MIN_WIDTH_DP = 600
 
 fun isTablet(smallestScreenWidthDp: Int): Boolean = smallestScreenWidthDp >= TABLET_MIN_WIDTH_DP
 
-/** 12キーの代わりに QWERTY を使うか。言語ごとに選ぶ */
-data class QwertyChoice(val japanese: Boolean = false, val latin: Boolean = false) {
-    operator fun get(isJapanese: Boolean) = if (isJapanese) japanese else latin
-    fun with(isJapanese: Boolean, qwerty: Boolean) = if (isJapanese) copy(japanese = qwerty) else copy(latin = qwerty)
-}
-
 /** タブレットの QWERTY を左右に分けるとき */
 enum class SplitMode {
     LANDSCAPE, ALWAYS, NEVER;

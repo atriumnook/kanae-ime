@@ -132,4 +132,4 @@ private fun RowScope.Keys(keys: List<KeySpec>, state: KeyboardUiState, onKey: (K
 }
 
 private val KeyAction?.changesLayout
-    get() = this is KeyAction.ShowPane || this == KeyAction.ToggleLanguage || this == KeyAction.ToggleQwerty || this == KeyAction.ToggleSplit
+    get() = this is KeyAction.ShowPane || this == KeyAction.SwitchKeyboard || this == KeyAction.ToggleQwerty || this == KeyAction.ToggleSplit

@@ -24,7 +24,7 @@ class ToolsTest {
         val password = phone.copy(isDirectInput = true, isJapanese = false)
         for (layout in listOf(KeyboardLayout.FLICK_LATIN, KeyboardLayout.FULL_QWERTY)) {
             assertEquals(listOf(Tool.LAYOUT, Tool.ONE_HAND, Tool.THEME), password.copy(layout = layout).tools())
-            assertEquals(listOf(Tool.ONE_HAND, Tool.THEME), password.copy(layout = layout, keypad = Keypad.NUMBER).tools())
+            assertEquals(listOf(Tool.ONE_HAND, Tool.THEME), password.copy(layout = layout, isNumberField = true).tools())
         }
     }
 

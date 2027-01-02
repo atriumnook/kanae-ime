@@ -30,6 +30,7 @@ import app.kanae.ui.KeyAction.Literal
 import app.kanae.ui.KeyAction.KeepClip
 import app.kanae.ui.KeyAction.ForgetClip
 import app.kanae.ui.KeyAction.Space
+import app.kanae.ui.KeyAction.SwitchKeyboard
 import app.kanae.ui.KeyAction.ToggleLanguage
 import app.kanae.ui.KeyAction.ToggleQwerty
 import app.kanae.ui.KeyAction.ToggleSplit
@@ -37,7 +38,6 @@ import app.kanae.ui.EnterKind
 import app.kanae.ui.KeyboardLayout
 import app.kanae.ui.Keypad
 import app.kanae.ui.Pane
-import app.kanae.ui.QwertyChoice
 import app.kanae.ui.Shift
 import app.kanae.ui.Tool
 import org.junit.Assert.assertEquals
@@ -326,27 +326,75 @@ class KeyboardControllerTest {
         assertEquals("い", field.pending)
     }
 
-    @Test fun `12キーとQWERTYの選択は言語ごとに覚えて保存する`() {
-        press(ToggleLanguage, ToggleQwerty)
-        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
-        press(ToggleLanguage)
-        assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
-        press(ToggleLanguage)
-        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
-        assertEquals(QwertyChoice(latin = true), memory.qwerty)
-        val reopened = KeyboardController(engine, field, delay, memory)
-        reopened.onAction(ToggleLanguage)
-        assertEquals(KeyboardLayout.FULL_QWERTY, reopened.uiState.layout)
+    /** いまの配列と、数字の画面か */
+    private fun shown() = controller.uiState.run { layout to (pane == Pane.NUMBERS) }
+
+    @Test fun `地球儀は、日本語の12キーと英語のQWERTYを行き来し、打ちかけは確定する`() {
+        flick("あ"); press(SwitchKeyboard)
+        assertEquals(KeyboardLayout.FULL_QWERTY to false, controller.uiState.run { layout to isJapanese })
+        assertEquals("あ" to "", field.text to field.pending)
+        type("ok"); press(SwitchKeyboard); flick("い")
+        assertEquals(KeyboardLayout.FLICK_KANA to true, controller.uiState.run { layout to isJapanese })
+        assertEquals("あok" to "い", field.text to field.pending)
+        // ふだんの配列は変わらない
+        assertEquals(false, memory.qwerty)
     }
 
-    @Test fun `タブレットの種類は、浮かせたときとは別に、言語ごとに覚える`() {
+    @Test fun `英字の12キーや数字の画面からも、地球儀は英語のQWERTYへ移り、次は日本語の12キーに戻る`() {
+        for (kinds in 1..2) {
+            field.text = ""; flick("あ"); repeat(kinds) { press(NextKind) }; press(SwitchKeyboard)
+            assertEquals("$kinds", KeyboardLayout.FULL_QWERTY to false, shown())
+            assertEquals("$kinds", Triple("あ", "", false), Triple(field.text, field.pending, controller.uiState.isJapanese))
+            press(SwitchKeyboard)
+            assertEquals("$kinds", KeyboardLayout.FLICK_KANA to false, shown())
+        }
+        press(NextKind)
+        assertEquals("地球儀で替えたQWERTYは残らない", KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
+    }
+
+    @Test fun `ふだんの配列がQWERTYなら、地球儀は日本語と英字の切り替え`() {
+        memory.qwerty = true
+        for (japanese in listOf(false, true, false)) {
+            press(SwitchKeyboard)
+            assertEquals(KeyboardLayout.FULL_QWERTY to japanese, controller.uiState.run { layout to isJapanese })
+        }
+    }
+
+    @Test fun `ツールバーの配列ボタンはふだんの配列を替え、日本語でも英字でも覚えている`() {
+        press(ToggleLanguage, ToggleQwerty)
+        assertEquals(KeyboardLayout.FULL_QWERTY to true, controller.uiState.run { layout to usesQwerty })
+        press(ToggleLanguage)
+        assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        assertEquals(true, memory.qwerty)
+        assertEquals(KeyboardLayout.FULL_QWERTY, KeyboardController(engine, field, delay, memory).uiState.layout)
+        press(ToggleQwerty)
+        assertEquals(KeyboardLayout.FLICK_KANA to false, controller.uiState.layout to memory.qwerty)
+    }
+
+    @Test fun `地球儀で出した英語のQWERTYで配列ボタンを押すと、英字の12キーになる`() {
+        press(SwitchKeyboard, ToggleQwerty)
+        assertEquals(KeyboardLayout.FLICK_LATIN to false, controller.uiState.layout to memory.qwerty)
+    }
+
+    @Test fun `次の欄は、地球儀で替えたQWERTYを引き継がない`() {
+        press(SwitchKeyboard)
+        controller.startField(FieldPolicy.DEFAULT, restarting = true)
+        assertEquals("同じ欄", KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+        for ((type, layout) in listOf(0x1 to KeyboardLayout.FLICK_KANA, 0x81 to KeyboardLayout.FLICK_LATIN, 0x11 to KeyboardLayout.FLICK_LATIN)) {
+            press(SwitchKeyboard)
+            controller.startField(FieldPolicy.of(type))
+            assertEquals("$type", layout, controller.uiState.layout)
+        }
+    }
+
+    @Test fun `タブレットの種類は、浮かせたときとは別に覚える`() {
         controller.setScreen(tablet = true, landscape = true)
         press(ToggleQwerty)
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
-        assertEquals(QwertyChoice(japanese = false, latin = true) to QwertyChoice(), memory.tabletQwerty to memory.qwerty)
-        press(ToggleLanguage)
+        assertEquals(false to false, memory.tabletQwerty to memory.qwerty)
+        press(SwitchKeyboard)
         assertEquals(KeyboardLayout.SPLIT_QWERTY, controller.uiState.layout)
-        press(ToggleLanguage)
+        press(SwitchKeyboard)
         controller.setScreen(tablet = true, landscape = true, floating = true)
         press(ToggleQwerty)
         assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
@@ -354,6 +402,64 @@ class KeyboardControllerTest {
         assertEquals(KeyboardLayout.FLICK_KANA, controller.uiState.layout)
         flick("あ"); press(Enter)
         assertEquals("あ", field.text)
+    }
+
+    @Test fun `数字のキーがいつも出ているタブレットでは、文字の種類は日本語と英字だけを替え、読みを続ける`() {
+        memory.tabletQwerty = false
+        controller.setScreen(tablet = true, landscape = true)
+        flick("あ"); press(NextKind)
+        assertEquals(KeyboardLayout.FLICK_LATIN to false, shown())
+        press(NextKind); flick("い")
+        assertEquals(KeyboardLayout.FLICK_KANA to false, shown())
+        assertEquals("あい", field.pending)
+    }
+
+    /**
+     * 端末、ふだんの配列、欄の組み合わせごとに、画面に出ているキーだけを押して行ける所を全部回る。
+     * 押しても何も替わらないキーと、戻れない画面がないことを確かめる。
+     */
+    @Test fun `どの欄でも、出ているキーは必ず画面を替え、初めの画面に戻れる`() {
+        val fields = mapOf("文章" to 0x1, "URL" to 0x11, "パスワード" to 0x81, "数字" to 0x2, "電話" to 0x3)
+        for (tablet in listOf(false, true)) for (qwerty in listOf(false, true)) for ((name, type) in fields) {
+            val where = "${if (tablet) "タブレット" else "スマホ"}、QWERTY $qwerty、$name"
+            fun replay(path: List<KeyAction>): Triple<KeyboardLayout, Pane, Boolean> {
+                memory.qwerty = qwerty; memory.tabletQwerty = qwerty
+                controller.setScreen(tablet = tablet, landscape = tablet)
+                controller.startField(FieldPolicy.of(type))
+                path.forEach(controller::onAction)
+                return controller.uiState.run { Triple(layout, pane, isJapanese) }
+            }
+            /** 画面に出ている切り替えのキー。ツールバーの配列ボタンは、地球儀だけで困らないことを見るため外す */
+            fun keys(): List<KeyAction> = controller.uiState.run {
+                listOfNotNull(
+                    SwitchKeyboard.takeIf { hasGlobe },
+                    NextKind.takeIf { (isFlick || pane == Pane.NUMBERS) && !isNumberField && !(isTablet && isDirectInput) },
+                    ShowPane(if (pane == Pane.NUMBERS) Pane.LETTERS else Pane.NUMBERS).takeIf { keypad != null },
+                )
+            }
+            val paths = mutableMapOf(replay(emptyList()) to emptyList<KeyAction>())
+            val edges = mutableMapOf<Triple<KeyboardLayout, Pane, Boolean>, Set<Triple<KeyboardLayout, Pane, Boolean>>>()
+            val queue = ArrayDeque(paths.keys)
+            while (queue.isNotEmpty()) {
+                val from = queue.removeFirst()
+                replay(paths.getValue(from))
+                edges[from] = keys().map { key ->
+                    val to = replay(paths.getValue(from) + key)
+                    assertTrue("$where: $from で $key を押しても替わらない", to != from)
+                    if (to !in paths) { paths[to] = paths.getValue(from) + key; queue += to }
+                    to
+                }.toSet()
+            }
+            val start = replay(emptyList())
+            for (from in paths.keys) {
+                val seen = mutableSetOf(from); val next = ArrayDeque(listOf(from))
+                while (next.isNotEmpty()) edges.getValue(next.removeFirst()).forEach { if (seen.add(it)) next += it }
+                assertTrue("$where: $from から $start に戻れない", start in seen)
+            }
+            // 文章の欄では、日本語と英字の両方を打てる
+            if (type == 0x1 || type == 0x11) assertEquals(where, setOf(true, false), paths.keys.map { it.third }.toSet())
+            if (tablet) assertTrue("$where: 数字の画面が重なっている", type in 2..3 || paths.keys.none { it.second == Pane.NUMBERS })
+        }
     }
 
     @Test fun `分割の選択は、閉じても覚えている`() {
@@ -367,32 +473,41 @@ class KeyboardControllerTest {
         flick("あ")
         controller.refreshLayout()
         assertEquals("あ", field.pending)
-        memory.qwerty = QwertyChoice(japanese = true)
+        memory.qwerty = true
         controller.refreshLayout()
         assertEquals("あ" to "", field.text to field.pending)
         assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
+    }
+
+    @Test fun `英語のQWERTYを出したまま設定で種類を変えると、見た目が同じでも地球儀の働きが替わる`() {
+        press(SwitchKeyboard)
+        memory.qwerty = true
+        controller.refreshLayout()
+        assertEquals(true, controller.uiState.usesQwerty)
     }
 
     @Test fun `タブレットの数字の欄は、12キーを選んだときだけテンキーになる`() {
         controller.setScreen(tablet = true, landscape = true)
         controller.startField(FieldPolicy.of(0x2))
         assertEquals(Pane.LETTERS to null, controller.uiState.pane to controller.uiState.keypad)
-        for (choice in listOf(QwertyChoice(japanese = true), QwertyChoice(latin = true), QwertyChoice())) {
-            memory.tabletQwerty = choice
-            controller.startField(FieldPolicy.of(0x2))
-            assertEquals(Pane.NUMBERS to Keypad.NUMBER, controller.uiState.pane to controller.uiState.keypad)
-        }
+        memory.tabletQwerty = false
+        controller.startField(FieldPolicy.of(0x2))
+        assertEquals(Pane.NUMBERS to Keypad.NUMBER, controller.uiState.pane to controller.uiState.keypad)
         controller.startField(FieldPolicy.of(0x81))
         assertEquals(Pane.LETTERS to KeyboardLayout.FLICK_LATIN, controller.uiState.pane to controller.uiState.layout)
     }
 
-    @Test fun `数字の画面のまま種類をQWERTYに変えると、文字の画面に戻る`() {
-        memory.tabletQwerty = QwertyChoice()
-        controller.setScreen(tablet = true, landscape = true)
+    @Test fun `数字の画面のまま、数字のキーがいつもある画面に替わると、文字の画面に戻る`() {
+        memory.tabletQwerty = false
         press(ShowPane(Pane.NUMBERS))
-        memory.tabletQwerty = QwertyChoice(japanese = true, latin = true)
+        controller.setScreen(tablet = false, landscape = true)
+        assertEquals("スマートフォンを横にしただけ", Pane.NUMBERS, controller.uiState.pane)
+        controller.setScreen(tablet = true, landscape = true)
+        assertEquals("向きや端末の形が替わった", Pane.LETTERS, controller.uiState.pane)
+        controller.startField(FieldPolicy.of(0x2))
+        memory.tabletQwerty = true
         controller.refreshLayout()
-        assertEquals(Pane.LETTERS, controller.uiState.pane)
+        assertEquals("テンキーの欄で、設定が替わった", Pane.LETTERS, controller.uiState.pane)
     }
 
     @Test fun `日本語をQWERTYにするとローマ字で打てる`() {
@@ -406,22 +521,29 @@ class KeyboardControllerTest {
         assertEquals(KeyboardLayout.FULL_QWERTY, controller.uiState.layout)
     }
 
-    @Test fun `パスワード欄の配列は英字の選択と同じで、そこでも切り替えられる`() {
-        for ((tablet, qwerty) in listOf(false to KeyboardLayout.FULL_QWERTY, true to KeyboardLayout.SPLIT_QWERTY)) {
+    @Test fun `パスワード欄もふだんの配列で始まり、ツールバーの配列ボタンで替えられる`() {
+        for ((tablet, full) in listOf(false to KeyboardLayout.FULL_QWERTY, true to KeyboardLayout.SPLIT_QWERTY)) for (qwerty in listOf(false, true)) {
             controller.setScreen(tablet = tablet, landscape = tablet)
-            fun choice() = if (tablet) memory.tabletQwerty else memory.qwerty
-            for (isQwerty in listOf(false, true)) {
-                if (tablet) memory.tabletQwerty = QwertyChoice(japanese = !isQwerty, latin = isQwerty) else memory.qwerty = QwertyChoice(japanese = !isQwerty, latin = isQwerty)
-                controller.startField(FieldPolicy.of(0x81))
-                assertEquals(if (isQwerty) qwerty else KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
-                press(ShowPane(Pane.NUMBERS), ToggleQwerty)
-                assertEquals(if (isQwerty) KeyboardLayout.FLICK_LATIN else qwerty, controller.uiState.layout)
-                assertEquals(Pane.LETTERS, controller.uiState.pane)
-                // 日本語のほうの選択は変えない
-                assertEquals(QwertyChoice(japanese = !isQwerty, latin = !isQwerty), choice())
-                assertEquals("", field.text)
-            }
+            memory.qwerty = qwerty; memory.tabletQwerty = qwerty
+            controller.startField(FieldPolicy.of(0x81))
+            assertEquals(if (qwerty) full else KeyboardLayout.FLICK_LATIN, controller.uiState.layout)
+            press(ShowPane(Pane.NUMBERS), ToggleQwerty)
+            assertEquals((if (qwerty) KeyboardLayout.FLICK_LATIN else full) to false, shown())
+            assertEquals(!qwerty, if (tablet) memory.tabletQwerty else memory.qwerty)
+            assertEquals("", field.text)
         }
+    }
+
+    @Test fun `パスワード欄でも、地球儀は12キーとQWERTYを行き来し、a1は英字と数字を替える`() {
+        controller.startField(FieldPolicy.of(0x81))
+        for (next in listOf(SwitchKeyboard to (KeyboardLayout.FULL_QWERTY to false), SwitchKeyboard to (KeyboardLayout.FLICK_LATIN to false),
+            NextKind to (KeyboardLayout.FLICK_LATIN to true), NextKind to (KeyboardLayout.FLICK_LATIN to false),
+            NextKind to (KeyboardLayout.FLICK_LATIN to true), SwitchKeyboard to (KeyboardLayout.FULL_QWERTY to false))) {
+            press(next.first)
+            assertEquals(next.second, shown())
+            assertEquals(false, controller.uiState.isJapanese)
+        }
+        assertEquals(false, memory.qwerty)
     }
 
     @Test fun `パスワード欄の12キーでは、シフトとケータイ打ちも、変換エンジンに渡さず効く`() {
